@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
 ### Changed
 
 - **行为变更**：`ReleaseKiteConfig.downloadMirrors` 默认值由 `emptyList()` 改为

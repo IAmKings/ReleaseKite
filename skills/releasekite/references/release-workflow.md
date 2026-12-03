@@ -157,8 +157,8 @@ repositories {
     }
 }
 
-// app/build.gradle.kts（artifact 版本 0.1.0，不带 v）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.1.0")
+// app/build.gradle.kts（artifact 版本 0.2.0，不带 v）
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.2.0")
 ```
 
 GitHub Packages 版本不可覆盖：同版本重复发布返回 409；发新版本而不是重发同版本。
