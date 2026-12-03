@@ -26,7 +26,12 @@ class ReleaseKiteConfigTest {
         assertEquals(".sha256", config.checksumAssetSuffix)
         assertEquals("-update.json", config.metadataAssetSuffix)
         assertTrue(config.requireChecksum)
-        assertEquals(emptyList<String>(), config.downloadMirrors)
+        assertEquals(UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS, config.downloadMirrors)
+        assertTrue("默认镜像非空（大陆直连兜底）", config.downloadMirrors.isNotEmpty())
+        assertTrue(
+            "默认镜像必须满足构造期约束（https + 结尾 /）",
+            config.downloadMirrors.all { it.startsWith("https://") && it.endsWith("/") },
+        )
         assertEquals("ReleaseKite", config.userAgent)
         assertEquals("releasekite", config.sanitizedDownloadFilePrefix)
         assertTrue(config.betaChannelEnabled)

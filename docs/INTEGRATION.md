@@ -115,8 +115,8 @@ class App : Application() {
                 apkAssetPattern = Regex(""".*-release-signed\.apk$"""),
                 // 元数据资产后缀（灰度/强制）；不使用可置 null
                 metadataAssetSuffix = "-update.json",
-                // 国内网络建议配置镜像（必须 https:// 且以 / 结尾）；不需要则留空
-                downloadMirrors = listOf("https://ghproxy.net/"),
+                // 下载镜像：默认已内置大陆公共代理（直连失败才回退），通常无需配置；
+                // 想只走直连传 emptyList()，想用自己的镜像则整体替换（https:// 且以 / 结尾）
             ),
         )
     }
@@ -128,6 +128,8 @@ class App : Application() {
 - 必须在任何 `ReleaseKite.manager` / `ReleaseKiteHost` 使用之前初始化；
 - `repository` 必须匹配 `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`，否则构造 `ReleaseKiteConfig` 抛异常；
 - UA 默认由库生成（`ReleaseKite/<库版本> (<包名>)`），无需配置；
+- `downloadMirrors` 默认已包含大陆可用的公共代理（`ghfast.top` / `gh-proxy.com` / `ghproxy.net`），
+  直连失败才回退；传 `emptyList()` 关闭，注意镜像不覆盖 `api.github.com` 的版本检查；
 - 其余节流/超时/缓存参数都有默认值，见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1。
 
 ## 3. 挂载全局 UI（约 1 分钟）
@@ -345,7 +347,7 @@ your-app-<version>-<sha7>-update.json        # 可选：灰度/强制；metadata
 | 检查结果 `NoRelease` | 仓库不是 public、`repository` 写成 URL、或只有 draft/prerelease（stable 通道不会返回 prerelease） |
 | 检查结果 `IncompleteRelease` | 资产名不匹配 `apkAssetPattern`，或同一 Release 匹配到 0/多个 APK；检查发布产物命名 |
 | `NoChecksum` | 未上传 `.sha256` 且 Release API 没有 digest；建议保留 `requireChecksum = true`（默认） |
-| 下载总是 `Network`/`Timeout` | 国内直连 GitHub CDN 不稳定：配置 `downloadMirrors`（`https://` 且以 `/` 结尾）；镜像仅看到公开 APK，完整性由 SHA-256 + 签名兜底 |
+| 下载总是 `Network`/`Timeout` | 默认已内置大陆镜像；若被覆盖成 `emptyList()` 或镜像全挂，显式配置 `downloadMirrors`（`https://` 且以 `/` 结尾）；镜像仅看到公开 APK，完整性由 SHA-256 + 签名兜底 |
 | 下载完成但安装提示「安装包无效或签名不一致」 | 包名、`versionCode`（必须更大）或签名证书与已安装应用不一致——自更新必须同签名、版本号递增 |
 | 通知不出现 | Android 13+ `POST_NOTIFICATIONS` 被拒；下载仍继续，回前台会自动续装（也可让 Host 请求权限） |
 | 弹「需要安装权限」 | 首次安装未知应用需授权；点「去设置」授权后返回即可自动继续安装 |

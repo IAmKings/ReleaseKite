@@ -25,7 +25,7 @@ gh release download <tag> --repo <owner/repo> --pattern '*.sha256' --dir /tmp/ch
 |---|---|---|
 | `Http 403` / `rateLimited=true` | GitHub 匿名 API 限额（60/hr/IP） | 等待限额恢复；不要用多个 IP/代理绕过；降低自动检查频率 |
 | `Http 404` / `NoRelease` | 仓库没有 Release / 版本被删 / tag 不存在 | 确认公开仓库与 Release；发布新版本；删除演练后检查 `releases/latest` |
-| `Network` / `Timeout` | 直连 GitHub 资产/API 超时（尤其国内移动网络） | 配 `downloadMirrors`；换网络复测；不要加大超时掩盖 |
+| `Network` / `Timeout` | 直连 GitHub 资产/API 超时（尤其国内移动网络） | 默认镜像已内置，先确认宿主没用 `emptyList()` 关掉；仍失败则自建镜像或换网络，别加大超时掩盖 |
 | `Parse` | Release JSON/元数据异常、HTML 错误页 | 检查 GitHub API 是否返回异常；`-update.json` 是否合法 JSON；坏元数据客户端会回退镜像/默认 |
 | `IncompleteRelease` | APK 资产 0 个或多个；`apkAssetPattern` 不匹配；unsigned 混入 | 收紧 pattern（如 `.*-release-signed\.apk$`）；确保恰好一个签名 APK |
 | `NoChecksum` | 既无 Release API digest 也无 `.sha256`，且 `requireChecksum=true` | 上传 `.sha256` 作为回退，或放宽 `requireChecksum`（不推荐） |

@@ -77,7 +77,7 @@ val state: StateFlow<UpdateUiState> = manager.state
 | `apkAssetPattern` | 必须恰好命中一个 APK；建议收紧到 `.*-release-signed\.apk$` |
 | `metadataAssetSuffix` | `"-update.json"` 启用灰度/强制；`null` 等价 100%/非强制 |
 | `requireChecksum` | 默认 true；无 digest 且无 `.sha256` 时拒绝下载（`NoChecksum`） |
-| `downloadMirrors` | `https://` 且 `/` 结尾；直连失败按序回退（APK 与元数据都支持） |
+| `downloadMirrors` | 默认内置大陆公共代理（`ghfast.top` 等 3 个，直连失败按序回退）；`https://` 且 `/` 结尾；`emptyList()` 关闭 |
 | `autoCheckIntervalMs` | 成功检查后的节流；默认 24h |
 | `cacheRevalidateIntervalMs` | 普通/灰度缓存重新校验；默认 6h |
 | `forcedCacheMaxAgeMs` | 强制缓存过期后先联网校验；默认 24h |

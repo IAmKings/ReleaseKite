@@ -65,7 +65,8 @@ class App : Application() {
                 apkAssetPattern = Regex(""".*-release-signed\.apk$"""),
                 metadataAssetSuffix = "-update.json",   // 灰度/强制必需；不用才置 null
                 betaChannelEnabled = true,              // 是否允许用户开启 Beta（默认 true）
-                downloadMirrors = listOf("https://ghproxy.net/"), // 可选，必须 / 结尾
+                // downloadMirrors 默认已内置大陆公共代理，无需填写；
+                // 关闭传 emptyList()，自建镜像整体替换（https:// 且 / 结尾）
             ),
         )
     }
@@ -162,7 +163,7 @@ if (intent?.getBooleanExtra("io.github.releasekite.extra.INSTALL_UPDATE", false)
 | `IllegalStateException: ReleaseKite 尚未初始化` | 在 `initialize` 前调了 manager/Host；把初始化移到 Application |
 | 首启就被强制锁死 | 照抄 sample 时 metadata 仍为 `null`？或真实 policy 的 `minSupportedVersion` 过高；生产用 `-update.json` 并检查 policy |
 | `IncompleteRelease` | APK 资产 0 个或多个；收紧 `apkAssetPattern`，排除 unsigned/旁路 APK |
-| 国内网络一直超时 | 配 `downloadMirrors`（https + `/` 结尾），并让元数据/APK 都走镜像回退 |
+| 国内网络一直超时 | 默认已内置镜像；若被宿主覆盖成 `emptyList()` 或镜像全挂，检查 `downloadMirrors`（https + `/` 结尾）与线路冷却 |
 | 通知不出现但下载完成 | 通知权限被拒是允许路径；Host 回到前台会自动续装；不要当成下载失败 |
 | 安装器打不开 | 检查未知来源权限/`REQUEST_INSTALL_PACKAGES`；走 `NeedInstallPermission` 引导 |
 | Release 合并冲突 | 宿主自定义 FileProvider 时保留库的独立 provider 节点，不要 `tools:node="remove"` |

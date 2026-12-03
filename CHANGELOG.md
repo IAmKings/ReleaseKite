@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **行为变更**：`ReleaseKiteConfig.downloadMirrors` 默认值由 `emptyList()` 改为
+  `UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS`（`ghfast.top` / `gh-proxy.com` / `ghproxy.net`，
+  按序回退），用于大陆网络直连 GitHub Release 资产超时的场景。直连未冷却时仍优先
+  直连，镜像只作回退；只影响资产下载，版本检查仍直连 `api.github.com`。传 `emptyList()` 可恢复
+  旧行为（仅直连）。
+
 ### Added
 
 - `skills/releasekite/`：AI agent skill，按“接入 / 使用 / 发布 / 维护 / 排障”路由到

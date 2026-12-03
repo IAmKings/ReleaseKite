@@ -1,6 +1,7 @@
 package io.github.releasekite.sample
 
 import io.github.releasekite.core.ReleaseKiteConfig
+import io.github.releasekite.core.UpdateDefaults
 
 /**
  * 示例应用的演示配置。
@@ -25,8 +26,11 @@ object DemoSettings {
     /** APK 资产名匹配规则：与示例仓库的 Release 资产命名约定保持一致。 */
     val apkAssetPattern: Regex = Regex(""".*-release-signed\.apk$""")
 
-    /** 演示不配置镜像；真实接入可参考 docs/RELEASE_PIPELINE.md 的镜像说明。 */
-    val downloadMirrors: List<String> = emptyList()
+    /**
+     * 演示沿用库内置的大陆镜像默认值（直连失败后按顺序回退）。
+     * 想演示「仅直连」行为时改成 `emptyList()`；真实接入可整体替换为自己的镜像前缀。
+     */
+    val downloadMirrors: List<String> = UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS
 
     /**
      * 演示关闭元数据（灰度/强制），避免 `0.0.1 < minSupportedVersion` 导致首启被强制锁死。

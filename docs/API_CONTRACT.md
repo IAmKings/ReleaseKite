@@ -35,7 +35,7 @@ data class ReleaseKiteConfig(
     val checksumAssetSuffix: String = ".sha256",
     val metadataAssetSuffix: String? = "-update.json",
     val requireChecksum: Boolean = true,
-    val downloadMirrors: List<String> = emptyList(),
+    val downloadMirrors: List<String> = UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS,
     val userAgent: String = "ReleaseKite",
     val downloadFilePrefix: String = "releasekite",
     val betaChannelEnabled: Boolean = true,
@@ -55,6 +55,12 @@ data class ReleaseKiteConfig(
 - 所有 `*Ms >= 0`，`forcedEscapeFailures >= 1`；
 - `downloadFilePrefix` 仅允许 `[A-Za-z0-9._-]`（非法字符替换为 `_`，不抛异常）。
 
+默认镜像 `UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS`（面向中国大陆的公共 GitHub 代理，按顺序回退）：
+`ghfast.top` → `gh-proxy.com` → `ghproxy.net`。镜像只覆盖 Release 资产下载
+（APK / `.sha256` / `-update.json`），**更新检查仍直连 `api.github.com`**；直连未冷却时优先直连，
+直连连续失败 `FAILURE_THRESHOLD=2` 次进入 `COOLDOWN_MS=6h` 冷却，冷却期内优先镜像
+（见 §1.7 线路调度）。传 `emptyList()` 可完全关闭镜像。
+
 派生属性：`val sanitizedDownloadFilePrefix: String`
 - 构造期由 `downloadFilePrefix` 清洗得到（非法字符替换为 `_`，清洗后为空回退 `"releasekite"`）；
 - 原始 `downloadFilePrefix` 保留调用方原值以便配置往返；**落盘文件名一律使用该派生值**
@@ -70,6 +76,11 @@ object UpdateDefaults {
     const val DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1_000L
     const val DOWNLOAD_START_TIMEOUT_MS = 20_000L
     const val FORCED_ESCAPE_FAILURES = 3
+    val DEFAULT_DOWNLOAD_MIRRORS: List<String> = listOf(
+        "https://ghfast.top/",
+        "https://gh-proxy.com/",
+        "https://ghproxy.net/",
+    )
     const val RELEASES_PER_PAGE = 10
     const val MAX_RELEASE_BODY_BYTES = 1_024 * 1_024
     const val MAX_META_BODY_BYTES = 64 * 1024

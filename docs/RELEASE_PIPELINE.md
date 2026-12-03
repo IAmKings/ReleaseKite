@@ -169,13 +169,17 @@ ZhiBox 发布过程中观测到的真实问题与处理方式：
 ## 8. 镜像说明（受限网络）
 
 直连 `objects.githubusercontent.com` 在部分网络（如国内移动网络）可能 TLS/读超时，客户端支持
-按 `downloadMirrors` 前缀回退（APK 与 `-update.json` 都支持）：
+按 `downloadMirrors` 前缀回退（APK 与 `-update.json` 都支持）。
+
+默认值 `UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS` 已内置三个公共代理（按顺序回退）：
+`https://ghfast.top/` → `https://gh-proxy.com/` → `https://ghproxy.net/`。
+一般无需配置；要关闭镜像传 `emptyList()`，要换自建镜像则整体替换：
 
 ```kotlin
 ReleaseKiteConfig(
     repository = "owner/repo",
     downloadMirrors = listOf(
-        "https://ghproxy.net/",
+        "https://ghfast.top/",
         "https://gh-proxy.com/",
     ),
 )
@@ -183,6 +187,9 @@ ReleaseKiteConfig(
 
 - 每项必须是 `https://` 且以 `/` 结尾（构造时 `require` 校验）；
 - 镜像 URL = 镜像前缀 + 原始 GitHub 资产 URL；镜像 host 由客户端从前缀解析并校验；
+- 直连未冷却时**优先直连**；直连连续失败 2 次进入 6h 冷却，冷却期内优先镜像
+  （详见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.7 线路调度）；
+- 版本检查固定直连 `api.github.com`，镜像不覆盖 API（公共代理基本不转发 API）；
 - 镜像只能看到**公开** APK/元数据；完整性由 SHA-256 + 安装前签名/包名校验保证——
   镜像投毒无法绕过安装校验（详见 [`SECURITY.md`](SECURITY.md)）；
 - 镜像不可用/全部线路失败时显示可重试的网络/超时错误，不会静默降级；

@@ -66,7 +66,8 @@ class App : Application() {
                 repository = "your-name/your-app",
                 apkAssetPattern = Regex(""".*-release-signed\.apk$"""),
                 metadataAssetSuffix = "-update.json", // 启用灰度/强制；不需要可置 null
-                // downloadMirrors = listOf("https://ghproxy.net/"), // 国内网络可选
+                // 下载镜像默认已内置大陆公共代理（直连失败才回退），此处无需填写
+                // downloadMirrors = emptyList(), // 只走直连时显式关闭
             ),
         )
     }

@@ -28,8 +28,18 @@ data class ReleaseKiteConfig(
     val metadataAssetSuffix: String? = "-update.json",
     /** 是否强制要求 SHA-256（`requireChecksum=false` 且无 digest 时跳过 SHA 校验）。 */
     val requireChecksum: Boolean = true,
-    /** 下载镜像前缀（按顺序回退；每项必须 `https://` 且以 `/` 结尾）。 */
-    val downloadMirrors: List<String> = emptyList(),
+    /**
+     * 下载镜像前缀（按顺序回退；每项必须 `https://` 且以 `/` 结尾）。
+     *
+     * 默认值 [UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS] 是面向中国大陆的公共 GitHub 代理，
+     * 直连不可用（失败/超时）后才按顺序尝试；直连连续失败 2 次进入 6h 冷却，期间优先镜像
+     * （见 [UpdateRouteSelector]）。传 `emptyList()` 即关闭镜像，只走直连 GitHub。
+     *
+     * 注意：镜像只覆盖 Release 资产下载（APK / `.sha256` / `-update.json`），
+     * 更新检查仍固定直连 `api.github.com`；完整性由 SHA-256 + 安装前签名校验保证，
+     * 镜像不能作为独立信任根（见 `docs/SECURITY.md`）。
+     */
+    val downloadMirrors: List<String> = UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS,
     /** 请求 User-Agent。Android 侧默认会补成 `ReleaseKite/<version> (<package>)`。 */
     val userAgent: String = "ReleaseKite",
     /** 下载文件名前缀（只允许 `[A-Za-z0-9._-]`，非法字符替换为 `_`）。 */
@@ -114,6 +124,20 @@ object UpdateDefaults {
 
     /** 强制更新连续下载失败多少次后允许暂时退出。 */
     const val FORCED_ESCAPE_FAILURES = 3
+
+    /**
+     * 默认下载镜像前缀（按顺序回退，全部为公共 GitHub 代理，前缀 + 完整 GitHub URL）。
+     *
+     * 选型只取「支持 Range 断点续传、HTTPS、无二次跳转」的公共代理，便于大陆用户
+     * 在直连超时时回退；可用性会波动，宿主可整体替换或传 `emptyList()` 关闭。
+     * 镜像只影响下载，不参与版本检查与信任判定。
+     */
+    val DEFAULT_DOWNLOAD_MIRRORS: List<String> = listOf(
+        // 2026-12 实测：Range 206、无跳转；写入顺序即回退优先级
+        "https://ghfast.top/",
+        "https://gh-proxy.com/",
+        "https://ghproxy.net/",
+    )
 
     /** Beta 通道列表每页条数（`releases?per_page=N`）。 */
     const val RELEASES_PER_PAGE = 10

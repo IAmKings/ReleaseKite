@@ -37,7 +37,9 @@ description: 处理 ReleaseKite 的接入、使用与发布：Android/Compose �
    纯 Beta 发布本身不需要 `-update.json`（只有 Beta 也要灰度/强制时才需要）。
 6. **示例配置不是生产配置**：`sample/` 故意设置 `metadataAssetSuffix = null`（避免 0.0.1 被强制锁死）。
    接入真实 App 时使用 `"-update.json"`，除非明确不需要灰度/强制。
-7. **网络受限时配置镜像**：直连 GitHub Release 资产可能超时；`downloadMirrors` 必须为 `https://` 且以 `/` 结尾。
+7. **网络受限时依赖默认镜像**：`downloadMirrors` 默认已内置大陆公共代理（`ghfast.top` / `gh-proxy.com` /
+   `ghproxy.net`），直连失败才回退；只走直连传 `emptyList()`；每项必须 `https://` 且以 `/` 结尾。
+   镜像不覆盖 `api.github.com` 的版本检查。
 8. **多进程宿主只在主进程初始化/挂 Host**；FileProvider authority `${applicationId}.releasekite.updates`
    不要复用，也不要重复声明库的 provider。
 9. **验证先于宣布成功**：接入要能 `assembleDebug`；发布要核对资产、SHA、签名、tag 和 CI；不能用“看起来成功”代替检查。
