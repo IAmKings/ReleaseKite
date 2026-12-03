@@ -100,6 +100,9 @@ repositories {
 implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.2.0")
 ```
 
+若依赖解析报 `401 Unauthorized`，先确认 token 带 `read:packages`（组织包还需检查包的可见性）；
+GitHub Packages 不支持匿名访问。
+
 ## 2. Application 初始化（约 1 分钟）
 
 ```kotlin
