@@ -36,7 +36,7 @@ dependencyResolutionManagement {
 
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.2.0")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.2.1")
 
     // 宿主自己的 Compose 栈（版本按宿主工程；BOM 可用宿主自己的覆盖库传递的约束）
     implementation(platform("androidx.compose:compose-bom:<宿主 BOM 版本>"))
@@ -46,7 +46,7 @@ dependencies {
 }
 ```
 
-GitHub Packages 备选（需要 `read:packages` token；artifact 版本 `0.2.0`）见
+GitHub Packages 备选（需要 `read:packages` token；artifact 版本 `0.2.1`）见
 [release-workflow.md](release-workflow.md) 的“GitHub Packages”一节；本地验证可先
 `./gradlew publishToMavenLocal` 后加 `mavenLocal()`。
 

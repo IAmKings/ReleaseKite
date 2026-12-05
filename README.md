@@ -47,7 +47,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.2.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.2.1")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -169,7 +169,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.2.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.2.1")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),

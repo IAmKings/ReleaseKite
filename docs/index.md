@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.2.0 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.2.1 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -72,7 +72,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.2.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.2.1")
 ```
 
 ```kotlin

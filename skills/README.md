@@ -92,7 +92,7 @@ CI 也会执行同一校验。
 - skill 内 references 之间的链接用相对路径；
 - 不复制完整文档/测试数字；细节链接到 canonical docs，避免漂移；
 - 不把 secrets、keystore、token、本机绝对路径写进 skill；
-- 当前版本坐标是 `v0.2.0`（JitPack tag）/ `0.2.0`（artifact）；版本升级时同步 SKILL 与 references；
+- 当前版本坐标是 `v0.2.1`（JitPack tag）/ `0.2.1`（artifact）；版本升级时同步 SKILL 与 references；
 - fork 用户需把 GitHub URL/安装命令中的 `IAmKings` 替换为 fork owner；
 - `npx skills add` 按默认分支（main）发现本目录，保持 `skills/<name>/SKILL.md` 布局。
 
