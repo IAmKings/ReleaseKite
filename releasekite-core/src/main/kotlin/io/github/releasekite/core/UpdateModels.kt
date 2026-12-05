@@ -94,6 +94,15 @@ sealed interface UpdatePhase {
 
     data class NeedInstallPermission(val info: UpdateInfo) : UpdatePhase
 
+    /**
+     * 用户从系统安装器返回，但 versionCode 未变化：安装被取消或被系统拦截
+     * （如 Play Protect「已屏蔽有害应用」）。
+     *
+     * Launched 只代表 Intent 已发出；本状态由 [UpdateManager.onAppResumed] /
+     * 冷启动时的 versionCode 比对得出，用于把「安装没成功」暴露给宿主 UI。
+     */
+    data class InstallNotCompleted(val info: UpdateInfo) : UpdatePhase
+
     data class CheckFailed(val trigger: UpdateTrigger, val failure: UpdateFailure) : UpdatePhase
 
     data class DownloadFailed(

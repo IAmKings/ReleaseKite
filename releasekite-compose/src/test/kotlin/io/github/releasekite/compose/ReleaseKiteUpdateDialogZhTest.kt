@@ -45,6 +45,14 @@ class ReleaseKiteUpdateDialogZhTest {
     }
 
     @Test
+    fun installNotCompletedShowsChineseGuidance() {
+        render(UpdatePhase.InstallNotCompleted(ReleaseKiteTestData.info()))
+        composeRule.onNodeWithText("安装未完成").assertExists()
+        composeRule.onNodeWithText("仍要安装", substring = true).assertExists()
+        composeRule.onNodeWithText("知道了").assertExists()
+    }
+
+    @Test
     fun availableShowsChineseTexts() {
         render(ReleaseKiteTestData.available())
         composeRule.onNodeWithText("发现新版本").assertExists()

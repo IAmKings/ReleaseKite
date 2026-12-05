@@ -17,6 +17,7 @@
     <string name="releasekite_row_downloading">正在下载 %1$d%%</string>
     <string name="releasekite_row_verifying">正在校验安装包…</string>
     <string name="releasekite_row_permission">等待安装权限</string>
+    <string name="releasekite_row_install_not_completed">安装未完成</string>
     <string name="releasekite_row_check_failed">检查失败，点击重试</string>
     <string name="releasekite_row_download_failed">下载失败，点击重试</string>
 
@@ -43,6 +44,7 @@
     <string name="releasekite_dialog_title_verifying">正在校验安装包</string>
     <string name="releasekite_dialog_title_failed">更新失败</string>
     <string name="releasekite_dialog_title_permission">需要安装权限</string>
+    <string name="releasekite_dialog_title_install_not_completed">安装未完成</string>
 
     <string name="releasekite_dialog_forced_hint">此版本包含重要修复，请更新后继续使用。</string>
     <string name="releasekite_dialog_version_line">当前 %1$s → 新版本 %2$s</string>
@@ -66,6 +68,8 @@
     <string name="releasekite_dialog_downloading_hint">下载完成后将自动打开系统安装界面</string>
     <string name="releasekite_dialog_verifying_hint">校验通过后将自动打开系统安装界面</string>
     <string name="releasekite_dialog_permission_message">系统需要你允许安装未知应用，才能完成更新。授权后返回应用会自动继续安装。</string>
+    <string name="releasekite_dialog_install_not_completed_message">从安装界面返回后未检测到新版本。若系统提示「扫描应用」，请重新更新并在安装页选择「仍要安装 / 继续安装」，不要选择「扫描应用」，否则可能被 Play Protect 拦截。</string>
+    <string name="releasekite_dialog_got_it">知道了</string>
 
     <!-- ===== 失败原因（15 种 UpdateFailure，Http 拆两条） ===== -->
     <string name="releasekite_error_network">网络不可用，请检查网络后重试</string>

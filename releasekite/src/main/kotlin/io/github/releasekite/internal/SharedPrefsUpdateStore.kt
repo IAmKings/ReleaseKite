@@ -156,6 +156,22 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
             prefs.edit().putString(KEY_INSTALLER_LAUNCHED_VERSION, value).apply()
         }
 
+    override var installerLaunchedVersionCode: Long?
+        get() = if (prefs.contains(KEY_INSTALLER_LAUNCHED_VERSION_CODE)) {
+            prefs.getLong(KEY_INSTALLER_LAUNCHED_VERSION_CODE, -1L)
+        } else {
+            null
+        }
+        set(value) {
+            val editor = prefs.edit()
+            if (value == null) {
+                editor.remove(KEY_INSTALLER_LAUNCHED_VERSION_CODE)
+            } else {
+                editor.putLong(KEY_INSTALLER_LAUNCHED_VERSION_CODE, value)
+            }
+            editor.apply()
+        }
+
     override var consumedWorkId: String?
         get() = prefs.getString(KEY_CONSUMED_WORK_ID, null)
         set(value) {
@@ -249,6 +265,7 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
         const val KEY_DOWNLOADED_VERSION = "downloaded_version"
         const val KEY_DOWNLOADED_APK_PATH = "downloaded_apk_path"
         const val KEY_INSTALLER_LAUNCHED_VERSION = "installer_launched_version"
+        const val KEY_INSTALLER_LAUNCHED_VERSION_CODE = "installer_launched_version_code"
         const val KEY_CONSUMED_WORK_ID = "consumed_work_id"
         const val KEY_C_VERSION = "cached_version"
         const val KEY_C_TAG = "cached_tag"

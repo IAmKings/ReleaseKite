@@ -19,6 +19,7 @@
     <string name="releasekite_row_downloading">Downloading %1$d%%</string>
     <string name="releasekite_row_verifying">Verifying package…</string>
     <string name="releasekite_row_permission">Waiting for install permission</string>
+    <string name="releasekite_row_install_not_completed">Installation not completed</string>
     <string name="releasekite_row_check_failed">Check failed, tap to retry</string>
     <string name="releasekite_row_download_failed">Download failed, tap to retry</string>
 
@@ -45,6 +46,7 @@
     <string name="releasekite_dialog_title_verifying">Verifying package</string>
     <string name="releasekite_dialog_title_failed">Update failed</string>
     <string name="releasekite_dialog_title_permission">Install permission required</string>
+    <string name="releasekite_dialog_title_install_not_completed">Installation not completed</string>
 
     <string name="releasekite_dialog_forced_hint">This version includes important fixes. Please update to continue.</string>
     <string name="releasekite_dialog_version_line">Current %1$s → New version %2$s</string>
@@ -68,6 +70,8 @@
     <string name="releasekite_dialog_downloading_hint">The system installer opens automatically when the download completes</string>
     <string name="releasekite_dialog_verifying_hint">The system installer opens automatically after verification</string>
     <string name="releasekite_dialog_permission_message">Allow installing unknown apps to finish updating. Installation continues automatically when you return.</string>
+    <string name="releasekite_dialog_install_not_completed_message">No new version was detected after returning from the installer. If the system asked to scan the app, update again and choose “Install anyway” instead of “Scan app”; Play Protect may otherwise block the installation.</string>
+    <string name="releasekite_dialog_got_it">Got it</string>
 
     <!-- ===== 失败原因（15 种 UpdateFailure，Http 拆两条） ===== -->
     <string name="releasekite_error_network">Network unavailable. Check your connection and try again.</string>

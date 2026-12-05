@@ -101,6 +101,7 @@ object FakeUpdateStates {
         }
         is UpdatePhase.Verifying -> "正在校验 ${phase.info.versionName}"
         is UpdatePhase.NeedInstallPermission -> "等待安装权限（${phase.info.versionName}）"
+        is UpdatePhase.InstallNotCompleted -> "安装未完成（${phase.info.versionName}）"
         is UpdatePhase.CheckFailed -> "检查失败：${failureLabel(phase.failure)}"
         is UpdatePhase.DownloadFailed -> buildString {
             append("下载失败：${failureLabel(phase.failure)}")

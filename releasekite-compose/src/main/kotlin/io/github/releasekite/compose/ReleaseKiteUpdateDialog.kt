@@ -56,7 +56,8 @@ fun ReleaseKiteUpdateDialog(
         phase is UpdatePhase.Downloading ||
         phase is UpdatePhase.Verifying ||
         phase is UpdatePhase.DownloadFailed ||
-        phase is UpdatePhase.NeedInstallPermission
+        phase is UpdatePhase.NeedInstallPermission ||
+        phase is UpdatePhase.InstallNotCompleted
     if (!visible) return
 
     AlertDialog(
@@ -91,6 +92,11 @@ fun ReleaseKiteUpdateDialog(
 
                     is UpdatePhase.NeedInstallPermission -> Text(
                         stringResource(R.string.releasekite_dialog_permission_message),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+
+                    is UpdatePhase.InstallNotCompleted -> Text(
+                        stringResource(R.string.releasekite_dialog_install_not_completed_message),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -157,6 +163,13 @@ fun ReleaseKiteUpdateDialog(
                     Text(stringResource(R.string.releasekite_dialog_cancel))
                 }
 
+                is UpdatePhase.InstallNotCompleted -> TextButton(
+                    onClick = actions.onDismiss,
+                    modifier = Modifier.testTag(ReleaseKiteTestTags.LATER),
+                ) {
+                    Text(stringResource(R.string.releasekite_dialog_got_it))
+                }
+
                 else -> Unit
             }
         },
@@ -174,6 +187,7 @@ internal fun isUpdateDialogCancellable(phase: UpdatePhase): Boolean = when (phas
     is UpdatePhase.Available -> !phase.forced
     is UpdatePhase.DownloadFailed -> !phase.forced || phase.escapeAllowed
     is UpdatePhase.NeedInstallPermission -> true
+    is UpdatePhase.InstallNotCompleted -> true
     else -> false
 }
 
@@ -198,6 +212,7 @@ private fun dialogTitleRes(phase: UpdatePhase): Int = when (phase) {
     is UpdatePhase.Verifying -> R.string.releasekite_dialog_title_verifying
     is UpdatePhase.DownloadFailed -> R.string.releasekite_dialog_title_failed
     is UpdatePhase.NeedInstallPermission -> R.string.releasekite_dialog_title_permission
+    is UpdatePhase.InstallNotCompleted -> R.string.releasekite_dialog_title_install_not_completed
     else -> R.string.releasekite_dialog_title_available
 }
 

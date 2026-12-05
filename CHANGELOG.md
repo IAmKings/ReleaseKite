@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+### Added
+
+- 安装结果可观测：`UpdatePhase.InstallNotCompleted` + `UpdateStore.installerLaunchedVersionCode`。
+  `InstallResult.Launched` 只代表安装器 Intent 已发出，正常安装/用户取消/被 Play Protect 拦截
+  在库侧原本无法区分；现在拉起安装器时记录 versionCode，应用回前台或冷启动时与
+  `environment.currentVersionCode` 比对，未变化即发布 `InstallNotCompleted`，变化则清理标记
+  并记一次成功。弹窗与设置行提供中英双语文案，引导用户在系统安装页选择「仍要安装 /
+  继续安装」而不是「扫描应用」（#3）。
+- 兼容性提示：自定义 `UpdateStore` 实现需补上 `installerLaunchedVersionCode` 字段（编译期
+  提示），`InMemoryUpdateStore`/`SharedPrefsUpdateStore` 已内置。
+
 ## [0.2.1] - 2026-12-05
 
 ### Fixed

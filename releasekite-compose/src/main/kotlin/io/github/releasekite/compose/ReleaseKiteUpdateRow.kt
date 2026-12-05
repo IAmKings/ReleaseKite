@@ -128,6 +128,10 @@ private fun rowStatusText(phase: UpdatePhase, currentVersionName: String): Strin
         phase.info.versionName,
     )
 
+    is UpdatePhase.InstallNotCompleted -> stringResource(
+        R.string.releasekite_row_install_not_completed,
+    )
+
     is UpdatePhase.RolloutPending -> stringResource(
         R.string.releasekite_row_rollout_pending,
         phase.info.versionName,

@@ -53,6 +53,19 @@ class ReleaseKiteUpdateDialogTest {
     // ── 迁移自 ZhiBox 的 10 个用例 ──────────────────────────────────
 
     @Test
+    fun installNotCompletedShowsGuidanceAndDismisses() {
+        var dismissed = 0
+        render(
+            UpdatePhase.InstallNotCompleted(ReleaseKiteTestData.info()),
+            actions = ReleaseKiteTestData.noopActions().copy(onDismiss = { dismissed++ }),
+        )
+        composeRule.onNodeWithText("Installation not completed").assertExists()
+        composeRule.onNodeWithText("Play Protect", substring = true).assertExists()
+        composeRule.onNodeWithText("Got it").assertHasClickAction().performClick()
+        assertEquals(1, dismissed)
+    }
+
+    @Test
     fun availableShowsVersionNotesAndActions() {
         render(ReleaseKiteTestData.available())
         composeRule.onNodeWithText("Update available").assertExists()

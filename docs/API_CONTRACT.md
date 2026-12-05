@@ -158,6 +158,7 @@ sealed interface UpdatePhase {
     data class Downloading(val info: UpdateInfo, val downloadedBytes: Long, val totalBytes: Long) : UpdatePhase
     data class Verifying(val info: UpdateInfo) : UpdatePhase
     data class NeedInstallPermission(val info: UpdateInfo) : UpdatePhase
+    data class InstallNotCompleted(val info: UpdateInfo) : UpdatePhase
     data class CheckFailed(val trigger: UpdateTrigger, val failure: UpdateFailure) : UpdatePhase
     data class DownloadFailed(
         val info: UpdateInfo,
@@ -181,6 +182,11 @@ data class UpdateUiState(
 - `routeHealth` 是本地线路健康的只读快照：初始化时从 `UpdateStore` 读一次，并在每次下载终态
   （成功进入校验、失败弹窗、历史任务静默清理）后重新同步——后台 Worker 跨进程写入的冷却/
   失败计数会随状态一起可见，接入方无需自行轮询 store。
+- `InstallNotCompleted` 由 versionCode 比对得出（Launched 只代表 Intent 已发出）：拉起安装器时
+  记录 `installerLaunchedVersion` + `installerLaunchedVersionCode`，应用回前台/冷启动时若
+  `environment.currentVersionCode` 未变化则发布该 phase（变化则清理标记并记一次成功）。
+  宿主可据此提示「安装未完成」并引导在系统安装页选择「仍要安装 / 继续安装」而不是
+  「扫描应用」（Play Protect 会以「已屏蔽有害应用」中止安装）；`dismiss()` 会清理标记。
 
 ### 1.4 元数据 / 解析
 
@@ -276,6 +282,7 @@ interface UpdateStore {
     var downloadedVersion: String?
     var downloadedApkPath: String?
     var installerLaunchedVersion: String?
+    var installerLaunchedVersionCode: Long?
     var consumedWorkId: String?
 }
 
@@ -372,6 +379,9 @@ sealed interface InstallResult {
     data object PermissionRequired : InstallResult
     data class Failed(val failure: UpdateFailure) : InstallResult
 }
+
+// Launched 只代表安装器 Intent 已发出，不代表安装成功；安装结果由 Manager 用
+// versionCode 比对得出（见 §1.3 InstallNotCompleted）。
 
 interface UpdateInstaller {
     fun canInstallPackages(): Boolean

@@ -45,6 +45,15 @@ interface UpdateStore {
     /** 已经拉起过系统安装器的版本（防止用户取消安装后重启又自动拉起）。 */
     var installerLaunchedVersion: String?
 
+    /**
+     * 拉起系统安装器时的 versionCode（[installerLaunchedVersion] 的配套字段）。
+     *
+     * 应用回到前台或冷启动时与 [UpdateEnvironment.currentVersionCode] 比对：变化即视为
+     * 安装成功并清理标记；未变化则进入 [UpdatePhase.InstallNotCompleted]，避免把
+     * 「Intent 已发出」误当成「安装已完成」（Play Protect 拦截等场景）。
+     */
+    var installerLaunchedVersionCode: Long?
+
     /** 已经消费过的下载任务 id（防止重启后重复消费 SUCCEEDED，回归提交 6110dfc）。 */
     var consumedWorkId: String?
 }
@@ -69,6 +78,7 @@ class InMemoryUpdateStore(
     downloadedVersion: String? = null,
     downloadedApkPath: String? = null,
     installerLaunchedVersion: String? = null,
+    installerLaunchedVersionCode: Long? = null,
     consumedWorkId: String? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : UpdateStore {
@@ -93,6 +103,7 @@ class InMemoryUpdateStore(
     override var downloadedVersion: String? = downloadedVersion
     override var downloadedApkPath: String? = downloadedApkPath
     override var installerLaunchedVersion: String? = installerLaunchedVersion
+    override var installerLaunchedVersionCode: Long? = installerLaunchedVersionCode
     override var consumedWorkId: String? = consumedWorkId
 
     override fun cachedInfo(): UpdateInfo? = cached

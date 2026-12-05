@@ -41,6 +41,7 @@ class InMemoryUpdateStoreTest {
         assertNull(store.downloadedVersion)
         assertNull(store.downloadedApkPath)
         assertNull(store.installerLaunchedVersion)
+        assertNull(store.installerLaunchedVersionCode)
         assertNull(store.consumedWorkId)
     }
 
@@ -59,6 +60,7 @@ class InMemoryUpdateStoreTest {
             downloadedVersion = "0.1.7",
             downloadedApkPath = "/tmp/x.apk",
             installerLaunchedVersion = "0.1.7",
+            installerLaunchedVersionCode = 7L,
             consumedWorkId = "work-1",
         )
         assertEquals(10L, store.lastSuccessAtMillis)
@@ -74,6 +76,7 @@ class InMemoryUpdateStoreTest {
         assertEquals("0.1.7", store.downloadedVersion)
         assertEquals("/tmp/x.apk", store.downloadedApkPath)
         assertEquals("0.1.7", store.installerLaunchedVersion)
+        assertEquals(7L, store.installerLaunchedVersionCode)
         assertEquals("work-1", store.consumedWorkId)
     }
 
@@ -110,6 +113,7 @@ class InMemoryUpdateStoreTest {
         store.downloadedVersion = "1.0.1"
         store.downloadedApkPath = "/tmp/a.apk"
         store.installerLaunchedVersion = "1.0.1"
+        store.installerLaunchedVersionCode = 9L
         store.consumedWorkId = "w"
 
         assertEquals(1L, store.lastSuccessAtMillis)
@@ -121,6 +125,7 @@ class InMemoryUpdateStoreTest {
         assertEquals("1.0.1", store.downloadedVersion)
         assertEquals("/tmp/a.apk", store.downloadedApkPath)
         assertEquals("1.0.1", store.installerLaunchedVersion)
+        assertEquals(9L, store.installerLaunchedVersionCode)
         assertEquals("w", store.consumedWorkId)
     }
 

@@ -155,6 +155,8 @@ class UpdateManager(
     fun onAppEntered() {
         if (!entered.compareAndSet(false, true)) return
         scope.launch {
+            // 上次拉起安装器后未完成（取消/被 Play Protect 拦截）：先提示，避免冷启动检查覆盖。
+            if (resolveInstallerOutcome()) return@launch
             // 后台下载已完成但尚未安装：先处理安装，再做常规检查。
             // 如果安装恢复/授权提示已接管流程，不能被冷启动检查覆盖。
             if (installPendingIfAny()) return@launch
@@ -669,6 +671,7 @@ class UpdateManager(
         when (result) {
             InstallResult.Launched -> {
                 store.installerLaunchedVersion = info.versionName
+                store.installerLaunchedVersionCode = environment.currentVersionCode
                 clearPendingInstall()
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
             }
@@ -795,6 +798,7 @@ class UpdateManager(
         is UpdatePhase.Downloading -> phase.info
         is UpdatePhase.Verifying -> phase.info
         is UpdatePhase.NeedInstallPermission -> phase.info
+        is UpdatePhase.InstallNotCompleted -> phase.info
         is UpdatePhase.DownloadFailed -> phase.info
         else -> null
     }
@@ -883,6 +887,13 @@ class UpdateManager(
             is UpdatePhase.NeedInstallPermission ->
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
 
+            is UpdatePhase.InstallNotCompleted -> {
+                // 用户已确认提示：清理标记，避免每次回前台重复弹出。
+                store.installerLaunchedVersion = null
+                store.installerLaunchedVersionCode = null
+                _state.update { it.copy(phase = UpdatePhase.Idle) }
+            }
+
             else -> Unit
         }
     }
@@ -920,6 +931,41 @@ class UpdateManager(
     }
 
     /**
+     * 比对「拉起安装器时的 versionCode」与当前 versionCode，判定上次安装是否真正完成。
+     *
+     * Launched 只代表 Intent 已发出，无法区分「安装成功 / 用户取消 / 被 Play Protect 拦截」。
+     * versionCode 变化视为安装成功（清理标记并记一次成功）；未变化则进入
+     * [UpdatePhase.InstallNotCompleted]，让宿主 UI 能解释「为什么还是旧版本」。
+     *
+     * @return true 表示已展示 [UpdatePhase.InstallNotCompleted]（调用方不应再覆盖该状态）。
+     */
+    private fun resolveInstallerOutcome(): Boolean {
+        val launchedVersion = store.installerLaunchedVersion ?: return false
+        val launchedCode = store.installerLaunchedVersionCode ?: return false
+        if (environment.currentVersionCode != launchedCode) {
+            store.installerLaunchedVersion = null
+            store.installerLaunchedVersionCode = null
+            store.lastSuccessAtMillis = clock()
+            return false
+        }
+        val info = store.cachedInfo()?.takeIf { it.versionName == launchedVersion }
+            ?: UpdateInfo(
+                versionName = launchedVersion,
+                tagName = "v$launchedVersion",
+                title = launchedVersion,
+                notes = "",
+                publishedAt = null,
+                htmlUrl = "",
+                apkUrl = "",
+                apkSizeBytes = 0L,
+                sha256 = null,
+                sha256Url = null,
+            )
+        _state.update { it.copy(phase = UpdatePhase.InstallNotCompleted(info)) }
+        return true
+    }
+
+    /**
      * 应用回到前台：处理「安装权限」返回续装，以及**通知被拒/后台完成**场景。
      * 后台下载完成时若通知不可见，管理器只会把 APK 落到 store；用户下一次回到应用时
      * 在这里自动继续安装（无需等进程重启）。
@@ -928,7 +974,9 @@ class UpdateManager(
         onResumeForInstallPermission()
         scope.launch {
             when (_state.value.phase) {
-                is UpdatePhase.Idle, is UpdatePhase.UpToDate -> installPendingIfAny()
+                is UpdatePhase.Idle, is UpdatePhase.UpToDate ->
+                    if (!resolveInstallerOutcome()) installPendingIfAny()
+
                 else -> Unit
             }
         }

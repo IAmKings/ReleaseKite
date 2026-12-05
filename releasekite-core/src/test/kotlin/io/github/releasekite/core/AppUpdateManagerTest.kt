@@ -85,6 +85,7 @@ class AppUpdateManagerTest {
         override var downloadedVersion: String? = null
         override var downloadedApkPath: String? = null
         override var installerLaunchedVersion: String? = null
+        override var installerLaunchedVersionCode: Long? = null
         override var consumedWorkId: String? = null
     }
 
@@ -643,6 +644,77 @@ class AppUpdateManagerTest {
         advanceUntilIdle()
         assertTrue(installer.installed != null)
         assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+    }
+
+    @Test
+    fun installerLaunchRecordsVersionCodeAndResumeShowsNotCompleted() = runTest {
+        val installer = FakeInstaller()
+        val store = FakeStore().apply { cached = info("0.1.7") }
+        val apk = writeApk(tempFolder.newFolder(), "pending-0.1.7.apk")
+        store.downloadedVersion = "0.1.7"
+        store.downloadedApkPath = apk.absolutePath
+        val manager = manager(scope = testScope(this), store = store, installer = installer)
+
+        manager.onAppResumed()
+        advanceUntilIdle()
+        assertEquals("0.1.7", store.installerLaunchedVersion)
+        assertEquals(1L, store.installerLaunchedVersionCode)
+        assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+
+        // 用户取消安装或被 Play Protect 拦截：versionCode 未变化，再次回前台必须提示。
+        manager.onAppResumed()
+        advanceUntilIdle()
+        val phase = manager.state.value.phase
+        assertTrue("应为 InstallNotCompleted，实际 $phase", phase is UpdatePhase.InstallNotCompleted)
+        assertEquals("0.1.7", (phase as UpdatePhase.InstallNotCompleted).info.versionName)
+
+        manager.dismiss()
+        advanceUntilIdle()
+        assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+        assertNull(store.installerLaunchedVersion)
+        assertNull(store.installerLaunchedVersionCode)
+    }
+
+    @Test
+    fun resumeAfterVersionCodeBumpClearsInstallerMarkers() = runTest {
+        val store = FakeStore().apply {
+            installerLaunchedVersion = "0.1.7"
+            installerLaunchedVersionCode = 1L
+        }
+        val environment = FakeEnvironment(
+            workDir = tempFolder.newFolder(),
+            currentVersionCode = 2L,
+        )
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            environment = environment,
+        )
+
+        manager.onAppResumed()
+        advanceUntilIdle()
+
+        assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+        assertNull(store.installerLaunchedVersion)
+        assertNull(store.installerLaunchedVersionCode)
+        assertEquals(1_700_000_000_000L, store.lastSuccessAtMillis)
+    }
+
+    @Test
+    fun coldStartShowsInstallNotCompletedWhenVersionCodeUnchanged() = runTest {
+        val store = FakeStore().apply {
+            cached = info("0.1.7")
+            installerLaunchedVersion = "0.1.7"
+            installerLaunchedVersionCode = 1L
+        }
+        val manager = manager(scope = testScope(this), store = store)
+
+        manager.onAppEntered()
+        advanceUntilIdle()
+
+        val phase = manager.state.value.phase
+        assertTrue("应为 InstallNotCompleted，实际 $phase", phase is UpdatePhase.InstallNotCompleted)
+        assertEquals("0.1.7", (phase as UpdatePhase.InstallNotCompleted).info.versionName)
     }
 
     @Test
