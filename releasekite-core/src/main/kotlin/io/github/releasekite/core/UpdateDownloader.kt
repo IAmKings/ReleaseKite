@@ -14,6 +14,7 @@ import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -191,6 +192,20 @@ class HttpUpdateDownloader(
 
                     else -> throw e
                 }
+            } catch (e: TimeoutCancellationException) {
+                // 整体超时（宿主 withTimeout 到点）在 IO 中途以取消形式落地，逐线路只会看到
+                // CancellationException 而不是 UpdateException；不在这里记账的话连续失败永不累计、
+                // 冷却不生效，镜像永远排不到直连前面（#2）。取消语义原样上抛，失败类型由调用方判定。
+                onRouteResult(
+                    UpdateRouteSelector.record(
+                        nowMillis = nowMillis(),
+                        previous = routeHealth[routeId],
+                        success = false,
+                        latencyMs = 0L,
+                        id = routeId,
+                    ),
+                )
+                throw e
             }
         }
         // 只有所有线路都明确 404/410 才判定版本已下架（5f598bb）；

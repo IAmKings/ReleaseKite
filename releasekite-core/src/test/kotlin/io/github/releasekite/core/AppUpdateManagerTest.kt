@@ -562,6 +562,45 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun downloadTerminalStateRefreshesRouteHealthFromStore() = runTest {
+        val store = FakeStore()
+        val scheduler = FakeScheduler()
+        val now = 1_700_000_000_000L
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            scheduler = scheduler,
+            now = now,
+        )
+        manager.onAppEntered()
+        advanceUntilIdle()
+        // 冷启动快照为空：后台 Worker 还没写回任何线路健康。
+        assertEquals(emptyMap<String, RouteHealth>(), manager.state.value.routeHealth)
+
+        manager.startDownload()
+        runCurrent()
+        // Worker 在别的进程写 store，state 不会自动跟随；下载终态必须重新同步（#1）。
+        val recorded = RouteHealth(
+            id = UpdateRouteSelector.DIRECT_ID,
+            lastFailureAt = now,
+            consecutiveFailures = 2,
+            cooldownUntil = now + UpdateRouteSelector.COOLDOWN_MS,
+        )
+        store.updateRouteHealth(mapOf(UpdateRouteSelector.DIRECT_ID to recorded))
+        scheduler.emit(
+            DownloadWorkState(
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Timeout,
+            ),
+        )
+        advanceUntilIdle()
+
+        assertTrue(manager.state.value.phase is UpdatePhase.DownloadFailed)
+        assertEquals(recorded, manager.state.value.routeHealth[UpdateRouteSelector.DIRECT_ID])
+    }
+
+    @Test
     fun apkValidatorFailureBlocksInstaller() = runTest {
         val installer = FakeInstaller()
         val scheduler = FakeScheduler()

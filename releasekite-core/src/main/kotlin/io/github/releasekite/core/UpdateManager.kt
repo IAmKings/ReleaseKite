@@ -468,6 +468,8 @@ class UpdateManager(
                             current
                         }
                     }
+                    // 历史任务同样可能带着 Worker 写回的线路健康，静默清理时一并同步（#1）。
+                    refreshRouteHealthFromStore()
                     return
                 }
                 downloadActiveInProcess = false
@@ -543,10 +545,14 @@ class UpdateManager(
         if (!isNewerVersion(info.versionName, environment.currentVersionName)) {
             if (workId != null) store.consumedWorkId = workId
             cleanupStaleDownload(apkPath, workId)
+            // 已装更新的迟到成功同样是终态：Worker 写回的线路健康要能反映到 state（#1）。
+            refreshRouteHealthFromStore()
             return
         }
         val file = apkPath?.let { File(it) }
         _state.update { it.copy(phase = UpdatePhase.Verifying(info)) }
+        // Worker 在返回 SUCCEEDED 前已把成功线路写回 store，这里同步给 state（#1）。
+        refreshRouteHealthFromStore()
         if (file == null || !file.isFile) {
             if (workId != null) store.consumedWorkId = workId
             failDownload(info, UpdateFailure.FileUnavailable)
@@ -793,6 +799,16 @@ class UpdateManager(
         else -> null
     }
 
+    /**
+     * 把 store 里的线路健康同步进 state（#1）。
+     *
+     * 线路健康由后台 Worker 进程写进 store，`UpdateUiState.routeHealth` 却只在 init 读过一次；
+     * 若下载终态不刷新，`state.routeHealth` 会一直是冷启动快照，设置面板随之显示陈旧数据。
+     */
+    private fun refreshRouteHealthFromStore() {
+        _state.update { current -> current.copy(routeHealth = store.routeHealth()) }
+    }
+
     private fun failDownload(info: UpdateInfo, failure: UpdateFailure) {
         if (failure == UpdateFailure.ReleaseUnavailable) {
             // Release/资产已下架（0ea927d + 5f598bb 重置节流）：清缓存与强制状态，弹可关闭的一次性失败提示，
@@ -815,11 +831,13 @@ class UpdateManager(
                     forcedEscapeAllowed = true,
                 )
             }
+            refreshRouteHealthFromStore()
             return
         }
         if (!isNewerVersion(info.versionName, environment.currentVersionName)) {
             // 已安装完成后的迟到失败（旧任务/旧回调）不应再打扰用户。
             cleanupStaleDownload(null)
+            refreshRouteHealthFromStore()
             return
         }
         val forced = activeForced.get() ||
@@ -837,6 +855,7 @@ class UpdateManager(
                 forcedEscapeAllowed = escapeAllowed,
             )
         }
+        refreshRouteHealthFromStore()
     }
 
     private fun clearPendingInstall() {

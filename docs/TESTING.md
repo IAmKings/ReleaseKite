@@ -13,7 +13,7 @@
 | Compose UI | `releasekite-compose/src/test` | Robolectric + `createComposeRule` | 弹窗各 phase/按钮/取消规则/testTag、设置行、设置区、中英文案、格式化 |
 | 真机 | 宿主应用（或接入发布链路的 sample） | 人工 | 系统安装器、未知来源权限、通知、弱网/镜像、跨进程续传、OEM 差异 |
 
-## 2. 自动化矩阵（当前 230 个用例 = 94 个迁移 + 136 个新增）
+## 2. 自动化矩阵（当前 233 个用例 = 94 个迁移 + 139 个新增）
 
 ### 2.1 迁移用例（94，逐条对应 ZhiBox 行为，详见 [`MIGRATION_ZHIBOX.md`](MIGRATION_ZHIBOX.md)）
 
@@ -36,8 +36,8 @@
 | `:releasekite-core` `ReleaseKiteConfigTest` | 7 | 配置校验：仓库格式、镜像格式、资产规则非空、间隔/阈值、文件前缀清洗、默认值对齐契约 |
 | `:releasekite-core` `InMemoryUpdateStoreTest` | 6 | 测试 store 的接口契约（默认值/可初始化/缓存时间/routeHealth 替换） |
 | `:releasekite-core` `UpdateConfigGeneralizationTest` | 12 | 自定义 APK pattern/checksum/metadata 后缀、可选 checksum（大小校验）、自定义超时/间隔、UA/镜像透传 |
-| `:releasekite-core` `UpdateApiAndDownloaderTest` 新增部分 | 3 | 安全链负向：非 https / 非白名单 host / 非本仓库 release 路径 → `IncompleteRelease`（建连前拒绝） |
-| `:releasekite-core` `AppUpdateManagerTest` | 9 | 后台完成通知；NoRelease 撤回强制缓存（新鲜/过期两路径）；恢复下载失败保持强制；禁用 Beta 不展示旧 Beta 缓存；冷启动与恢复下载身份竞争；`verifyCachedForced` 下载期 phase 守卫；状态管道异常恢复；看门狗/代际加固回归 |
+| `:releasekite-core` `UpdateApiAndDownloaderTest` 新增部分 | 5 | 安全链负向：非 https / 非白名单 host / 非本仓库 release 路径 → `IncompleteRelease`（建连前拒绝）；整体超时与 scope 取消的线路记账区分（#2） |
+| `:releasekite-core` `AppUpdateManagerTest` | 10 | 下载终态从 store 刷新 `routeHealth`（#1）；后台完成通知；NoRelease 撤回强制缓存（新鲜/过期两路径）；恢复下载失败保持强制；禁用 Beta 不展示旧 Beta 缓存；冷启动与恢复下载身份竞争；`verifyCachedForced` 下载期 phase 守卫；状态管道异常恢复；看门狗/代际加固回归 |
 | `:releasekite` `SharedPrefsUpdateStoreTest` | 4 | `cache_meta_schema`/`cached_at` 持久化清理、`cached_meta_url`、target prefs 绑定与不串版本 |
 | `:releasekite` `UpdateDownloadContractTest` | 6 | Worker input/output 键、失败固定字符串编解码（逐类型 wire code）、缺 version 快速失败、常量对齐契约 |
 | `:releasekite` `WorkManagerUpdateDownloadSchedulerTest` | 12 | 入队前同步 workId、无约束、精确取消、legacy 无目标取消、target 跨调度器/缓存刷新恢复、WAITING/RUNNING/SUCCEEDED target 映射、flow 异常不终止、并发 enqueue |
@@ -218,10 +218,10 @@ CI（`.github/workflows/ci.yml`）在每次 push/PR 执行：JDK 21 + Android SD
 
 ## 6. 当前自动化基线（0.2.0）
 
-- `:releasekite-core:test`：119 例（线性 JVM，秒级）；
+- `:releasekite-core:test`：122 例（线性 JVM，秒级）；
 - `:releasekite:testDebugUnitTest`：36 例（Robolectric/WorkManager）；
 - `:releasekite-compose:testDebugUnitTest`：75 例（Robolectric Compose，中英双语）；
-- 合计 230 例，0 失败为门禁。
+- 合计 233 例，0 失败为门禁。
 
 > 用例数随实现演进可能增加；以测试源码中的 `@Test` 计数与 CI 报告为准。
 

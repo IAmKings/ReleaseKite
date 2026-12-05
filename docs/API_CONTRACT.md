@@ -178,6 +178,9 @@ data class UpdateUiState(
     val forcedEscapeAllowed: Boolean = false,
 )
 ```
+- `routeHealth` 是本地线路健康的只读快照：初始化时从 `UpdateStore` 读一次，并在每次下载终态
+  （成功进入校验、失败弹窗、历史任务静默清理）后重新同步——后台 Worker 跨进程写入的冷却/
+  失败计数会随状态一起可见，接入方无需自行轮询 store。
 
 ### 1.4 元数据 / 解析
 

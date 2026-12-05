@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `state.routeHealth` 不再只反映冷启动快照：下载失败（含强制更新失败、已下架失败）与下载成功
+  进入校验时都会从 store 重新同步线路健康，设置面板能看到 Worker 写回的最新冷却/失败计数
+  （#1）。
+- 下载整体超时（`withTimeout` 取消）现在也计入线路健康：逐线路捕获
+  `TimeoutCancellationException` 并按一次 Timeout 失败记账后原样上抛，连续失败会正常累计、
+  到达阈值触发 6h 冷却，镜像不再永远排在冷却线路后面（#2）。
+
 ## [0.2.0] - 2026-12-03
 
 ### Changed

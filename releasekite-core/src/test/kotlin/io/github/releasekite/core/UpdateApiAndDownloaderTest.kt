@@ -6,7 +6,12 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -544,6 +549,74 @@ class UpdateApiAndDownloaderTest {
                 "https://github.com/OtherOwner/OtherRepo/releases/download/v0.1.7/x-release-signed.apk",
                 dir,
             )
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun downloader_recordsRouteFailureWhenOverallTimeoutCancels() = runBlocking {
+        val dir = createTempDir("update-dl-overall-timeout")
+        try {
+            // TimeoutCancellationException 的构造器是 internal，用真实的 withTimeout 生成实例。
+            val overallTimeout = runCatching {
+                withTimeout(1L) { delay(10L) }
+            }.exceptionOrNull()
+            assertTrue("先准备一个整体超时异常：$overallTimeout", overallTimeout is TimeoutCancellationException)
+
+            val recorded = mutableListOf<RouteHealth>()
+            val downloader = HttpUpdateDownloader(
+                config = config,
+                testAllowedHosts = setOf("127.0.0.1"),
+                // 宿主 withTimeout 到点会以 TimeoutCancellationException 取消下载协程；
+                // 逐线路必须记成一次 Timeout 失败，否则连续失败永不累计、冷却不生效（#2）。
+                openConnection = { throw checkNotNull(overallTimeout) },
+                freeBytes = { Long.MAX_VALUE },
+            )
+            val error = runCatching {
+                downloader.download(
+                    info = testInfo(apkUrl = "https://127.0.0.1/releases/download/v0.1.7/x.apk"),
+                    targetDir = dir,
+                    filePrefix = "releasekite",
+                    onRouteResult = { recorded += it },
+                )
+            }.exceptionOrNull()
+
+            assertTrue("取消语义必须保留：$error", error is TimeoutCancellationException)
+            val direct = recorded.single()
+            assertEquals(UpdateRouteSelector.DIRECT_ID, direct.id)
+            assertEquals(1, direct.consecutiveFailures)
+            assertEquals("首失败还未到冷却阈值", 0L, direct.cooldownUntil)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun downloader_scopeCancellationDoesNotRecordRouteFailure() = runBlocking {
+        val dir = createTempDir("update-dl-scope-cancel")
+        try {
+            val recorded = mutableListOf<RouteHealth>()
+            val downloader = HttpUpdateDownloader(
+                config = config,
+                testAllowedHosts = setOf("127.0.0.1"),
+                // 普通的 scope 取消不是线路故障，不能污染线路健康。
+                openConnection = { throw CancellationException("work cancelled") },
+                freeBytes = { Long.MAX_VALUE },
+            )
+            val error = runCatching {
+                downloader.download(
+                    info = testInfo(apkUrl = "https://127.0.0.1/releases/download/v0.1.7/x.apk"),
+                    targetDir = dir,
+                    filePrefix = "releasekite",
+                    onRouteResult = { recorded += it },
+                )
+            }.exceptionOrNull()
+
+            assertTrue("取消应原样上抛：$error", error is CancellationException)
+            assertTrue("取消不应记为线路失败", recorded.isEmpty())
         } finally {
             dir.deleteRecursively()
         }
