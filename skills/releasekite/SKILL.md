@@ -52,14 +52,14 @@ description: 处理 ReleaseKite 的接入、使用与发布：Android/Compose �
 | `releasekite` | 只要 Android 适配（WorkManager/安装/通知/存储），UI 自绘 |
 | `releasekite-core` | 纯 JVM 引擎，自建平台适配或工具链使用 |
 
-当前版本：`v0.2.1`（JitPack tag）/ `0.2.1`（GitHub Packages artifact 版本）。
+当前版本：`v0.3.0`（JitPack tag）/ `0.3.0`（GitHub Packages artifact 版本）。
 
 ```kotlin
 // JitPack
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.2.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.3.0")
 
 // GitHub Packages（消费端需 read:packages token）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.2.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.3.0")
 ```
 
 环境：JDK 21、minSdk 24、compileSdk/targetSdk 36；`releasekite-compose` 通过 api 暴露 Compose BOM
