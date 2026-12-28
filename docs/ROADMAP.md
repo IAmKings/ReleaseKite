@@ -3,10 +3,11 @@
 > 本文件是 **0.4.0 迭代的唯一进度与范围事实源**：范围变更、里程碑完成与验收结果都回写到本页。
 > 最近更新：2026-12-28
 >
-> **当前状态（2026-12-28）**：M1–M3 及 D2/S4 已完成，本地完整门禁通过（254 例单测、sample Debug、
-> 三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke）；提交 `ae2118c` 已推送
-> main（含审查修复），CI run `52282415190` 与 Docs site run `52282415060` 均 success；**0.4.0 版本号/tag/GitHub
-> Release 尚未发布**，S1–S3 延后到 0.5.0，待确认后按发布流程执行。
+> **当前状态（2026-12-28）**：**0.4.0 已发布**：`VERSION_NAME=0.4.0`、tag `v0.4.0` → 提交 `19c60ce`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.4.0 ；本地完整门禁通过（254 例），
+> CI `52289854706`、Docs site `52289854693`、Publish GitHub Packages `52289882865` 均 success；
+> GitHub Packages 6 个 0.4.0 制品回读 200；JitPack 构建状态 `ok`（CDN 边缘偶发 404，重试即恢复）；
+> 文档站已显示「当前版本 v0.4.0」。S1–S3 延后到 0.5.0，0.5.0 方向见下方。
 
 ## 0.4.0 定位
 
@@ -93,7 +94,7 @@
 - [x] D2 安全/接入文档补齐镜像信任与隐私说明
 - [x] S4 文档计数同步；S1–S3 延后到 0.5.0（见进度记录）
 - [x] CHANGELOG / API_CONTRACT / TESTING / ARCHITECTURE / README / skill 同步
-- [ ] 全门禁 + CI + 发布制品验证（按 `skills/releasekite/references/maintainer.md`）
+- [x] 全门禁 + CI + 发布制品验证（按 `skills/releasekite/references/maintainer.md`；JitPack 构建 ok，CDN 边缘偶发 404）
 - 里程碑门禁：验收标准 1–8 全部勾选
 
 ## 明确不放进 0.4.0（延后）
@@ -144,6 +145,12 @@
   254）、sample assembleDebug、三模块 assembleRelease、lint Debug+Release、publishToMavenLocal、
   consumer smoke。代码已提交 `0f32e72` 并推送 main，CI（`52277655032`）与 Docs site（`52277655181`）
   均 success；**0.4.0 版本号/tag/GitHub Release 尚未执行**，待确认后按 `skills/releasekite/references/maintainer.md` 发布。
+- **2026-12-28（0.4.0 发布）**：完成 0.4.0 发版：`VERSION_NAME` 0.4.0、CHANGELOG `[0.4.0] - 2026-12-28`、
+  README/docs/index/INTEGRATION/skill 当前版本坐标同步；提交 `19c60ce` `chore(release): 发布 0.4.0`；
+  tag `v0.4.0` → `19c60ce`；GitHub Release https://github.com/IAmKings/ReleaseKite/releases/tag/v0.4.0
+  （Latest、非 draft/prerelease）；CI `52289854706` success、Docs site `52289854693` success
+  （线上显示「当前版本 v0.4.0」）、Publish GitHub Packages `52289882865` success（6 制品 200）；
+  JitPack 构建状态 `ok`、目录清单完整（CDN 边缘本次偶发 404，与 0.3.0 发布时相同的缓存抖动）。
 - **2026-12-28（代码审查修复）**：修复审查发现的 4 类问题：
   1) 关键标记 `commit()` 不再在 UI 线程/持锁执行（null 清理改 `apply()`，非空标记在锁外 commit；
      `markInstallerLaunched` 合并两枚标记为一次 commit），并处理 commit 失败（抛错/记录日志，不静默）；
