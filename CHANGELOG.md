@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+### Added
+
+- 下载成功结果交付守卫 `UpdateDeliveryGuard`（参考 Sonlet `SessionGenerationGuard`）：
+  失败/取消/被替换的 `workId` 进入有界退休表，其迟到 `SUCCEEDED/RUNNING` 不再进入校验/安装；
+  `SUCCEEDED` 接受后签发 delivery token，切通道/新下载/失败会关闭窗口，迟到校验结果不写 pending/不启动安装器。
+- `UpdateDeliveryGuard` 支持 `markDelivered` 单次交付与 `confirmDelivery` 确认关窗，补纯 JVM 单测。
+
+### Fixed
+
+- 修复下载失败后同一 `workId` 的迟到 `SUCCEEDED` 可能被当作历史成功而重新安装的问题。
+- 修复校验进行中切换更新通道后，旧校验结果仍可能写入待安装记录/拉起安装器的问题。
+
 ## [0.5.0] - 2026-12-29
 
 ### Added

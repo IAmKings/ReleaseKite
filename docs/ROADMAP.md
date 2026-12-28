@@ -1,13 +1,55 @@
 # ReleaseKite 路线图与发布计划
 
 > 本文件是当前迭代（0.5.0）与已发布版本（0.4.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前迭代：**0.5.0（架构收敛，已发布）**；最近更新：2026-12-29
+> 当前迭代：**0.5.1（状态机交付守卫，开发中）**；最近更新：2026-12-29
 >
 > **当前状态（2026-12-29）**：**0.5.0 已发布**：`VERSION_NAME=0.5.0`、tag `v0.5.0` → 提交 `e881fff`，
 > Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.5.0 ；本地完整门禁通过（286 例），
 > CI `52334218280`、Docs site `52334218279`、Publish GitHub Packages `52334275431` 均 success；
 > GitHub Packages 6 个 0.5.0 制品回读 200；JitPack 构建状态 `ok`（模块清单完整，CDN 边缘刚构建后仍有偶发
 > 404 抖动，与 0.4.0 发布时相同）；文档站已显示「当前版本 v0.5.0」。0.5.0 范围与验收见下方。
+
+## 0.5.1 当前迭代：状态机交付守卫
+
+**状态：代码、测试与文档完成；0.5.1 版本号/tag/GitHub Release 待确认后发布。**
+
+### 参考 Sonlet 状态机的评估
+
+参考仓库：https://github.com/IAmKings/Sonlet （本地 `Sonlet` main@`c41b0d3`）。其状态机可借鉴点：
+
+- **命令串行 + 独立 Job 槽位**：`DictationController` 所有命令经 Channel 单循环串行处理，
+  `modelPrepareJob`/`sessionJob`/`cleanupJob` 分持，避免清理任务互相覆盖；
+- **`SessionGenerationGuard` 两阶段交付**：`beginSession` 开窗、`finishSession` 保留待消费窗口、
+  `confirmDelivered` 确认关窗、`revoke/invalidateAll` 无条件撤销；迟到/重复结果用 sessionId 与
+  resultId 双重校验；
+- **清理归属校验**：旧 session 的异步清理/迟到回调不得改写新 session 状态；
+- **故障注入测试**：延迟消费、取消/切后台后旧结果、旧 session 迟到回调、重复回调均有回归。
+
+ReleaseKite 已有单入口 `dispatch(Event)` reducer + `StoreSnapshot` + `Effects`，不照搬 Channel actor
+（保留 `onRequestId` 同步绑定契约与无新增线程/无界队列约束）；本轮只引入其守卫思想。
+
+### 范围（Must）
+
+- **G1 交付守卫**：新增 `UpdateDeliveryGuard`（退休 workId 有界集合 + delivery token 窗口 +
+  `markDelivered`/`confirmDelivery`/`revokeDelivery`）。
+- **G2 迟到结果隔离**：失败/取消/被替换 `workId` 的 `SUCCEEDED/RUNNING` 被忽略；校验在途时切通道、
+  新下载或失败会撤销 token，迟到校验/落库/安装结果不得覆盖新状态；保留进程重启历史 SUCCEEDED
+  的 `consumedWorkId` 去重语义。
+- **G3 回归测试**：`UpdateDeliveryGuardTest`（4 例）+ Manager 迟到成功、校验中切通道（2 例）。
+- **G4 文档与门禁**：CHANGELOG/ARCHITECTURE/TESTING/ROADMAP 同步，完整门禁与 CI 通过。
+
+### 里程碑
+
+- [x] **0.5.1-M1**：Sonlet 状态机调研与方案评估（本页）
+- [x] **0.5.1-M2**：UpdateDeliveryGuard + UpdateManager 集成 + 回归测试
+- **0.5.1-M3（当前发布门禁）**：文档同步、完整本地门禁、CI/Docs（README/网站版本坐标在正式发布时更新）
+- [ ] **0.5.1-M4（待确认）**：版本号/CHANGELOG `[0.5.1]`/tag `v0.5.1`/GitHub Release/GitHub Packages/JitPack
+
+### 0.5.1 进度记录
+
+- **2026-12-29**：完成 Sonlet `DictationController`/`SessionGenerationGuard`/状态机测试与文档调研；
+  落地 `UpdateDeliveryGuard` 并接入 `UpdateManager` 成功校验/落库/安装/切通道/失败路径；新增
+  `UpdateDeliveryGuardTest` 4 例、Manager 迟到成功和校验中切通道回归 2 例。
 
 ## 0.5.0 架构收敛（已发布）
 

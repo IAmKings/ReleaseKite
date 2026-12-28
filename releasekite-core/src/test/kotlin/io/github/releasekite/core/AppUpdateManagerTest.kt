@@ -787,6 +787,117 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun lateSuccessFromRetiredFailedWorkIsIgnored() = runTest {
+        val store = FakeStore()
+        val installer = FakeInstaller()
+        val scheduler = FakeScheduler()
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            scheduler = scheduler,
+            installer = installer,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+
+        val apk = writeApk(tempFolder.newFolder(), "releasekite-0.1.7.apk")
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "work-1",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = info("0.1.7"),
+            ),
+        )
+        runCurrent()
+        assertTrue(manager.state.value.phase is UpdatePhase.DownloadFailed)
+
+        // 0.5.1：失败过的 workId 已退休，之后迟到的 SUCCEEDED 不得重新进入校验/安装。
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "work-1",
+                status = DownloadWorkState.Status.SUCCEEDED,
+                apkPath = apk.absolutePath,
+                info = info("0.1.7"),
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals("迟到成功不得触发安装", 0, installer.installCalls)
+        assertTrue("状态应保持 DownloadFailed", manager.state.value.phase is UpdatePhase.DownloadFailed)
+        assertNull(store.downloadedVersion)
+        assertNull(store.downloadedApkPath)
+        assertNull(store.consumedWorkId)
+    }
+
+    @Test
+    fun channelSwitchDuringVerificationDropsLateSuccess() = runBlocking {
+        val store = FakeStore()
+        val installer = FakeInstaller()
+        val scheduler = FakeScheduler()
+        val validationStarted = CountDownLatch(1)
+        val releaseValidation = CountDownLatch(1)
+        val validator = object : ApkValidator {
+            override fun validate(apk: File): UpdateFailure? {
+                validationStarted.countDown()
+                releaseValidation.await(5, TimeUnit.SECONDS)
+                return null
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val manager = manager(
+                scope = scope,
+                store = store,
+                source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+                scheduler = scheduler,
+                validator = validator,
+                installer = installer,
+            )
+            manager.checkNow()
+            withTimeout(5_000L) {
+                while (manager.state.value.phase !is UpdatePhase.Available) delay(5)
+            }
+            manager.startDownload()
+            withTimeout(5_000L) {
+                while (scheduler.submittedWorkIds.isEmpty()) delay(5)
+            }
+            val apk = writeApk(tempFolder.newFolder(), "releasekite-0.1.7.apk")
+            scheduler.emit(DownloadWorkState(workId = "work-1", status = DownloadWorkState.Status.RUNNING))
+            withTimeout(5_000L) {
+                while (manager.state.value.phase !is UpdatePhase.Downloading) delay(5)
+            }
+            scheduler.emit(
+                DownloadWorkState(
+                    workId = "work-1",
+                    status = DownloadWorkState.Status.SUCCEEDED,
+                    apkPath = apk.absolutePath,
+                    info = info("0.1.7"),
+                ),
+            )
+            assertTrue("校验应开始", validationStarted.await(5, TimeUnit.SECONDS))
+            assertTrue(manager.state.value.phase is UpdatePhase.Verifying)
+
+            // 校验在途时切换通道：旧交付窗口失效，迟到的校验成功不得落库/安装。
+            manager.setChannel(UpdateChannel.BETA)
+            assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+            releaseValidation.countDown()
+            delay(200)
+
+            assertEquals("旧通道校验结果不得启动安装器", 0, installer.installCalls)
+            assertNull("旧通道校验结果不得写入 pending", store.downloadedVersion)
+            assertNull(store.downloadedApkPath)
+            assertNull(store.consumedWorkId)
+            assertTrue("状态应保持切换后的 Idle", manager.state.value.phase is UpdatePhase.Idle)
+        } finally {
+            releaseValidation.countDown()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun concurrentStartDownloadCallsOnlyEnqueueOnce() = runBlocking {
         val scheduler = FakeScheduler()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

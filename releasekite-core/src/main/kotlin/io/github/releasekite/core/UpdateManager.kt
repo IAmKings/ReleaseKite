@@ -104,6 +104,9 @@ class UpdateManager(
     private var downloadActiveInProcess = false
     private var lastForcedVerifyAtMillis = 0L
 
+    /** 下载结果交付守卫（0.5.1，参考 Sonlet SessionGenerationGuard）：迟到 workId 与旧交付 token 隔离。 */
+    private val deliveryGuard = UpdateDeliveryGuard()
+
     /** 串行状态机事件：所有 UI 状态迁移都经 [dispatch] 进入 [reduce]。 */
     private sealed interface Event {
         data object Init : Event
@@ -133,6 +136,7 @@ class UpdateManager(
             val generation: Long,
             val info: UpdateInfo,
             val error: Throwable,
+            val workId: String?,
         ) : Event
         data class WorkState(val work: DownloadWorkState) : Event
         data class WatchdogFired(
@@ -152,12 +156,30 @@ class UpdateManager(
             val info: UpdateInfo,
             val workId: String?,
             val failure: UpdateFailure,
+            val deliveryToken: Long,
         ) : Event
-        data class DownloadStoreFailed(val info: UpdateInfo) : Event
-        data class DownloadCompletedInBackground(val info: UpdateInfo) : Event
-        data class InstallerLaunched(val info: UpdateInfo) : Event
-        data class InstallerPermissionRequired(val info: UpdateInfo) : Event
-        data class InstallerFailed(val info: UpdateInfo, val failure: UpdateFailure) : Event
+        data class DownloadStoreFailed(
+            val info: UpdateInfo,
+            val deliveryToken: Long,
+        ) : Event
+        data class DownloadCompletedInBackground(
+            val info: UpdateInfo,
+            val deliveryToken: Long,
+        ) : Event
+        data class ConfirmDelivery(val deliveryToken: Long) : Event
+        data class InstallerLaunched(
+            val info: UpdateInfo,
+            val deliveryToken: Long? = null,
+        ) : Event
+        data class InstallerPermissionRequired(
+            val info: UpdateInfo,
+            val deliveryToken: Long? = null,
+        ) : Event
+        data class InstallerFailed(
+            val info: UpdateInfo,
+            val failure: UpdateFailure,
+            val deliveryToken: Long? = null,
+        ) : Event
         data class PrepareInstallPending(
             val version: String,
             val path: String,
@@ -181,6 +203,7 @@ class UpdateManager(
         val info: UpdateInfo,
         val file: File,
         val workId: String?,
+        val deliveryToken: Long,
     )
 
     private data class AppResumedAction(
@@ -297,6 +320,7 @@ class UpdateManager(
             }
             taskId++
             checkJob?.cancel()
+            deliveryGuard.revokeDelivery()
             _state.update { it.copy(channel = channel, phase = UpdatePhase.Idle) }
         }
 
@@ -502,8 +526,10 @@ class UpdateManager(
 
         is Event.AfterEnqueue -> {
             if (event.generation != downloadGeneration) {
+                deliveryGuard.retireWorkId(event.workId)
                 event.workId?.let { id -> effects.add { scheduler.cancel(id) } }
             } else if (_state.value.phase !is UpdatePhase.Downloading) {
+                deliveryGuard.retireWorkId(event.workId)
                 event.workId?.let { id -> effects.add { scheduler.cancel(id) } }
                 activeDownloadWorkId = null
             }
@@ -512,6 +538,7 @@ class UpdateManager(
         is Event.IsCurrentGeneration -> return event.generation == downloadGeneration
 
         is Event.EnqueueFailed -> {
+            deliveryGuard.retireWorkId(event.workId)
             if (event.generation != downloadGeneration) return null
             effects.add { environment.log("更新下载入队失败", event.error) }
             cancelDownloadWatchdog()
@@ -531,6 +558,7 @@ class UpdateManager(
                 // 避免不可取消的「0%」界面卡死（4c2a56c）。先使代际失效，迟到的入队结果只能清理自己。
                 downloadGeneration++
                 val currentId = event.workId ?: activeDownloadWorkId
+                deliveryGuard.retireWorkId(currentId)
                 effects.add { scheduler.cancel(currentId) }
                 activeDownloadWorkId = null
                 downloadActiveInProcess = false
@@ -555,27 +583,48 @@ class UpdateManager(
         )
 
         is Event.DownloadVerificationFailed -> {
+            if (!deliveryGuard.markDelivered(event.deliveryToken)) return null
             if (event.workId != null) effects.add { store.consumedWorkId = event.workId }
             failDownloadInternal(event.info, event.failure, effects)
         }
 
-        is Event.DownloadStoreFailed ->
+        is Event.DownloadStoreFailed -> {
+            if (!deliveryGuard.canDeliver(event.deliveryToken)) return null
             failDownloadInternal(event.info, UpdateFailure.FileUnavailable, effects)
+        }
 
         is Event.DownloadCompletedInBackground -> {
+            if (!deliveryGuard.canDeliver(event.deliveryToken)) return null
+            deliveryGuard.confirmDelivery(event.deliveryToken)
             effects.add { notifier.notifyDownloadComplete(event.info) }
             _state.update { it.copy(phase = UpdatePhase.Idle) }
         }
 
+        is Event.ConfirmDelivery -> deliveryGuard.confirmDelivery(event.deliveryToken)
+
         is Event.InstallerLaunched -> {
+            if (event.deliveryToken != null && !deliveryGuard.canDeliver(event.deliveryToken)) {
+                return null
+            }
+            event.deliveryToken?.let { deliveryGuard.confirmDelivery(it) }
             clearPendingInstall(effects)
             _state.update { it.copy(phase = UpdatePhase.Idle) }
         }
 
-        is Event.InstallerPermissionRequired ->
+        is Event.InstallerPermissionRequired -> {
+            if (event.deliveryToken != null && !deliveryGuard.canDeliver(event.deliveryToken)) {
+                return null
+            }
+            event.deliveryToken?.let { deliveryGuard.confirmDelivery(it) }
             _state.update { it.copy(phase = UpdatePhase.NeedInstallPermission(event.info)) }
+        }
 
-        is Event.InstallerFailed -> failDownloadInternal(event.info, event.failure, effects)
+        is Event.InstallerFailed -> {
+            if (event.deliveryToken != null && !deliveryGuard.canDeliver(event.deliveryToken)) {
+                return null
+            }
+            failDownloadInternal(event.info, event.failure, effects)
+        }
 
         is Event.PrepareInstallPending -> return prepareInstallPending(event, effects, snapshot)
 
@@ -710,6 +759,8 @@ class UpdateManager(
     private fun startDownloadInternal(effects: Effects) {
         val available = _state.value.phase as? UpdatePhase.Available ?: return
         val info = available.info
+        deliveryGuard.retireWorkId(activeDownloadWorkId)
+        deliveryGuard.revokeDelivery()
         effects.add { notifier.prepare() }
         clearPendingInstall(effects)
         effects.add {
@@ -760,7 +811,7 @@ class UpdateManager(
                     val current = dispatch(Event.IsCurrentGeneration(generation)) as Boolean
                     if (current) throw e
                 } catch (e: Exception) {
-                    dispatch(Event.EnqueueFailed(generation, info, e))
+                    dispatch(Event.EnqueueFailed(generation, info, e, boundWorkId))
                 }
             }
         }
@@ -777,7 +828,15 @@ class UpdateManager(
         effects: Effects,
         snapshot: StoreSnapshot,
     ): SuccessTarget? {
-        if (!claimWorkEvent(work)) return null
+        val isFailureOrCancel = work.status == DownloadWorkState.Status.FAILED ||
+            work.status == DownloadWorkState.Status.CANCELLED
+        if (!claimWorkEvent(work)) {
+            // 被忽略的失败/取消同样退休，防止其后再来 SUCCEEDED 时被误当历史成功消费。
+            if (isFailureOrCancel) deliveryGuard.retireWorkId(work.workId)
+            return null
+        }
+        // 已经处理过的失败/取消任务退休：之后同一 workId 的 SUCCEEDED/RUNNING 都是迟到回调。
+        if (isFailureOrCancel) deliveryGuard.retireWorkId(work.workId)
         val target = work.info ?: currentActionInfo() ?: snapshot.cachedInfo
         if (target != null) {
             activeForced = UpdateRollout.isForced(target, environment.currentVersionName)
@@ -828,6 +887,7 @@ class UpdateManager(
             -> {
                 cancelDownloadWatchdog()
                 downloadGeneration++
+                deliveryGuard.revokeDelivery()
                 if (!downloadActiveInProcess) {
                     // 历史会话的 FAILED/CANCELLED（进程重启后回放，4ff01e7）：
                     // 静默清理，不再用缓存信息弹「更新失败」。
@@ -870,6 +930,7 @@ class UpdateManager(
      */
     private fun claimWorkEvent(work: DownloadWorkState): Boolean {
         val id = work.workId ?: return true
+        if (deliveryGuard.isRetired(id)) return false
         val active = activeDownloadWorkId
         if (active != null) return id == active
         if (downloadActiveInProcess) {
@@ -923,32 +984,57 @@ class UpdateManager(
         val invalid = validator.validate(file)
         if (invalid != null) {
             file.delete()
-            dispatch(Event.DownloadVerificationFailed(verify.info, workId, invalid))
+            dispatch(
+                Event.DownloadVerificationFailed(
+                    verify.info,
+                    workId,
+                    invalid,
+                    verify.deliveryToken,
+                ),
+            )
             return
         }
-        try {
-            store.downloadedVersion = verify.info.versionName
-            store.downloadedApkPath = file.absolutePath
-            // 校验通过并写入待安装记录后再标记消费；重复成功回调不会清掉这条记录。
-            if (workId != null) store.consumedWorkId = workId
-        } catch (e: Exception) {
-            environment.log("写入待安装记录失败", e)
-            dispatch(Event.DownloadStoreFailed(verify.info))
-            return
-        }
+        // 校验结果可能在等待期间失效（切通道/新下载/失败）：在 eventLock 内确认交付权再落库。
+        if (!persistValidatedDownload(verify, file)) return
         if (environment.isAppForeground) {
             if (installInProgress.compareAndSet(false, true)) {
                 try {
-                    launchInstaller(verify.info, file)
+                    launchInstaller(verify.info, file, verify.deliveryToken)
                 } finally {
                     installInProgress.set(false)
                 }
+            } else {
+                // 另一条安装流程在处理；本交付已落库，关闭窗口避免迟到回调覆盖状态。
+                dispatch(Event.ConfirmDelivery(verify.deliveryToken))
             }
         } else {
             // Android 后台启动 Activity 受限：发通知，用户点通知/下次进入时安装。
-            dispatch(Event.DownloadCompletedInBackground(verify.info))
+            dispatch(Event.DownloadCompletedInBackground(verify.info, verify.deliveryToken))
         }
     }
+
+    /**
+     * 校验通过后的落库交付：与事件入口共用 [eventLock]，在确认 delivery token 仍有效并
+     * markDelivered 后才写 pending/consumed；迟到结果直接丢弃，不写 store、不启动安装器。
+     */
+    private fun persistValidatedDownload(verify: VerifyDownload, file: File): Boolean =
+        synchronized(eventLock) {
+            val claimed = synchronized(transitionLock) {
+                deliveryGuard.markDelivered(verify.deliveryToken)
+            }
+            if (!claimed) return@synchronized false
+            try {
+                store.downloadedVersion = verify.info.versionName
+                store.downloadedApkPath = file.absolutePath
+                // 校验通过并写入待安装记录后再标记消费；重复成功回调不会清掉这条记录。
+                if (verify.workId != null) store.consumedWorkId = verify.workId
+                true
+            } catch (e: Exception) {
+                environment.log("写入待安装记录失败", e)
+                dispatch(Event.DownloadStoreFailed(verify.info, verify.deliveryToken))
+                false
+            }
+        }
 
     /** 仅允许在 reducer 内调用（已持有 transitionLock）；磁盘/存储/调度副作用写入 [effects]。 */
     private fun reduceAcceptDownloadSuccess(
@@ -996,7 +1082,8 @@ class UpdateManager(
             failDownloadInternal(info, UpdateFailure.FileUnavailable, effects)
             return null
         }
-        return VerifyDownload(info, candidate, workId)
+        val deliveryToken = deliveryGuard.beginDelivery()
+        return VerifyDownload(info, candidate, workId, deliveryToken)
     }
 
     /** 已消费的成功结果：只清待安装记录/取消旧任务，不删除安装器可能仍在读取的 APK。 */
@@ -1087,7 +1174,11 @@ class UpdateManager(
         return InstallPendingPlan.Verify(info, File(event.path))
     }
 
-    private suspend fun launchInstaller(info: UpdateInfo, file: File) {
+    private suspend fun launchInstaller(
+        info: UpdateInfo,
+        file: File,
+        deliveryToken: Long? = null,
+    ) {
         // 与源不同：Main 线程切换由 UpdateInstaller 实现负责（契约 §1.9）。
         val result = installer.install(file)
         // install() 是唯一挂起点；结果处理不持锁落盘（标记 commit 在锁外，避免 UI 线程等锁）。
@@ -1099,14 +1190,14 @@ class UpdateManager(
                     // 落盘失败不能把已发出的安装流程倒回；记录日志并继续清理待安装记录。
                     environment.log("记录安装器拉起标记失败", e)
                 }
-                dispatch(Event.InstallerLaunched(info))
+                dispatch(Event.InstallerLaunched(info, deliveryToken))
             }
 
             InstallResult.PermissionRequired ->
-                dispatch(Event.InstallerPermissionRequired(info))
+                dispatch(Event.InstallerPermissionRequired(info, deliveryToken))
 
             is InstallResult.Failed ->
-                dispatch(Event.InstallerFailed(info, result.failure))
+                dispatch(Event.InstallerFailed(info, result.failure, deliveryToken))
         }
     }
 
@@ -1198,6 +1289,7 @@ class UpdateManager(
 
     /** 仅允许在 reducer 内调用（已持有 transitionLock）；外部副作用写入 [effects]。 */
     private fun failDownloadInternal(info: UpdateInfo, failure: UpdateFailure, effects: Effects) {
+        deliveryGuard.revokeDelivery()
         if (failure == UpdateFailure.ReleaseUnavailable) {
             // Release/资产已下架（0ea927d + 5f598bb 重置节流）：清缓存与强制状态，弹可关闭的一次性失败提示，
             // 避免用同一缓存 URL 无限重试/重启后再次强制。
