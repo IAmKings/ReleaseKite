@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
 ### Fixed
 
 - 取消语义：`GitHubUpdateSource.fetchLatest`、下载入队与 `AndroidUpdateInstaller.install` 不再用
