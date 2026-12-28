@@ -77,6 +77,12 @@ class App : Application() {
 - `apkAssetPattern` 必须只命中一个 APK，否则 `IncompleteRelease`；
 - `metadataAssetSuffix = null` 等于“始终 100%、非强制”；**不要照抄 sample 的 null 配置**；
 - 其他节流/超时/缓存/镜像参数见 [API 契约](https://github.com/IAmKings/ReleaseKite/blob/main/docs/API_CONTRACT.md) §1.1。
+- 0.5.0 起可选注入更新源：`ReleaseKite.initialize(context, config, updateSource = customSource)` 或
+  `ReleaseKite.initialize(context, config, releasesApiBase = "https://...")`（默认仍为匿名
+  `api.github.com`；`releasesApiBase` 必须 HTTPS）。默认 `GitHubUpdateSource` 会自动使用 ETag
+  `If-None-Match`/304 复用缓存；仅覆盖 API base 时路径语义仍为 `<base>/latest` 与
+  `<base>?per_page=...`。自定义 `UpdateSource` 的鉴权与信任由宿主负责，`apkUrl` 仍受下载器
+  GitHub 白名单约束（非 GitHub 域需高级装配 `UpdateManager` + 自定义 `UpdateDownloader`）。
 
 ## 5. 挂载全局 UI（Compose）
 

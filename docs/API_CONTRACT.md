@@ -236,10 +236,16 @@ class GitHubUpdateSource(
     private val releasesApiBase: String = "https://api.github.com/repos/${config.repository}/releases",
     private val userAgent: String = config.userAgent,
     private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+    private val store: UpdateStore? = null,
 ) : UpdateSource
 ```
 - stable：`$releasesApiBase/latest`；beta：`$releasesApiBase?per_page=10`。
 - 请求头：`Accept: application/vnd.github+json`、`X-GitHub-Api-Version: 2022-11-28`、`User-Agent`。
+- 条件请求（0.5.0）：`store` 非空且已有缓存信息与对应通道 ETag 时，附带 `If-None-Match`；
+  收到 `304 Not Modified` 复用 `store.cachedInfo()`（若此时无缓存则 `Parse` 失败）；`200` 解析成功后
+  保存响应 `ETag`（无 ETag 则清除旧值）。`304` 不是重定向，`SafeHttpClient` 不会跟跳。
+- 重定向/白名单/Range/镜像统一由内部 `SafeHttpClient` 处理（逐跳 https + host 白名单 ≤5 跳）；
+  `releasesApiBase` 的 host 自动加入 API 允许 host（同时允许重定向到 GitHub 域）。
 - 404 → `NoRelease`；403/429 → `Http(code, rateLimited)`；非 2xx → `Http(code)`；超时 → `Timeout`；IO → `Network`。
 - 响应体上限 1MB；阻塞 IO 在 `Dispatchers.IO`；关键点 `ensureActive()`。
 - `update.json` 拉取逻辑在 `GitHubUpdateSource` 内：cache-buster + `Cache-Control: no-cache`、手动重定向 ≤5 跳、每跳 https + host 白名单、直连失败走镜像、单线路坏 JSON 继续尝试、最终失败回退默认值（不阻断更新）。
@@ -274,7 +280,12 @@ class HttpUpdateDownloader(
 - `UpdateConfig.repoOwner/repoName` → `config.repository` 拆分；
 - 其余超时/镜像/白名单/续传/404 判定不变。
 - `config.downloadSegments > 1` 且文件 ≥ `2 × 256 KiB` 时走多分片路径：固定分段计划
-  `256 KiB 起`、`segment-<i>` 分片文件即进度、失败线路/重试可从各片长度续传；不支持 Range 时自动回退单流。
+  `256 KiB 起`、`segment-<i>` 分片文件即进度、失败线路/重试可从各片长度续传；服务端忽略 Range
+  返回 `200`、对 Range 返回 `416`，或 `206` 响应缺失/携带非法 `Content-Range` 时，清理分段状态并
+  自动回退单流（整包大小 + SHA-256 仍为最终校验）；取消/整体超时主动 `disconnect` 在途连接
+  （单流、分片与 `.sha256` 获取）。
+- 内部拆分（公开构造器/接口不变）：`SegmentStore`（目录/plan/分片进度/组装/清理）、
+  `PartVerifier`（大小/SHA-256/原子改名）、`SegmentDownloader`/`RouteAttempt`（并发分片与重试）。
 
 ### 1.7 存储 / 策略 / 灰度 / 线路
 
@@ -289,6 +300,9 @@ interface UpdateStore {
     fun cachedInfo(): UpdateInfo?
     fun saveCached(info: UpdateInfo)
     fun clearCache()
+    // 0.5.0 可选条件请求支持（默认实现不持久化，旧自定义 Store 无需改动）：
+    fun cachedEtag(channel: UpdateChannel): String? = null
+    fun saveCachedEtag(channel: UpdateChannel, etag: String?) {}
     val cachedMetaKnown: Boolean
     val cachedAtMillis: Long
     fun routeHealth(): Map<String, RouteHealth>
@@ -453,6 +467,11 @@ class UpdateManager(
     fun openInstallPermissionSettings()
 }
 ```
+0.5.0 起所有 UI 状态/代际/看门狗/安装迁移经单一 `dispatch(Event)` 进入 `reduce`（`transitionLock`
+内执行，等价事件队列 reducer）；网络、APK 校验、安装器等挂起/磁盘副作用在锁外运行，完成后把结果
+作为事件送回。公开方法（`startDownload`/`dismiss`/`retry`/`checkNow`/`onAppResumed` 等）与
+`UpdatePhase` 语义保持不变。
+
 移植 `AppUpdateManager` 全部逻辑，替换点：
 - `BuildConfig.VERSION_NAME` → `environment.currentVersionName`；
 - `appContext.cacheDir/updates` → `environment.workDir`；
@@ -498,6 +517,12 @@ Beta 偏好归一化与禁用守卫（配置是最终事实来源，见 MIGRATIO
 ```kotlin
 object ReleaseKite {
     fun initialize(context: Context, config: ReleaseKiteConfig): UpdateManager
+    fun initialize(
+        context: Context,
+        config: ReleaseKiteConfig,
+        updateSource: UpdateSource? = null,
+        releasesApiBase: String? = null,
+    ): UpdateManager
     val manager: UpdateManager
     fun isInitialized(): Boolean
     fun onForeground()
@@ -505,11 +530,12 @@ object ReleaseKite {
 }
 ```
 - `initialize` 读取 `packageManager.getPackageInfo(packageName, 0).versionName` 与 `PackageInfoCompat.getLongVersionCode`；默认 UA `"ReleaseKite/${BuildConfig.RELEASEKITE_VERSION} (${packageName})"`（若 config.userAgent 仍为默认 `"ReleaseKite"`）。
-- 默认实现：`GitHubUpdateSource`、`HttpUpdateDownloader`、`WorkManagerUpdateDownloadScheduler`、`SharedPrefsUpdateStore`、`AndroidApkValidator`、`AndroidUpdateInstaller`、`AndroidUpdateNotifier`、`AndroidUpdateEnvironment`；`CoroutineScope(SupervisorJob() + Dispatchers.IO)`。
+- 默认实现：`GitHubUpdateSource`、`HttpUpdateDownloader`、`WorkManagerUpdateDownloadScheduler`、`SharedPrefsUpdateStore`、`AndroidApkValidator`、`AndroidUpdateInstaller`、`AndroidUpdateNotifier`、`AndroidUpdateEnvironment`；`CoroutineScope(SupervisorJob() + Dispatchers.IO)`。0.5.0 起同一个 `SharedPrefsUpdateStore` 同时注入 `GitHubUpdateSource`（ETag/304）与 `UpdateManager`。
+- `initialize(..., updateSource = ...)`：注入自定义 `UpdateSource`（企业内网/Gitee/自建 JSON 等），此时不创建默认 GitHub 源；`initialize(..., releasesApiBase = ...)`：使用默认 GitHub 源但覆盖 API base，要求非空且以 `https://` 开头（尾部 `/` 会归一化）；两者都为 null 时保持匿名 `api.github.com`。重复调用仍幂等，首次创建后忽略后续参数。
 
 内部契约：
 - 工作目录：`File(context.cacheDir, "releasekite/updates")`。
-- prefs：`releasekite_update`（key 与 ZhiBox `SharedPrefsUpdateStore` 一致；`CACHE_META_SCHEMA=2`）。
+- prefs：`releasekite_update`（key 与 ZhiBox `SharedPrefsUpdateStore` 一致；`CACHE_META_SCHEMA=2`；ETag key `etag_stable` / `etag_beta`，`clearCache()` 一并清除）。
 - 下载目标 prefs：`releasekite_download_target`（独立文件；按 `workId` 保存本次下载的完整
   `UpdateInfo`，在 WorkRequest 提交前用 `commit()` 写入，供跨进程恢复使用）。
 - 通知：channel `releasekite_update`，进度 ID 4201，完成 ID 4202，PendingIntent requestCode 4203；小图标 `R.drawable.releasekite_ic_notification`。

@@ -49,6 +49,11 @@ class GitHubUpdateSource(
     private val openConnection: (URL) -> HttpURLConnection = { url ->
         url.openConnection() as HttpURLConnection
     },
+    /**
+     * 可选持久化存储：提供 ETag 与缓存信息后，检查会携带 `If-None-Match`，304 时复用缓存。
+     * 不传时不做条件请求（保持 0.4.0 行为）。
+     */
+    private val store: UpdateStore? = null,
 ) : UpdateSource {
 
     private val httpClient = SafeHttpClient(userAgent, openConnection)
@@ -67,6 +72,14 @@ class GitHubUpdateSource(
             UpdateChannel.STABLE -> "$releasesApiBase/latest"
             UpdateChannel.BETA -> "$releasesApiBase?per_page=${UpdateDefaults.RELEASES_PER_PAGE}"
         }
+        // 只有同时存在缓存信息与 ETag 才发条件请求：304 时才有可返回的元数据。
+        val conditionalEtag = store?.let { updateStore ->
+            if (updateStore.cachedInfo() != null) {
+                updateStore.cachedEtag(channel)?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+        }
         var connection: HttpURLConnection? = null
         try {
             connection = httpClient.openFollowingRedirects(
@@ -78,11 +91,26 @@ class GitHubUpdateSource(
                 configure = { connection ->
                     connection.setRequestProperty("Accept", "application/vnd.github+json")
                     connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                    if (conditionalEtag != null) {
+                        connection.setRequestProperty("If-None-Match", conditionalEtag)
+                    }
                 },
             )
             val code = connection.responseCode
             currentCoroutineContext().ensureActive()
             when {
+                code == HttpURLConnection.HTTP_NOT_MODIFIED -> {
+                    val cached = store?.cachedInfo()
+                    if (cached == null) {
+                        Result.failure(UpdateException(UpdateFailure.Parse, "304 但缺少缓存信息"))
+                    } else {
+                        connection.getHeaderField("ETag")?.takeIf { it.isNotBlank() }?.let { etag ->
+                            store.saveCachedEtag(channel, etag)
+                        }
+                        Result.success(cached)
+                    }
+                }
+
                 code == HttpURLConnection.HTTP_NOT_FOUND ->
                     Result.failure(UpdateException(UpdateFailure.NoRelease, "release 404"))
 
@@ -104,6 +132,8 @@ class GitHubUpdateSource(
                         UpdateChannel.STABLE -> GitHubReleaseParser.parseLatestRelease(body, config)
                         UpdateChannel.BETA -> GitHubReleaseParser.parseReleaseList(body, config)
                     }
+                    // 解析成功后才更新 ETag；没有 ETag 时清除旧值，避免 200 新内容被误判为未变更。
+                    store?.saveCachedEtag(channel, connection.getHeaderField("ETag"))
                     Result.success(applyReleaseMeta(info))
                 }
             }

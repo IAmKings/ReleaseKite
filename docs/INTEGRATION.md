@@ -141,6 +141,46 @@ class App : Application() {
   落盘支持断点续传（详见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1）；
 - 其余节流/超时/缓存参数都有默认值，见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1。
 
+### 2.1 自定义更新源 / 私有 API base（0.5.0）
+
+默认使用匿名 `https://api.github.com/repos/<repository>/releases`，并自动按通道保存 ETag：
+第二次检查携带 `If-None-Match`，收到 `304` 时复用本地缓存（不消耗重复响应体，也不新增请求）。
+国内镜像只回退 APK/元数据资产，不会代理 `api.github.com` 的版本检查。
+
+**只替换 API base**（GitHub Enterprise / 自建兼容 API，必须 `https://`）：
+
+```kotlin
+ReleaseKite.initialize(
+    context = this,
+    config = ReleaseKiteConfig(repository = "your-name/your-app"),
+    // 该源要求 stable 路径为 <base>/latest，beta 路径为 <base>?per_page=...
+    releasesApiBase = "https://github.example.com/api/v3/repos/your-name/your-app/releases",
+)
+```
+
+**完全自定义 `UpdateSource`**（企业内网、Gitee、自建 JSON 等）：
+
+```kotlin
+val mySource = object : UpdateSource {
+    override suspend fun fetchLatest(channel: UpdateChannel): Result<UpdateInfo> {
+        // 返回 UpdateInfo（tag/version/apkUrl/sha256 等）或 UpdateException(...)
+        return fetchFromMyServer(channel)
+    }
+}
+
+ReleaseKite.initialize(
+    context = this,
+    config = ReleaseKiteConfig(repository = "your-name/your-app"),
+    updateSource = mySource,
+)
+```
+
+- `updateSource` 与 `releasesApiBase` 都是可选参数，首次 `initialize` 生效；重复初始化保持幂等返回首次实例；
+- 自定义 `UpdateSource` 的请求安全、鉴权与缓存策略由宿主负责；`apkUrl` 仍会经过下载器的
+  HTTPS/host 白名单校验（非 GitHub 域需另行使用自定义 `UpdateDownloader`/`UpdateManager` 高级装配）；
+- 自定义 `UpdateStore` 如需跨进程 ETag，可实现新增的 `cachedEtag(channel)` /
+  `saveCachedEtag(channel, etag)`；接口提供默认实现，旧自定义 Store 不改也能编译（仅不做条件请求）。
+
 ## 3. 挂载全局 UI（约 1 分钟）
 
 ```kotlin

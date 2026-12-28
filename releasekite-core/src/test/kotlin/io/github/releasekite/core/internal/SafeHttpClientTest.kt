@@ -112,6 +112,42 @@ class SafeHttpClientTest {
     }
 
     @Test
+    fun returnsNotModifiedWithoutTreatingItAsRedirect() {
+        MockHttpsServer { request ->
+            if (request.headers["if-none-match"] == "\"v1\"") {
+                MockResponse(304, "")
+            } else {
+                MockResponse(200, "body", headers = mapOf("ETag" to "\"v1\""))
+            }
+        }.use { server ->
+            val httpClient = client(server)
+            val first = httpClient.openFollowingRedirects(
+                url = URL("https://github.com/resource"),
+                initialAllowedHosts = setOf("github.com"),
+                redirectAllowedHosts = setOf("github.com"),
+                connectTimeoutMs = 5_000,
+                readTimeoutMs = 5_000,
+            )
+            assertEquals(200, first.responseCode)
+            first.disconnect()
+
+            val second = httpClient.openFollowingRedirects(
+                url = URL("https://github.com/resource"),
+                initialAllowedHosts = setOf("github.com"),
+                redirectAllowedHosts = setOf("github.com"),
+                connectTimeoutMs = 5_000,
+                readTimeoutMs = 5_000,
+                configure = { it.setRequestProperty("If-None-Match", "\"v1\"") },
+            )
+            try {
+                assertEquals(304, second.responseCode)
+            } finally {
+                second.disconnect()
+            }
+        }
+    }
+
+    @Test
     fun rejectsRedirectLoopAfterMaxRedirects() {
         MockHttpsServer { MockResponse(302, "", headers = mapOf("Location" to "/loop")) }.use { server ->
             assertIncompleteRelease {

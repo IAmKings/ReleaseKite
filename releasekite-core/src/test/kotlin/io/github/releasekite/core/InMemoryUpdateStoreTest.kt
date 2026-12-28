@@ -102,6 +102,21 @@ class InMemoryUpdateStoreTest {
     }
 
     @Test
+    fun etagRoundTripsPerChannelAndClearsWithCache() {
+        val store = InMemoryUpdateStore()
+        assertNull(store.cachedEtag(UpdateChannel.STABLE))
+        store.saveCachedEtag(UpdateChannel.STABLE, "\"stable-1\"")
+        store.saveCachedEtag(UpdateChannel.BETA, "\"beta-1\"")
+        assertEquals("\"stable-1\"", store.cachedEtag(UpdateChannel.STABLE))
+        assertEquals("\"beta-1\"", store.cachedEtag(UpdateChannel.BETA))
+
+        store.saveCached(info())
+        store.clearCache()
+        assertNull(store.cachedEtag(UpdateChannel.STABLE))
+        assertNull(store.cachedEtag(UpdateChannel.BETA))
+    }
+
+    @Test
     fun mutablePropertiesRoundTrip() {
         val store = InMemoryUpdateStore()
         store.lastSuccessAtMillis = 1L

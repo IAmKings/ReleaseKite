@@ -4,14 +4,25 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import io.github.releasekite.core.ReleaseKiteConfig
+import io.github.releasekite.core.UpdateChannel
+import io.github.releasekite.core.UpdateException
+import io.github.releasekite.core.UpdateFailure
+import io.github.releasekite.core.UpdateInfo
+import io.github.releasekite.core.UpdatePhase
+import io.github.releasekite.core.UpdateSource
 import io.github.releasekite.internal.AndroidUpdateEnvironment
 import io.github.releasekite.internal.ReleaseKiteForegroundTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -32,8 +43,14 @@ class ReleaseKiteFacadeTest {
 
     @Before
     fun resetForegroundTracker() {
-        // 引用计数是进程级单例：与其他测试类互相隔离（Robolectric 共用 sandbox classloader）。
+        // 引用计数与 facade 单例都是进程级：与其他测试类互相隔离（Robolectric 共用 sandbox classloader）。
         ReleaseKiteForegroundTracker.reset()
+        ReleaseKite.resetForTests()
+    }
+
+    @After
+    fun clearSingleton() {
+        ReleaseKite.resetForTests()
     }
 
     @Test
@@ -72,5 +89,44 @@ class ReleaseKiteFacadeTest {
         assertTrue(environment.isAppForeground)
         ReleaseKite.onBackground()
         assertFalse(environment.isAppForeground)
+    }
+
+    @Test
+    fun initializeAcceptsCustomUpdateSource() {
+        runCatching { WorkManagerTestInitHelper.initializeTestWorkManager(context) }
+        val called = CompletableDeferred<Unit>()
+        val customSource = object : UpdateSource {
+            override suspend fun fetchLatest(channel: UpdateChannel): Result<UpdateInfo> {
+                called.complete(Unit)
+                return Result.failure(UpdateException(UpdateFailure.Network))
+            }
+        }
+        val manager = ReleaseKite.initialize(
+            context,
+            ReleaseKiteConfig(repository = "releasekite/ReleaseKite"),
+            updateSource = customSource,
+        )
+        manager.checkNow()
+        runBlocking {
+            withTimeout(5_000L) { called.await() }
+        }
+    }
+
+    @Test
+    fun initializeAcceptsHttpsReleasesApiBase() {
+        runCatching { WorkManagerTestInitHelper.initializeTestWorkManager(context) }
+        val manager = ReleaseKite.initialize(
+            context,
+            ReleaseKiteConfig(repository = "releasekite/ReleaseKite"),
+            releasesApiBase = "https://127.0.0.1:1/custom/releases",
+        )
+        manager.checkNow()
+        runBlocking {
+            withTimeout(8_000L) {
+                while (manager.state.value.phase !is UpdatePhase.CheckFailed) delay(10)
+            }
+        }
+        val phase = manager.state.value.phase as UpdatePhase.CheckFailed
+        assertTrue("自定义 API base 连接失败应为 Network：${phase.failure}", phase.failure is UpdateFailure.Network)
     }
 }

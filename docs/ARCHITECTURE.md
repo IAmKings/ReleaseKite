@@ -181,6 +181,11 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
   取消系统安装后重启都不会重复拉起安装器。
 - **冷启动保护**：`Downloading` / `Verifying` / `NeedInstallPermission` 状态不会被
   「检查更新」或缓存展示覆盖；历史 FAILED/CANCELLED 只在本进程跟踪的任务上展示。
+- **单入口 reducer（0.5.0）**：`UpdateManager` 的所有 UI/代际/看门狗/入队/安装标记迁移经
+  `dispatch(Event)` 在 `transitionLock` 内由 `reduce` 串行执行；网络（`UpdateSource`）、APK 校验
+  （`ApkValidator`）与安装器（`UpdateInstaller`）等挂起/磁盘副作用只在 reducer 外运行，完成后把
+  结果作为新的 `Event` 调回 `dispatch`。这样 `startDownload` 的入队绑定仍是同步回调且不会与
+  `onWorkState`/`onAppResumed`/看门狗/检查结果发生丢更新或覆盖新代际。
 
 ## 7. 线程模型
 
@@ -195,7 +200,10 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
 | `UpdateNotifier` | 主线程（`NotificationManager` 可在任意线程，但保持主线程调用） | 通知渠道/进度/完成 |
 | UI（Compose） | Main | `collectAsState()` 订阅 `StateFlow`，回调 manager 方法 |
 
-- 状态只通过 `MutableStateFlow` 更新（`Atomic`/单协程写者保证一致）；UI 线程不做 IO。
+- 状态只通过 `MutableStateFlow` 更新；所有迁移经 `dispatch(Event)` 单入口串行化（`transitionLock`），
+  挂起/磁盘副作用在锁外执行，结果以事件回送；UI 线程不做 IO。
+- 下载器/源的重定向、HTTPS、host 白名单与 Range 统一由 `SafeHttpClient` 处理；单流、分片与
+  `.sha256` 的阻塞连接在读/等响应头期间监听取消，取消或整体超时立即 `disconnect` 在途连接。
 - `ReleaseKite.onForeground()/onBackground()`（由 `ReleaseKiteHost` 生命周期驱动，内部引用计数）
   维护 `UpdateEnvironment.isAppForeground`，决定下载完成后「自动安装」还是「发通知」；
   计数语义保证多 Activity 重叠时不会因某个 Activity 先 onStop 而误判后台。
@@ -207,9 +215,10 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 160 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 183 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
-   Host 生命周期/多分片下载等），当前总计 **254**（core 139 / Android 38 / Compose 77）。
+   Host 生命周期/多分片下载/取消断连/并发 Mock 服务端/单入口 reducer/ETag 条件请求等），
+   当前总计 **277**（core 159 / Android 41 / Compose 77）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/
@@ -247,8 +256,10 @@ Activity（或根 Composable）
 - **配置层**：`ReleaseKiteConfig` 覆盖仓库、资产正则、校验/元数据后缀、镜像、UA、超时、
   自动检查/重试间隔、强制缓存时长等（见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1）。
 - **高级装配**：`UpdateManager` 构造器公开，可注入自定义 `UpdateSource`/`UpdateDownloader`/
-  `UpdateStore`/`UpdateDownloadScheduler` 等实现（例如企业内部源、不同的存储实现），
-  此时不使用 `ReleaseKite.initialize` 的默认装配。
+  `UpdateStore`/`UpdateDownloadScheduler` 等实现（例如企业内部源、不同的存储实现）。
+  `ReleaseKite.initialize` 也可直接传 `updateSource` 或 `releasesApiBase`（默认仍为匿名
+  api.github.com）；GitHub 源支持 ETag/304 条件请求，`UpdateStore` 的 ETag 方法有默认实现，
+  旧自定义存储无需改动即可编译。
 - **UI 定制**：`ReleaseKiteDialogStyle`（形状/容器色）与 `ReleaseKiteActions` 回调；
   也可以不用 `ReleaseKiteHost`，自行根据 `manager.state` 渲染（`ReleaseKiteUpdateDialog`
   是无状态的）。
@@ -266,5 +277,15 @@ Activity（或根 Composable）
 - 只解析 GitHub Release 的**单 APK 资产**（多 APK 资产视为 `IncompleteRelease`，失败安全）；
 - 灰度分桶是确定性的本地抽样，无法证明真实用户覆盖比例（0%/100% 是可验证边界）；
 - 强制更新在完全离线时只能「失败 3 次后暂时退出」，无法强制联网；
-- GitHub 匿名 API 限流 60 次/小时/IP，客户端不做绕过；
-- 不支持增量更新、私有仓库、企业内网源（需自行实现 `UpdateSource`）。
+- GitHub 匿名 API 限流 60 次/小时/IP，客户端不做绕过；默认源会发送 ETag 条件请求以节省配额；
+- 不内置私有仓库鉴权/企业内网源：可通过 `ReleaseKite.initialize(updateSource = ...)` 注入自定义
+  `UpdateSource` 或覆盖 `releasesApiBase` 接入；默认下载器仍要求 GitHub release 资产路径/白名单。
+
+## 13. 0.5.0 架构决策（Should 评估）
+
+- **`UpdateStore` 接口拆分**：暂不在 0.5.0 破坏性拆分。`cachedEtag`/`saveCachedEtag` 采用带默认
+  实现的接口方法扩展，验证了「可选能力 + 旧实现兼容」的路径；后续若按检查/安装/线路读写拆接口，
+  应先提供适配旧 `UpdateStore` 的兼容层与迁移期，预计 0.6.0 之后再评估。
+- **OkHttp/HTTP2 迁移**：本版不切换依赖。`SafeHttpClient` 已统一重定向/白名单，`withDisconnectOnCancel`
+  通过主动断连补齐阻塞读取消；继续使用平台 `HttpURLConnection` 可避免新增依赖、APK 体积与
+  TLS/cleartext 配置矩阵。待自适应分片/连接复用成为实际瓶颈时，再做单独 POC 并评估连接池收益。

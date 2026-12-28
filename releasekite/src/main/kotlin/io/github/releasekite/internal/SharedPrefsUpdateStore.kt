@@ -257,7 +257,23 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
             .remove(KEY_C_CHANNEL)
             .remove(KEY_C_META_SCHEMA)
             .remove(KEY_C_AT)
+            .remove(KEY_ETAG_STABLE)
+            .remove(KEY_ETAG_BETA)
             .apply()
+    }
+
+    override fun cachedEtag(channel: UpdateChannel): String? =
+        prefs.getString(etagKey(channel), null)?.takeIf { it.isNotBlank() }
+
+    override fun saveCachedEtag(channel: UpdateChannel, etag: String?) {
+        val editor = prefs.edit()
+        if (etag.isNullOrBlank()) editor.remove(etagKey(channel)) else editor.putString(etagKey(channel), etag)
+        editor.apply()
+    }
+
+    private fun etagKey(channel: UpdateChannel): String = when (channel) {
+        UpdateChannel.STABLE -> KEY_ETAG_STABLE
+        UpdateChannel.BETA -> KEY_ETAG_BETA
     }
 
     internal companion object {
@@ -308,5 +324,9 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
         const val KEY_C_CHANNEL = "cached_channel"
         const val KEY_C_META_SCHEMA = "cached_meta_schema"
         const val KEY_C_AT = "cached_at"
+
+        /** GitHub API 条件请求 ETag（按通道隔离；304 时复用缓存元数据）。 */
+        const val KEY_ETAG_STABLE = "etag_stable"
+        const val KEY_ETAG_BETA = "etag_beta"
     }
 }

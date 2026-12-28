@@ -50,7 +50,7 @@ internal class SafeHttpClient(
                 configure(this)
             }
             val code = connection.responseCode
-            if (code in 300..399) {
+            if (isRedirect(code)) {
                 val location = connection.getHeaderField("Location")
                 connection.disconnect()
                 if (location.isNullOrBlank()) {
@@ -63,6 +63,9 @@ internal class SafeHttpClient(
         }
         throw UpdateException(UpdateFailure.IncompleteRelease, "重定向次数过多")
     }
+
+    private fun isRedirect(code: Int): Boolean =
+        code == 301 || code == 302 || code == 303 || code == 307 || code == 308
 
     private fun validate(url: URL, allowedHosts: Set<String>) {
         if (!url.protocol.equals("https", ignoreCase = true)) {

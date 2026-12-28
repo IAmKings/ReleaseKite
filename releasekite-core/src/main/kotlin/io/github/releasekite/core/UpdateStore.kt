@@ -28,6 +28,17 @@ interface UpdateStore {
     fun saveCached(info: UpdateInfo)
     fun clearCache()
 
+    /**
+     * 最近一次成功拉取 API 响应携带的 ETag（按更新通道隔离）。
+     *
+     * 默认实现返回 null / 忽略写入，保证既有自定义 [UpdateStore] 源码与二进制兼容；
+     * 实现后 [GitHubUpdateSource] 可在下一次检查发送 `If-None-Match`，收到 304 时复用缓存信息。
+     */
+    fun cachedEtag(channel: UpdateChannel): String? = null
+
+    /** 保存/清除 ETag；`etag` 为 null 或空白表示该通道当前没有可用 ETag。 */
+    fun saveCachedEtag(channel: UpdateChannel, etag: String?) {}
+
     /** 缓存是否包含灰度/强制元数据（旧缓存为 false，不能用于灰度/强制判断）。 */
     val cachedMetaKnown: Boolean
 
@@ -110,6 +121,13 @@ class InMemoryUpdateStore(
         private set
 
     private var routes: Map<String, RouteHealth> = routeHealth
+    private val etags: MutableMap<UpdateChannel, String> = mutableMapOf()
+
+    override fun cachedEtag(channel: UpdateChannel): String? = etags[channel]?.takeIf { it.isNotBlank() }
+
+    override fun saveCachedEtag(channel: UpdateChannel, etag: String?) {
+        if (etag.isNullOrBlank()) etags.remove(channel) else etags[channel] = etag
+    }
 
     override var downloadedVersion: String? = downloadedVersion
     override var downloadedApkPath: String? = downloadedApkPath
@@ -127,9 +145,10 @@ class InMemoryUpdateStore(
 
     override fun clearCache() {
         cached = null
-        // 与 SharedPreferences 实现一致：清缓存同时移除元数据标记与写入时间戳。
+        // 与 SharedPreferences 实现一致：清缓存同时移除元数据标记、写入时间戳与 ETag。
         cachedMetaKnown = false
         cachedAtMillis = 0L
+        etags.clear()
     }
 
     override fun routeHealth(): Map<String, RouteHealth> = routes

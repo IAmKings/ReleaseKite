@@ -45,6 +45,23 @@ class SharedPrefsUpdateStoreTest {
     }
 
     @Test
+    fun etagRoundTripsPerChannelAndClearCacheRemovesThem() {
+        val store = SharedPrefsUpdateStore(context)
+        store.saveCachedEtag(UpdateChannel.STABLE, "\"stable-1\"")
+        store.saveCachedEtag(UpdateChannel.BETA, "\"beta-1\"")
+
+        val reopened = SharedPrefsUpdateStore(context)
+        assertEquals("\"stable-1\"", reopened.cachedEtag(UpdateChannel.STABLE))
+        assertEquals("\"beta-1\"", reopened.cachedEtag(UpdateChannel.BETA))
+
+        reopened.clearCache()
+        assertNull(reopened.cachedEtag(UpdateChannel.STABLE))
+        assertNull(reopened.cachedEtag(UpdateChannel.BETA))
+        assertFalse(prefs.contains("etag_stable"))
+        assertFalse(prefs.contains("etag_beta"))
+    }
+
+    @Test
     fun installerLaunchedMarkersPersistAndClear() {
         val store = SharedPrefsUpdateStore(context)
         store.markInstallerLaunched("1.2.3", 42L)

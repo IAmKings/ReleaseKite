@@ -22,6 +22,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -245,6 +246,55 @@ class UpdateApiAndDownloaderTest {
             assertEquals(10, info.rolloutPercent)
             assertEquals("0.1.5", info.minSupportedVersion)
             assertTrue(server.requests.any { it.path == "/meta/final" })
+        }
+    }
+
+    @Test
+    fun api_sendsIfNoneMatchAndReusesCachedInfoOn304() = runBlocking {
+        MockHttpsServer { request ->
+            if (request.headers["if-none-match"] == "\"v1\"") {
+                MockResponse(304, "")
+            } else {
+                MockResponse(200, releaseJson, headers = mapOf("ETag" to "\"v1\""))
+            }
+        }.use { server ->
+            val store = InMemoryUpdateStore()
+            val api = GitHubUpdateSource(
+                config = config,
+                releasesApiBase = server.baseUrl("/repos/IAmKings/ZhiBox/releases"),
+                openConnection = connectionFactory(server),
+                store = store,
+            )
+            val first = api.fetchLatest().getOrThrow()
+            assertEquals("0.1.7", first.versionName)
+            assertTrue(server.requests.first().headers["if-none-match"] == null)
+            assertEquals("\"v1\"", store.cachedEtag(UpdateChannel.STABLE))
+            assertNull(store.cachedInfo())
+
+            // 模拟 Manager 将成功结果写入缓存后再检查：应带 If-None-Match，304 返回缓存信息。
+            store.saveCached(first)
+            val second = api.fetchLatest().getOrThrow()
+            assertEquals(first, second)
+            assertEquals(2, server.requests.size)
+            assertEquals("\"v1\"", server.requests[1].headers["if-none-match"])
+        }
+    }
+
+    @Test
+    fun api_withoutCachedInfoDoesNotSendConditionalRequestAndHandles304AsParseFailure() = runBlocking {
+        MockHttpsServer { MockResponse(304, "") }.use { server ->
+            val store = InMemoryUpdateStore().apply { saveCachedEtag(UpdateChannel.STABLE, "\"stale\"") }
+            val api = GitHubUpdateSource(
+                config = config,
+                releasesApiBase = server.baseUrl("/repos/IAmKings/ZhiBox/releases"),
+                openConnection = connectionFactory(server),
+                store = store,
+            )
+            // 只有 ETag 没有缓存信息时不发条件请求。
+            val error = api.fetchLatest().exceptionOrNull()
+            assertTrue("304 且无缓存应为 Parse 失败：$error", error is UpdateException)
+            assertEquals(UpdateFailure.Parse, (error as UpdateException).failure)
+            assertNull(server.requests.first().headers["if-none-match"])
         }
     }
 

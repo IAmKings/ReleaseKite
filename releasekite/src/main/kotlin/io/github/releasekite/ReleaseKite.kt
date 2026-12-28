@@ -3,6 +3,7 @@ package io.github.releasekite
 import android.content.Context
 import io.github.releasekite.core.GitHubUpdateSource
 import io.github.releasekite.core.ReleaseKiteConfig
+import io.github.releasekite.core.UpdateSource
 import io.github.releasekite.core.UpdateManager
 import io.github.releasekite.internal.AndroidApkValidator
 import io.github.releasekite.internal.AndroidUpdateEnvironment
@@ -36,11 +37,48 @@ object ReleaseKite {
      * 契约 §2：从 PackageManager 读取宿主版本名/版本号，默认 UA 注入库版本与宿主包名
      * （仅当 `config.userAgent` 仍是 core 默认值 `"ReleaseKite"` 时覆盖）。
      */
-    fun initialize(context: Context, config: ReleaseKiteConfig): UpdateManager {
+    fun initialize(context: Context, config: ReleaseKiteConfig): UpdateManager =
+        initialize(context, config, updateSource = null, releasesApiBase = null)
+
+    /**
+     * 初始化全局管理器，可注入自定义 [updateSource] 或覆盖 GitHub API base。
+     *
+     * - [updateSource] 非空时优先使用宿主提供的源（企业内网/Gitee/自建 JSON 等）；
+     * - 否则使用 [GitHubUpdateSource]，[releasesApiBase] 为空时保持
+     *   `https://api.github.com/repos/<repository>/releases`；非空时必须是 `https://` 开头，
+     *   通常形如 `https://api.github.com/repos/owner/repo/releases` 或 GitHub Enterprise 对应路径；
+     * - ETag 持久化复用同一个 [SharedPrefsUpdateStore] 实例；
+     * - 重复调用仍幂等（返回首次创建的实例，后续 config/source/base 被忽略）。
+     */
+    fun initialize(
+        context: Context,
+        config: ReleaseKiteConfig,
+        updateSource: UpdateSource? = null,
+        releasesApiBase: String? = null,
+    ): UpdateManager {
+        // 幂等优先：已初始化后忽略本次参数（包括自定义源/API base）。
         instance?.let { return it }
         return synchronized(this) {
-            instance ?: create(context.applicationContext, config).also { instance = it }
+            instance ?: run {
+                val normalizedBase = releasesApiBase?.let { base ->
+                    require(base.isNotBlank() && base.startsWith("https://")) {
+                        "releasesApiBase 必须是非空且以 https:// 开头的地址：$base"
+                    }
+                    base.trimEnd('/')
+                }
+                create(
+                    appContext = context.applicationContext,
+                    config = config,
+                    customSource = updateSource,
+                    releasesApiBase = normalizedBase,
+                ).also { instance = it }
+            }
         }
+    }
+
+    /** 仅测试用：清理全局单例，隔离不同初始化场景的用例。 */
+    internal fun resetForTests() {
+        instance = null
     }
 
     /** 已初始化的全局管理器；未初始化时抛 [IllegalStateException]。 */
@@ -65,16 +103,28 @@ object ReleaseKite {
         ReleaseKiteForegroundTracker.onBackground()
     }
 
-    private fun create(appContext: Context, config: ReleaseKiteConfig): UpdateManager {
+    private fun create(
+        appContext: Context,
+        config: ReleaseKiteConfig,
+        customSource: UpdateSource?,
+        releasesApiBase: String?,
+    ): UpdateManager {
         val effectiveConfig = withDefaultUserAgent(appContext, config)
+        val store = SharedPrefsUpdateStore(appContext)
+        val source = customSource ?: GitHubUpdateSource(
+            config = effectiveConfig,
+            releasesApiBase = releasesApiBase
+                ?: "https://api.github.com/repos/${effectiveConfig.repository}/releases",
+            store = store,
+        )
         return UpdateManager(
             config = effectiveConfig,
             environment = AndroidUpdateEnvironment(appContext),
-            source = GitHubUpdateSource(effectiveConfig),
+            source = source,
             scheduler = WorkManagerUpdateDownloadScheduler(appContext),
             installer = AndroidUpdateInstaller(appContext),
             validator = AndroidApkValidator(appContext),
-            store = SharedPrefsUpdateStore(appContext),
+            store = store,
             notifier = AndroidUpdateNotifier(appContext),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
             clock = System::currentTimeMillis,

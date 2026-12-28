@@ -12,6 +12,14 @@
   下载器拆出 `SegmentStore`、`PartVerifier`、`SegmentDownloader` 与 `RouteAttempt`。
 - 取消/整体超时时主动 `disconnect` 在途连接（单流、分片与 `.sha256` 获取），阻塞中的
   `responseCode`/`inputStream.read` 能及时退出，取消仍原样上抛且不记为线路失败。
+- `UpdateManager` 状态机串行化（单入口 reducer）：所有 UI 状态/代际/看门狗/安装标记迁移经
+  `dispatch(Event)` 进入 `reduce`；网络、校验、安装等挂起副作用在锁外执行并以结果事件回送，
+  删除散落的 `@Synchronized` 方法。
+- 更新源扩展：`ReleaseKite.initialize(context, config, updateSource = ..., releasesApiBase = ...)`
+  支持宿主注入自定义 `UpdateSource` 或覆盖 GitHub API base（默认仍为匿名
+  `api.github.com`）；`GitHubUpdateSource` 支持 `If-None-Match`/304 条件请求并复用缓存元数据。
+  `UpdateStore` 新增带默认实现的 `cachedEtag(channel)` / `saveCachedEtag(channel, etag)`，
+  不破坏既有自定义存储；`SharedPrefsUpdateStore`/`InMemoryUpdateStore` 按通道持久化。
 
 ### Fixed
 

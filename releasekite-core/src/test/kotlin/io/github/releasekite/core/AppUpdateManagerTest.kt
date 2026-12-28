@@ -1,6 +1,8 @@
 package io.github.releasekite.core
 
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CompletableDeferred
@@ -647,6 +649,126 @@ class AppUpdateManagerTest {
         advanceUntilIdle()
         assertTrue(installer.installed != null)
         assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+    }
+
+    @Test
+    fun concurrentVerifyCheckResultCannotOverwriteStartedDownload() = runBlocking {
+        val store = FakeStore().apply { cached = info("0.1.7", minSupportedVersion = "0.1.7") }
+        val verifyStarted = CompletableDeferred<Unit>()
+        val releaseVerify = CompletableDeferred<Unit>()
+        val source = object : UpdateSource {
+            var calls = 0
+            override suspend fun fetchLatest(channel: UpdateChannel): Result<UpdateInfo> {
+                calls++
+                verifyStarted.complete(Unit)
+                releaseVerify.await()
+                return Result.success(info("0.1.6"))
+            }
+        }
+        val scheduler = FakeScheduler()
+        val installer = FakeInstaller()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val manager = manager(
+                scope = scope,
+                store = store,
+                source = source,
+                scheduler = scheduler,
+                installer = installer,
+            )
+            manager.onAppEntered()
+            withTimeout(5_000L) { verifyStarted.await() }
+            assertTrue(manager.state.value.phase is UpdatePhase.Available)
+
+            manager.startDownload()
+            withTimeout(5_000L) {
+                while (scheduler.submittedWorkIds.isEmpty()) delay(5)
+            }
+            // 强制缓存后台校验在途时并发回到前台、并再次尝试入队：都不得覆盖下载态或重复入队。
+            val threads = (1..8).map {
+                Thread {
+                    manager.onAppResumed()
+                    manager.startDownload()
+                }
+            }
+            threads.forEach { it.start() }
+            threads.forEach { it.join() }
+            releaseVerify.complete(Unit)
+            delay(100)
+
+            val phase = manager.state.value.phase
+            assertTrue("校验结果不得覆盖下载态：$phase", phase is UpdatePhase.Downloading)
+            assertEquals("并发 startDownload 只能入队一次", 1, scheduler.submittedWorkIds.size)
+            assertEquals("下载中 onAppResumed 不得拉起安装器", 0, installer.installCalls)
+        } finally {
+            releaseVerify.complete(Unit)
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun concurrentResumeDuringVerificationDoesNotDuplicateInstall() = runBlocking {
+        val store = FakeStore()
+        val source = FakeSource(mutableListOf(Result.success(info("0.1.7"))))
+        val scheduler = FakeScheduler()
+        val validateStarted = CountDownLatch(1)
+        val releaseValidate = CountDownLatch(1)
+        val validator = object : ApkValidator {
+            override fun validate(apk: File): UpdateFailure? {
+                validateStarted.countDown()
+                releaseValidate.await(5, TimeUnit.SECONDS)
+                return null
+            }
+        }
+        val installer = FakeInstaller()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val manager = manager(
+                scope = scope,
+                store = store,
+                source = source,
+                scheduler = scheduler,
+                validator = validator,
+                installer = installer,
+            )
+            manager.checkNow()
+            withTimeout(5_000L) {
+                while (manager.state.value.phase !is UpdatePhase.Available) delay(5)
+            }
+            manager.startDownload()
+            withTimeout(5_000L) {
+                while (scheduler.submittedWorkIds.isEmpty()) delay(5)
+            }
+            val apk = writeApk(tempFolder.newFolder(), "releasekite-0.1.7.apk")
+            scheduler.emit(DownloadWorkState(workId = "work-1", status = DownloadWorkState.Status.RUNNING))
+            withTimeout(5_000L) {
+                while (manager.state.value.phase !is UpdatePhase.Downloading) delay(5)
+            }
+            scheduler.emit(
+                DownloadWorkState(
+                    workId = "work-1",
+                    status = DownloadWorkState.Status.SUCCEEDED,
+                    apkPath = apk.absolutePath,
+                    info = info("0.1.7"),
+                ),
+            )
+            assertTrue("校验应开始", validateStarted.await(5, TimeUnit.SECONDS))
+
+            // 校验在途（phase=Verifying）时并发 onAppResumed：不得重复拉起安装器。
+            val threads = (1..8).map { Thread { manager.onAppResumed() } }
+            threads.forEach { it.start() }
+            threads.forEach { it.join() }
+            releaseValidate.countDown()
+            withTimeout(5_000L) {
+                while (installer.installCalls == 0 || manager.state.value.phase !is UpdatePhase.Idle) delay(5)
+            }
+            delay(50)
+            assertEquals("并发 onAppResumed 只能拉起一次安装器", 1, installer.installCalls)
+            assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+        } finally {
+            releaseValidate.countDown()
+            scope.cancel()
+        }
     }
 
     @Test

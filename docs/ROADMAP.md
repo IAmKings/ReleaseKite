@@ -11,7 +11,7 @@
 
 ## 0.5.0 当前迭代：架构收敛
 
-**状态：M2 完成，M3 状态机串行化进行中。**
+**状态：M1–M4 与 M5 的文档/本地全门禁完成（277 例）；0.5.0 版本号/tag/GitHub Release 待确认后发布。**
 
 ### 目标
 
@@ -23,17 +23,17 @@
 
 | 编号 | 内容 | 状态 |
 |---|---|---|
-| R1 | [x] **安全 HTTP 抽取**：新增 `SafeHttpClient`，统一手动重定向（≤5 跳）、逐跳 HTTPS + host 白名单、Range 头注入与镜像前缀校验；`HttpUpdateDownloader` 与 `GitHubUpdateSource`（API/元数据）复用同一实现，删除重复的 `openFollowingRedirects` 逻辑。 | [ ] |
-| R2 | [x] **下载器拆分**：抽出 `SegmentStore`（`.segments` 目录/plan/分片进度/清理/组装准备）、`PartVerifier`（大小 + SHA-256 + 原子改名）与 `SegmentDownloader`/`RouteAttempt`；`HttpUpdateDownloader` 公开构造器与 `UpdateDownloader` 接口不变，既有行为与错误分类不变。 | [ ] |
-| R3 | [x] **承接 0.4.0 延后项**：S1 取消/超时时主动 `disconnect` 在途连接（单流 + 分段）；S2 `MockHttpsServer` 支持多连接并发并补真正并行的分片测试；S3 补 416、缺失/非法 `Content-Range`、分片截断/损坏清理、取消后状态等边界测试并修复暴露的问题。 | [ ] |
-| R4 | [ ] **UpdateManager 状态机串行化**：所有状态迁移经单一串行事件入口（事件队列 + 单线程消费或等价 reducer），替代散落的 `@Synchronized` 最小锁；保持公开 API/状态语义，并发回归测试覆盖 `startDownload`/`onWorkState`/`onAppResumed`/看门狗/检查结果交错。 | [ ] |
-| R5 | [ ] **UpdateSource 可注入与 ETag**：`ReleaseKite.initialize` 支持宿主提供自定义 `UpdateSource`（或 API base 配置），默认仍为匿名 `api.github.com`；`GitHubUpdateSource` 支持 `If-None-Match`/304 并使用缓存信息，补单测；文档说明私有仓库/企业内网/自建更新源接入方式。 | [ ] |
+| R1 | [x] **安全 HTTP 抽取**：新增 `SafeHttpClient`，统一手动重定向（≤5 跳）、逐跳 HTTPS + host 白名单、Range 头注入与镜像前缀校验；`HttpUpdateDownloader` 与 `GitHubUpdateSource`（API/元数据）复用同一实现，删除重复的 `openFollowingRedirects` 逻辑。 | [x] |
+| R2 | [x] **下载器拆分**：抽出 `SegmentStore`（`.segments` 目录/plan/分片进度/清理/组装准备）、`PartVerifier`（大小 + SHA-256 + 原子改名）与 `SegmentDownloader`/`RouteAttempt`；`HttpUpdateDownloader` 公开构造器与 `UpdateDownloader` 接口不变，既有行为与错误分类不变。 | [x] |
+| R3 | [x] **承接 0.4.0 延后项**：S1 取消/超时时主动 `disconnect` 在途连接（单流 + 分段）；S2 `MockHttpsServer` 支持多连接并发并补真正并行的分片测试；S3 补 416、缺失/非法 `Content-Range`、分片截断/损坏清理、取消后状态等边界测试并修复暴露的问题。 | [x] |
+| R4 | [x] **UpdateManager 状态机串行化**：所有状态迁移经单一串行事件入口（事件队列 + 单线程消费或等价 reducer），替代散落的 `@Synchronized` 最小锁；保持公开 API/状态语义，并发回归测试覆盖 `startDownload`/`onWorkState`/`onAppResumed`/看门狗/检查结果交错。 | [x] |
+| R5 | [x] **UpdateSource 可注入与 ETag**：`ReleaseKite.initialize` 支持宿主提供自定义 `UpdateSource`（或 API base 配置），默认仍为匿名 `api.github.com`；`GitHubUpdateSource` 支持 `If-None-Match`/304 并使用缓存信息，补单测；文档说明私有仓库/企业内网/自建更新源接入方式。 | [x] |
 
 ### Should（争取本版完成，不阻塞）
 
-- 0.5.0 的 **UpdateStore 接口拆分评估**：把检查状态、安装状态等按职责读写接口分离，给出兼容迁移方案（不在本版强制破坏实现方）。
-- **OkHttp/HTTP2 迁移评估**：只做连接复用、取消中断与依赖成本的 POC 结论文档，本版不切换依赖。
-- 状态机 reducer 的文档化：`docs/ARCHITECTURE.md` 增加事件/状态迁移图与不变量清单；`docs/API_CONTRACT.md` 同步签名字段与错误分类。
+- [x] 0.5.0 的 **UpdateStore 接口拆分评估**：把检查状态、安装状态等按职责读写接口分离，给出兼容迁移方案（不在本版强制破坏实现方）。评估结论记录在 `docs/ARCHITECTURE.md` §13：本版不破坏性拆分，新增 ETag 能力采用带默认实现的接口方法。
+- [x] **OkHttp/HTTP2 迁移评估**：只做连接复用、取消中断与依赖成本的 POC 结论文档，本版不切换依赖。结论见 `docs/ARCHITECTURE.md` §13：`SafeHttpClient` + 主动断连已覆盖当前需求，暂不引入依赖。
+- [x] 状态机 reducer 的文档化：`docs/ARCHITECTURE.md` 增加事件/状态迁移图与不变量清单；`docs/API_CONTRACT.md` 同步签名字段与错误分类。
 
 ### 明确不放进 0.5.0（继续延后）
 
@@ -65,9 +65,9 @@
 - [x] **M1 下载层拆分**：R1 SafeHttpClient + R2 SegmentStore/PartVerifier/SegmentDownloader；保持
   `HttpUpdateDownloader` 公开 API 与所有既有下载测试通过。
 - [x] **M2 取消与测试基础设施**：R3 S1（主动断连）、S2（并发 Mock 服务端）、S3（416/非法 Range/损坏分片等）。
-- **M3 状态机串行化（当前）**：R4 事件队列/reducer 替换 `@Synchronized` 最小锁，补并发交错测试。
-- **M4 更新源扩展**：R5 自定义 UpdateSource/API base + ETag/304；补单测与接入文档。
-- **M5 文档/门禁/发布**：文档同步、全门禁与 CI、发布 0.5.0（版本号/tag/Release/JitPack/GitHub Packages）。
+- [x] **M3 状态机串行化**：R4 事件队列/reducer 替换 `@Synchronized` 最小锁，补并发交错测试。
+- [x] **M4 更新源扩展**：R5 自定义 UpdateSource/API base + ETag/304；补单测与接入文档。
+- [ ] **M5 文档/门禁/发布（当前）**：文档同步与本地全门禁已完成；CI 待提交验证；0.5.0 版本号/tag/GitHub Release/JitPack/GitHub Packages 待确认后发布。
 
 ### 0.5.0 进度记录
 
@@ -82,6 +82,19 @@
   `MockHttpsServer` 改为每连接独立线程并支持慢速分块响应；新增真正并行分片、416/缺失/非法
   `Content-Range` 回退单流、损坏分片重下、SHA 失败清理分段、慢速单流/分片取消等 8 例。
   core 153 / Android 38 / Compose 77 = 268 全绿；M3 开始。
+- **2026-12-28**：M3 完成：`UpdateManager` 引入单一 `dispatch(Event)` + `reduce` 事件 reducer，
+  状态/代际/看门狗/入队/成功去重/安装迁移全部经该入口，删除散落 `@Synchronized`；网络、校验、
+  安装等挂起副作用放锁外；新增强制校验/下载交错、校验中并发 `onAppResumed` 不重复安装等并发回归。
+- **2026-12-28**：M4 完成：`ReleaseKite.initialize` 新增 `updateSource` / `releasesApiBase` 可选参数，
+  默认共享 `SharedPrefsUpdateStore`；`GitHubUpdateSource` 支持 `If-None-Match`/304 复用缓存，
+  `UpdateStore` 新增带默认实现的 ETag 方法并在 SharedPrefs/InMemory 实现（按通道隔离、清缓存一并清）；
+  `SafeHttpClient` 区分重定向码与 304；新增 ETag/304、无缓存 304、facade 注入/API base 测试。
+  M5 开始：文档同步、全门禁与发布收尾。
+- **2026-12-28**：M5 文档与本地门禁完成：同步 CHANGELOG、API_CONTRACT、ARCHITECTURE（状态机 reducer、
+  Should 评估结论 §13）、INTEGRATION（自定义更新源/API base）、SECURITY、TESTING（277 例矩阵）、
+  skill 参考与 ROADMAP；本地完整门禁通过（三模块单测 277 例、sample Debug、三模块 Release、
+  lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验）。**0.5.0 版本号/tag/
+  GitHub Release 尚未执行**，待确认后按 `skills/releasekite/references/maintainer.md` 发布。
 
 ## 0.4.0 定位
 
