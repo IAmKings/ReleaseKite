@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.5.1 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.5.2 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -62,6 +62,10 @@
 
 </div>
 
+## 0.5.2 亮点
+
+- 交付守卫补全到待安装恢复与安装器挂起窗口：强类型 `DeliveryToken`、启动前后复验、旧回调不写标记/不覆盖状态。
+
 ## 0.5.1 亮点
 
 - 新增 `UpdateDeliveryGuard`（借鉴 Sonlet `SessionGenerationGuard`）：退休 `workId` + delivery token，
@@ -87,7 +91,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.2")
 ```
 
 ```kotlin

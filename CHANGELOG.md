@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-29
+
 ### Fixed
 
 - 0.5.1 复审修复：`UpdateDeliveryGuard` 使用强类型 `DeliveryToken`，待安装恢复流程（`PrepareInstallPending`）

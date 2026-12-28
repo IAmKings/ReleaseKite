@@ -35,6 +35,13 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
 
+## 0.5.2 更新
+
+- 补全交付守卫覆盖：待安装恢复流程同样签发/校验 `DeliveryToken`，旧通道校验结果不会启动安装器。
+- 安装器启动前与返回后复验 token：旧交付不写 `markInstallerLaunched`、不清 pending、不派发旧
+  `InstallerLaunched`/`InstallerFailed`；`markDelivered` 统一经 `dispatch` 单入口。
+- 回归测试覆盖待安装恢复切通道、安装器挂起返回 Launched/Failed 后的迟到回调。
+
 ## 0.5.1 更新
 
 - 参考 Sonlet 的状态机守卫思路新增 **`UpdateDeliveryGuard`**：失败/取消/被替换 `workId` 的迟到
@@ -68,7 +75,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.2")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -149,7 +156,7 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 | [发布与资产](docs/RELEASE_PIPELINE.md) | 资产命名、Actions 模板、Beta/灰度/强制、镜像 |
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
-| [路线图](docs/ROADMAP.md) | 0.5.1 状态机交付守卫计划、0.5.0 归档与后续方向 |
+| [路线图](docs/ROADMAP.md) | 0.5.2 修复、0.5.1 状态机交付守卫与 0.5.0 归档 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
 
 ## 构建与测试
@@ -192,7 +199,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.2")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),
