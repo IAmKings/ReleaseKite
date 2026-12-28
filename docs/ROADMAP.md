@@ -1,15 +1,37 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是当前迭代（0.5.1）与已发布版本（0.5.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前迭代：**0.5.1（状态机交付守卫，已发布；发布后复审修复待下一补丁发布）**；最近更新：2026-12-29
+> 本文件是当前迭代（0.5.2）与已发布版本（0.5.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 当前迭代：**0.5.2（交付守卫补全，已发布）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：**0.5.1 已发布**：`VERSION_NAME=0.5.1`、tag `v0.5.1` → 提交 `18180af`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.5.1 ；本地完整门禁通过（292 例），
-> CI `52343980126`、Docs site `52343980258`、Publish GitHub Packages `52343997445` 均 success；
-> GitHub Packages 6 个 0.5.1 制品回读 200；JitPack 构建状态 `ok`（三模块清单完整，CDN 边缘刚构建后仍有偶发
-> 404 抖动，与 0.4.0/0.5.0 发布时相同）；文档站已显示「当前版本 v0.5.1」。0.5.1 计划与验收见下方。
+> **当前状态（2026-12-29）**：**0.5.2 已发布**：`VERSION_NAME=0.5.2`、tag `v0.5.2` → 提交 `25284c6`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.5.2 ；本地完整门禁通过（295 例），
+> CI `52356066103`、Docs site `52356066289`、Publish GitHub Packages `52356073834` 均 success；
+> GitHub Packages 6 个 0.5.2 制品回读 200；JitPack 构建状态 `ok`（三模块清单完整，CDN 边缘刚构建后仍有偶发
+> 404 抖动）；文档站已显示「当前版本 v0.5.2」。0.5.2 修复见下方。
 
-## 0.5.1 当前迭代：状态机交付守卫
+## 0.5.2 交付守卫补全（已发布）
+
+**状态：0.5.2 已发布（2026-12-29）；复审修复全部完成，295 例测试与完整发布门禁通过。**
+
+### 范围与验收
+
+- **G1 待安装恢复纳入交付守卫**：`PrepareInstallPending` 签发强类型 `DeliveryToken`；
+  `PendingVerificationFailed`/`PendingNeedsInstallPermission`/安装器终态全部校验 token。
+- **G2 安装器挂起窗口保护**：`launchInstaller` 启动前与返回后复验 token；旧交付不写
+  `markInstallerLaunched`、不派发旧 `InstallerLaunched`/`InstallerFailed`。
+- **G3 单入口 reducer**：删除直锁的 `persistValidatedDownload`；`markDelivered` 经
+  `dispatch(ClaimDownloadDelivery)`，`isDeliveryCurrent` 经 `dispatch(IsDeliveryCurrent)`。
+- **G4 类型与文档**：`DeliveryToken` 值类替换裸 `Long`/可空 token；ARCHITECTURE 文件职责表补充
+  `UpdateDeliveryGuard.kt`；待安装恢复与安装器挂起三例回归，测试总数 295。
+- **里程碑**：M1 复审修复 [x]；M2 回归测试与文档 [x]；M3 本地完整门禁 [x]；M4 0.5.2 版本/tag/Release/
+  Packages/JitPack [x]。
+- **进度**：提交 `8aa1c89` 完成复审修复；提交 `25284c6` `chore(release): 发布 0.5.2`，tag `v0.5.2` →
+  `25284c6`；GitHub Release https://github.com/IAmKings/ReleaseKite/releases/tag/v0.5.2 （Latest，非 draft/
+  prerelease）；CI `52356066103`、Docs site `52356066289`、Publish GitHub Packages `52356073834` success；
+  GitHub Packages 6 个 0.5.2 制品回读 200；JitPack 构建 `ok`、三模块与制品清单生成（CDN 边缘偶发 404）；
+  线上文档站显示「当前版本 v0.5.2」。
+
+## 0.5.1 状态机交付守卫（已发布）
 
 **状态：0.5.1 已发布（2026-12-29）；G1–G4、M1–M4、292 例测试与完整发布门禁全部完成。**
 
@@ -64,7 +86,7 @@ ReleaseKite 已有单入口 `dispatch(Event)` reducer + `StoreSnapshot` + `Effec
   GitHub Packages 6 个 0.5.1 制品（releasekite-core pom/jar、releasekite pom/aar、releasekite-compose
   pom/aar）回读 200；JitPack 构建状态 `ok`、三个模块与制品清单生成（CDN 边缘刚构建后仍偶发 404，
   属外部缓存抖动）；线上文档站显示「当前版本 v0.5.1」。
-- **2026-12-29（0.5.1 发布后复审修复，未发版）**：修复复审发现的交付守卫缺口：`DeliveryToken`
+- **2026-12-29（0.5.1 发布后复审修复，已纳入 0.5.2）**：修复复审发现的交付守卫缺口：`DeliveryToken`
   强类型化；待安装恢复流程签发并校验 token；`markDelivered` 经 `dispatch(ClaimDownloadDelivery)`
   单入口；安装器启动前/返回后复验 token，旧交付不写 `markInstallerLaunched`/不派发旧安装器结果；
   补待安装恢复、安装器挂起 Launched/Failed 三例回归。测试 295 例（core 177 / Android 41 / Compose 77）。
