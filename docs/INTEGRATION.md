@@ -120,8 +120,8 @@ class App : Application() {
                 metadataAssetSuffix = "-update.json",
                 // 下载镜像：默认已内置大陆公共代理（直连失败才回退），通常无需配置；
                 // 想只走直连传 emptyList()，想用自己的镜像则整体替换（https:// 且以 / 结尾）
-                // 可选：单链接多分片并发下载（默认 1 关闭；服务器不支持 Range 会自动回退单流）
-                // downloadSegments = 4,
+                // 可选：单链接多分片并发下载（默认 1 关闭；4=固定分片；0=自适应：仅非计量网络大文件按大小/带宽选片）
+                // downloadSegments = 0,
             ),
         )
     }

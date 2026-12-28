@@ -73,6 +73,10 @@ class HttpUpdateDownloader(
     /** 仅测试用：非空时把 host 白名单限制为该集合（MockHttpsServer 为 127.0.0.1）。 */
     private val testAllowedHosts: Set<String> = emptySet(),
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    /** 仅自适应分片（downloadSegments=0）使用：当前是否非计量网络（Wi‑Fi/以太网）。 */
+    private val isUnmeteredNetwork: Boolean = true,
+    /** 仅自适应分片使用：网络下行带宽估计（bytes/s）；0=未知，由 [AdaptiveSegmentPolicy] 用文件大小兜底。 */
+    private val throughputHintBytesPerSecond: Long = 0L,
 ) : UpdateDownloader {
 
     private val httpClient = SafeHttpClient(userAgent, openConnection)
@@ -103,7 +107,7 @@ class HttpUpdateDownloader(
         // requireChecksum=false 且 Release 未提供 digest/.sha256 时允许无校验值下载。
         val expectedSha = resolveExpectedSha(info)
 
-        val usesSegments = SegmentStore.planFor(info.apkSizeBytes, config.downloadSegments).isNotEmpty()
+        val usesSegments = SegmentStore.planFor(info.apkSizeBytes, effectiveSegments(info.apkSizeBytes)).isNotEmpty()
         // 旧版本残留清理（不同版本的同名文件/半包不能复用）；只有启用分段时才保留当前版本的分段目录。
         val segmentsDir = SegmentStore.dirFor(part)
         if (!usesSegments) segmentsDir.deleteRecursively()
@@ -247,7 +251,7 @@ class HttpUpdateDownloader(
         allowResume: Boolean,
         onProgress: (Long, Long) -> Unit,
     ): File {
-        val segments = SegmentStore.planFor(info.apkSizeBytes, config.downloadSegments)
+        val segments = SegmentStore.planFor(info.apkSizeBytes, effectiveSegments(info.apkSizeBytes))
         if (segments.isNotEmpty()) {
             return try {
                 attemptSegmentedDownload(
@@ -477,6 +481,18 @@ class HttpUpdateDownloader(
             }
             throw lastFailure ?: UpdateException(UpdateFailure.NoChecksum)
         }
+    }
+
+    /** 固定分片（1..16）直接生效；0 由自适应策略按网络/大小/带宽估计决定；1 保持单流。 */
+    private fun effectiveSegments(totalBytes: Long): Int {
+        val configured = config.downloadSegments
+        if (configured != 0) return configured
+        return AdaptiveSegmentPolicy.resolve(
+            totalBytes = totalBytes,
+            isUnmeteredNetwork = isUnmeteredNetwork,
+            unmeteredOnly = config.adaptiveSegmentsUnmeteredOnly,
+            throughputHintBytesPerSecond = throughputHintBytesPerSecond,
+        )
     }
 
     /**

@@ -36,7 +36,8 @@ data class ReleaseKiteConfig(
     val metadataAssetSuffix: String? = "-update.json",
     val requireChecksum: Boolean = true,
     val downloadMirrors: List<String> = UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS,
-    val downloadSegments: Int = 1,
+    val downloadSegments: Int = 1, // 0=自适应，1=关闭，2..16=固定
+    val adaptiveSegmentsUnmeteredOnly: Boolean = true, // downloadSegments=0 时仅非计量网络启用
     val userAgent: String = "ReleaseKite",
     val downloadFilePrefix: String = "releasekite",
     val betaChannelEnabled: Boolean = true,
@@ -51,7 +52,7 @@ data class ReleaseKiteConfig(
 ```
 构造时 `require(...)` 校验：
 - `repository` 匹配 `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`；
-- `downloadMirrors` 每项 `https://` 且以 `/` 结尾；`downloadSegments` 在 `1..MAX_DOWNLOAD_SEGMENTS`（默认 1）；
+- `downloadMirrors` 每项 `https://` 且以 `/` 结尾；`downloadSegments` 在 `0..MAX_DOWNLOAD_SEGMENTS`（0=自适应，1=关闭，2..16=固定，默认 1）；
 - `apkAssetPattern` 非空；`checksumAssetSuffix` 非空且以 `.` 开头；
 - 所有 `*Ms >= 0`，`forcedEscapeFailures >= 1`；
 - `downloadFilePrefix` 仅允许 `[A-Za-z0-9._-]`（非法字符替换为 `_`，不抛异常）。
@@ -62,7 +63,7 @@ data class ReleaseKiteConfig(
 直连连续失败 `FAILURE_THRESHOLD=2` 次进入 `COOLDOWN_MS=6h` 冷却，冷却期内优先镜像
 （见 §1.7 线路调度）。传 `emptyList()` 可完全关闭镜像。
 
-`downloadSegments`（默认 `1` 关闭；范围 `1..UpdateDefaults.MAX_DOWNLOAD_SEGMENTS`）启用**单链接多分片并行下载**：
+`downloadSegments`（默认 `1` 关闭；`2..16` 固定；`0` 为 0.6.0 自适应，范围 `0..UpdateDefaults.MAX_DOWNLOAD_SEGMENTS`）启用**单链接多分片并行下载**：
 同一线路的 APK 链接按 HTTP Range 切成 N 段（每片至少 `256 KiB`）并发拉取，仅当服务器返回
 `206` + 合法 `Content-Range` 时启用；服务器忽略 Range 返回 `200` 或文件过小时自动回退现有单流。
 分片进度保存在 `<part>.segments` 目录（每片一个 `segment-<i>` 文件，文件长度即该片已下载进度，
@@ -283,6 +284,8 @@ class HttpUpdateDownloader(
     private val mirrorPrefixes: List<String> = config.downloadMirrors,
     private val testAllowedHosts: Set<String> = emptySet(),
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val isUnmeteredNetwork: Boolean = true,
+    private val throughputHintBytesPerSecond: Long = 0L,
 ) : UpdateDownloader
 ```
 行为与源 `HttpUpdateDownloader` 一致，差异：
@@ -290,7 +293,7 @@ class HttpUpdateDownloader(
 - `expectedSha` 可为 null（`config.requireChecksum=false` 且无校验值）→ 跳过 SHA，仅做大小/安装校验；
 - `UpdateConfig.repoOwner/repoName` → `config.repository` 拆分；
 - 其余超时/镜像/白名单/续传/404 判定不变。
-- `config.downloadSegments > 1` 且文件 ≥ `2 × 256 KiB` 时走多分片路径：固定分段计划
+- `config.downloadSegments > 1`（固定）或 `config.downloadSegments == 0`（自适应策略命中）且文件 ≥ `2 × 256 KiB` 时走多分片路径：固定分段计划
   `256 KiB 起`、`segment-<i>` 分片文件即进度、失败线路/重试可从各片长度续传；服务端忽略 Range
   返回 `200`、对 Range 返回 `416`，或 `206` 响应缺失/携带非法 `Content-Range` 时，清理分段状态并
   自动回退单流（整包大小 + SHA-256 仍为最终校验）；取消/整体超时主动 `disconnect` 在途连接
@@ -415,6 +418,11 @@ interface UpdateDownloadScheduler {
 ```
 0.6.0 新增 WorkManager 进度 key：`bytes_per_second`（Long，默认 0）、`eta_seconds`（Long，默认 -1）；
 缺省/旧任务数据按默认值映射。`UpdatePhase.Downloading` 同步携带 `bytesPerSecond`/`etaSeconds`。
+
+0.6.0 自适应分片：`ReleaseKiteConfig.downloadSegments = 0` 时由 `AdaptiveSegmentPolicy` 选择 1..8 片
+（`1` 关闭、`2..16` 固定；默认 `adaptiveSegmentsUnmeteredOnly = true` 仅非计量网络启用，计量网络回退
+单流）；Worker 以 `NetworkCapabilities.linkDownstreamBandwidthKbps` 作为带宽提示；`DownloadRequest.segments`
+与 Worker input `segments` 允许 0，缺省仍为 1。
 
 `DownloadWorkState.info` 语义（本轮修复新增/明确）：
 - 它是**与 `workId` 绑定的持久化下载目标**（完整 `UpdateInfo`），不是「最新检查缓存」；

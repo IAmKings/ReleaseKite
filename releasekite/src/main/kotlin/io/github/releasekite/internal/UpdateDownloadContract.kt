@@ -146,7 +146,7 @@ object UpdateDownloadContract {
                 .orEmpty(),
             requireChecksum = input.getBoolean(KEY_REQUIRE_CHECKSUM, true),
             timeoutMs = input.getLong(KEY_TIMEOUT_MS, UpdateDefaults.DOWNLOAD_TIMEOUT_MS),
-            segments = input.getInt(KEY_SEGMENTS, 1).coerceIn(1, UpdateDefaults.MAX_DOWNLOAD_SEGMENTS),
+            segments = input.getInt(KEY_SEGMENTS, 1).coerceIn(0, UpdateDefaults.MAX_DOWNLOAD_SEGMENTS),
         )
     }
 

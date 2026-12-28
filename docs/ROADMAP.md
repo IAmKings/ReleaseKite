@@ -11,7 +11,7 @@
 
 ## 0.6.0 当前迭代：下载体验
 
-**状态：M1 下载速度/ETA 观测与展示完成；M2 自适应分片与网络策略待实施；0.6.0 版本号/tag/Release 尚未开始。**
+**状态：M1 下载速度/ETA 与 M2 自适应分片/网络策略完成；M3 文档/门禁/发布待收尾；0.6.0 版本号/tag/Release 尚未开始。**
 
 ### 目标
 
@@ -23,8 +23,8 @@
 | 编号 | 内容 | 状态 |
 |---|---|---|
 | D1 | **下载速度/ETA 观测与展示**：`UpdatePhase.Downloading` 与 `DownloadWorkState` 新增 `bytesPerSecond`/`etaSeconds`（默认 0/-1，兼容旧构造）；Worker 用单调时钟按 1s 采样并写入 WorkManager progress（`bytes_per_second`/`eta_seconds`）；Manager 透传；Compose 弹窗显示速度与剩余时间（未知 ETA 只显示速度）。 | [x] |
-| D2 | **自适应分片数与网络策略**：根据网络类型（非计量/Wi‑Fi 优先）、文件大小与首段吞吐动态决定分片数；仅非计量网络的大文件自动启用；保留 `downloadSegments` 显式配置优先级，新增可选配置并补单测/Android 适配。 | [ ] |
-| D3 | **单段重试/线路熔断复核**：验证现有分片 2 次有限重试与线路冷却在自适应分片下的协作，补压力/边界回归与文档。 | [ ] |
+| D2 | **自适应分片数与网络策略**：`downloadSegments=0` 自适应（1=关闭、2..16=固定优先）；按非计量网络、文件大小（1MiB 起 2..8 片）与下行带宽估计（慢网收缩 2/4 片）决定；`adaptiveSegmentsUnmeteredOnly` 默认仅 Wi‑Fi/非计量网络启用，计量网络回退单流；Worker 传网络/带宽提示，补策略与集成测试。 | [x] |
+| D3 | **单段重试/线路熔断复核**：验证自适应分片下 2 次有限重试与线路冷却协作，补逐段瞬时失败重试回归与文档。 | [x] |
 | D4 | **文档、全门禁与发布收尾**：CHANGELOG/TESTING/ARCHITECTURE/API_CONTRACT/README/网站同步，完整门禁与 CI。 | [ ] |
 
 ### Should（争取，不阻塞）
@@ -49,7 +49,7 @@
 
 - [x] **M0 基线固化**：0.5.2 发布状态；基线门禁与测试计数（295 例：core 177 / Android 41 / Compose 77）。
 - [x] **M1 下载速度/ETA 观测与展示**：D1 实现、Worker 采样、Compose 展示与测试。
-- **M2 自适应分片与网络策略（当前）**：D2 + D3。
+- [x] **M2 自适应分片与网络策略**：D2 + D3。
 - **M3 文档/门禁/发布**：D4（版本号/tag/Release 待确认）。
 
 ### 0.6.0 进度记录
@@ -60,6 +60,14 @@
   `estimateTransferMetrics` 纯函数、scheduler 映射、core 状态透传与格式化测试补齐。M1 本地完整门禁通过
   （三模块 301 例 = core 178 / Android 45 / Compose 78、sample Debug、三模块 Release、lint Debug+Release、
   publishToMavenLocal、consumer smoke、4 个 python 校验）；0.6.0 正式版本与发布尚未开始。
+- **2026-12-29（M2）**：实现 `downloadSegments=0` 自适应分片：`AdaptiveSegmentPolicy` 按非计量网络、
+  文件大小（1MiB 起 2..8 片）与下行带宽估计（慢网收缩 2/4 片）选片；`adaptiveSegmentsUnmeteredOnly`
+  默认仅 Wi‑Fi/非计量网络启用（计量网络回退单流）；`1` 关闭、`2..16` 固定显式优先。Worker 传入
+  网络非计量标志与 `linkDownstreamBandwidthKbps` 估计；`DownloadRequest`/Worker input `segments` 允许 0。
+  新增 `AdaptiveSegmentPolicyTest` 3 例、下载器自适应 3 例与 Contract 1 例，测试 308 例
+  （core 184 / Android 46 / Compose 78）；D2/D3 完成。M2 本地完整门禁通过（三模块 308 例、sample Debug、
+  三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验）；M3 文档/
+  发布待收尾。
 
 ## 0.5.2 交付守卫补全（已发布）
 

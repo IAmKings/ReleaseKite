@@ -26,7 +26,7 @@ data class DownloadRequest(
     val userAgent: String,
     val mirrors: List<String>,
     val requireChecksum: Boolean,
-    /** 单链接并行分片数；1 = 关闭（旧行为）。 */
+    /** 单链接并行分片数；1 = 关闭（旧行为），2..16 = 固定分片，0 = 自适应（0.6.0）。 */
     val segments: Int = 1,
     val timeoutMs: Long,
 )

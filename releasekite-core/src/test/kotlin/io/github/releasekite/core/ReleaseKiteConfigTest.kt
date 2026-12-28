@@ -159,11 +159,13 @@ class ReleaseKiteConfigTest {
 
     @Test
     fun rejectsInvalidDownloadSegments() {
-        listOf(0, -1, 17).forEach { segments ->
+        listOf(-1, 17).forEach { segments ->
             assertThrows("应拒绝 downloadSegments=$segments", IllegalArgumentException::class.java) {
                 ReleaseKiteConfig(repository = "a/b", downloadSegments = segments)
             }
         }
+        // 0 = 自适应（0.6.0）；1..16 = 关闭/固定分片。
+        ReleaseKiteConfig(repository = "a/b", downloadSegments = 0)
         ReleaseKiteConfig(repository = "a/b", downloadSegments = 16)
     }
 }

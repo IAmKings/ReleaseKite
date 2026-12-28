@@ -41,13 +41,20 @@ data class ReleaseKiteConfig(
      */
     val downloadMirrors: List<String> = UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS,
     /**
-     * 单链接并行分片下载的并发分段数：1 = 关闭（默认，行为与旧版一致）。
+     * 单链接并行分片下载的并发分段数：
+     * - `1`（默认）= 关闭，行为与旧版一致；
+     * - `2..16` = 固定分片数，对同一个 APK 链接按 HTTP Range 切成 N 段并行下载；
+     * - `0`（0.6.0）= 自适应，由 [AdaptiveSegmentPolicy] 根据非计量网络、文件大小与下行带宽估计选 1..8 段。
      *
-     * 大于 1 时对同一个 APK 链接按 HTTP Range 切成 N 段并行下载；仅当服务器返回
-     * 206 + 合法 Content-Range 时启用，忽略 Range 返回 200 会自动回退单流。
-     * 分段进度保存在 `.part.segments` 目录，支持断点续传。取值范围 1..16。
+     * 仅当服务器返回 206 + 合法 Content-Range 时启用，忽略 Range 返回 200 会自动回退单流。
+     * 分段进度保存在 `.part.segments` 目录，支持断点续传。
      */
     val downloadSegments: Int = 1,
+    /**
+     * 自适应分片（[downloadSegments] == 0）是否只在非计量网络启用；默认 true（仅 Wi‑Fi/以太网
+     * 大文件自动分片）。计量网络下回退单流；宿主可显式设为 false 允许移动网络也自适应。
+     */
+    val adaptiveSegmentsUnmeteredOnly: Boolean = true,
     /** 请求 User-Agent。Android 侧默认会补成 `ReleaseKite/<version> (<package>)`。 */
     val userAgent: String = "ReleaseKite",
     /** 下载文件名前缀（只允许 `[A-Za-z0-9._-]`，非法字符替换为 `_`）。 */
@@ -80,8 +87,8 @@ data class ReleaseKiteConfig(
         }) {
             "downloadMirrors 每项必须是 https:// 开头、以 / 结尾且包含合法主机：$downloadMirrors"
         }
-        require(downloadSegments in 1..UpdateDefaults.MAX_DOWNLOAD_SEGMENTS) {
-            "downloadSegments 必须在 1..${UpdateDefaults.MAX_DOWNLOAD_SEGMENTS} 之间：$downloadSegments"
+        require(downloadSegments in 0..UpdateDefaults.MAX_DOWNLOAD_SEGMENTS) {
+            "downloadSegments 必须在 0..${UpdateDefaults.MAX_DOWNLOAD_SEGMENTS} 之间（0=自适应，1=关闭，2..16=固定）：$downloadSegments"
         }
         require(apkAssetPattern.pattern.isNotEmpty()) { "apkAssetPattern 不能为空" }
         require(checksumAssetSuffix.startsWith(".") && checksumAssetSuffix.length > 1) {

@@ -188,6 +188,8 @@ class ReleaseKiteDownloadWorker(
             config = config,
             userAgent = request.userAgent,
             mirrorPrefixes = request.mirrors,
+            isUnmeteredNetwork = isUnmeteredNetwork(applicationContext),
+            throughputHintBytesPerSecond = downstreamBandwidthBytesPerSecond(applicationContext),
         )
     }
 
@@ -196,6 +198,22 @@ class ReleaseKiteDownloadWorker(
         val network = manager.activeNetwork ?: return false
         val capabilities = manager.getNetworkCapabilities(network) ?: return false
         return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    /** 0.6.0 自适应分片：仅非计量网络（Wi‑Fi/以太网）默认自动启用。 */
+    private fun isUnmeteredNetwork(context: Context): Boolean {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return true
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
+    /** 下行带宽估计（bytes/s）；设备/网络未提供时返回 0，交给文件大小策略兜底。 */
+    private fun downstreamBandwidthBytesPerSecond(context: Context): Long {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return 0L
+        val network = manager.activeNetwork ?: return 0L
+        val capabilities = manager.getNetworkCapabilities(network) ?: return 0L
+        return capabilities.linkDownstreamBandwidthKbps.toLong() * 1024L / 8L
     }
 
     private fun foregroundInfo(notification: Notification): ForegroundInfo =

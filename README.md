@@ -30,7 +30,7 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
   0.5.0 起也可以可选注入自定义 `UpdateSource` 或覆盖 `releasesApiBase` 接入兼容的自建源。
 - **安全闭环**：HTTPS + host 白名单 → SHA-256 → 包名/versionCode/签名校验 → 系统安装器，
   不做静默安装。
-- **后台与弱网**：WorkManager 唯一任务、通知、跨进程 `.part` 续传、可选单链接多分片并发下载（`downloadSegments`）、镜像/线路回退。
+- **后台与弱网**：WorkManager 唯一任务、通知、跨进程 `.part` 续传、可选单链接多分片并发下载（`downloadSegments`，设为 0 时按 Wi‑Fi/文件大小/带宽估计自适应）、镜像/线路回退。
 - **策略完整**：Beta 通道、灰度分桶、强制更新、缓存与失败逃生阈值。
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。

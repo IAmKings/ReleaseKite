@@ -10,6 +10,10 @@
 - 0.6.0 M1 下载观测：`UpdatePhase.Downloading` 与 `DownloadWorkState` 新增 `bytesPerSecond`/`etaSeconds`
   （默认 0 / -1，旧构造兼容）；Worker 用单调时钟 1s 采样并写入 `bytes_per_second`/`eta_seconds`；
   Manager 透传；Compose 弹窗展示下载速度与 ETA（未知 ETA 仅显示速度）。
+- 0.6.0 M2 自适应分片：`downloadSegments = 0` 启用自适应（1=关闭、2..16=固定，显式固定优先）；
+  `adaptiveSegmentsUnmeteredOnly` 默认 true（仅非计量网络自动分片，计量网络回退单流）；按文件大小
+  1MiB 起步分档（2..8 片）并结合 Android `linkDownstreamBandwidthKbps` 估计（慢网收缩到 2/4 片）。
+  Worker 传入 `isUnmeteredNetwork` 与带宽估计，`DownloadRequest.segments`/Worker input 支持 0。
 
 ## [0.5.2] - 2026-12-29
 

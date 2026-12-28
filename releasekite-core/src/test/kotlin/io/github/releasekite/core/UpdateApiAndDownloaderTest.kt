@@ -992,6 +992,123 @@ class UpdateApiAndDownloaderTest {
     }
 
     @Test
+    fun downloader_adaptiveSegmentsUseRangeOnFastUnmeteredNetwork() = runBlocking {
+        val dir = createTempDir("update-dl-adaptive-unmetered")
+        try {
+            rangeAwareServer(largePayload).use { server ->
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(
+                        downloadSegments = 0,
+                        adaptiveSegmentsUnmeteredOnly = true,
+                    ),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                    isUnmeteredNetwork = true,
+                    throughputHintBytesPerSecond = 4L * 1024 * 1024,
+                )
+                val file = downloader.download(
+                    info = testInfo(
+                        apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                        size = largePayload.size.toLong(),
+                        sha = sha256(largePayload),
+                    ),
+                    targetDir = dir,
+                    filePrefix = "releasekite",
+                )
+                assertArrayEquals(largePayload, file.readBytes())
+                // 1.1 MiB 自适应 → 2 片；不应按固定 4 片请求。
+                assertEquals(2, server.requests.size)
+                assertTrue(server.requests.all { it.headers["range"] != null })
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloader_adaptiveSegmentsFallBackToSingleStreamOnMeteredNetwork() = runBlocking {
+        val dir = createTempDir("update-dl-adaptive-metered")
+        try {
+            rangeAwareServer(largePayload).use { server ->
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(
+                        downloadSegments = 0,
+                        adaptiveSegmentsUnmeteredOnly = true,
+                    ),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                    isUnmeteredNetwork = false,
+                    throughputHintBytesPerSecond = 4L * 1024 * 1024,
+                )
+                val file = downloader.download(
+                    info = testInfo(
+                        apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                        size = largePayload.size.toLong(),
+                        sha = sha256(largePayload),
+                    ),
+                    targetDir = dir,
+                    filePrefix = "releasekite",
+                )
+                assertArrayEquals(largePayload, file.readBytes())
+                assertEquals(1, server.requests.size)
+                assertTrue(server.requests.single().headers["range"] == null)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloader_adaptiveSegmentsRetryTransientFailurePerSegment() = runBlocking {
+        val dir = createTempDir("update-dl-adaptive-retry")
+        try {
+            val seenEnds = mutableSetOf<Int>()
+            MockHttpsServer { request ->
+                val range = request.headers["range"] ?: error("expected range request")
+                val m = Regex("""bytes=(\d+)-(\d+)""").matchEntire(range)!!
+                val start = m.groupValues[1].toInt()
+                val end = m.groupValues[2].toInt()
+                val firstForSegment = synchronized(seenEnds) { seenEnds.add(end) }
+                if (firstForSegment) {
+                    MockResponse(
+                        206,
+                        String(largePayload.copyOfRange(start, start + 100), Charsets.ISO_8859_1),
+                        "application/octet-stream",
+                        headers = mapOf("Content-Range" to "bytes $start-$end/${largePayload.size}"),
+                    )
+                } else {
+                    MockResponse(
+                        206,
+                        String(largePayload.copyOfRange(start, end + 1), Charsets.ISO_8859_1),
+                        "application/octet-stream",
+                        headers = mapOf("Content-Range" to "bytes $start-$end/${largePayload.size}"),
+                    )
+                }
+            }.use { server ->
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(downloadSegments = 0),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                    isUnmeteredNetwork = true,
+                )
+                val file = downloader.download(
+                    info = testInfo(
+                        apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                        size = largePayload.size.toLong(),
+                        sha = sha256(largePayload),
+                    ),
+                    targetDir = dir,
+                    filePrefix = "releasekite",
+                )
+                assertArrayEquals(largePayload, file.readBytes())
+                assertTrue("自适应分片下瞬时失败应逐段重试", server.requests.size > 2)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun downloader_resumesPartialSegmentsAfterFailure() = runBlocking {
         val dir = createTempDir("update-dl-segments-resume")
         try {

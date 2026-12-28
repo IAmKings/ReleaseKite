@@ -39,8 +39,8 @@
 
     ---
 
-    WorkManager 唯一任务、通知、前台服务降级、跨进程 `.part` 续传；Wi-Fi 中断/force-stop
-    后可继续下载。
+    WorkManager 唯一任务、通知、前台服务降级、跨进程 `.part` 续传；可选自适应分片
+    （Wi‑Fi/大文件/带宽估计）；Wi-Fi 中断/force-stop 后可继续下载。
 
 -   **策略完整**
 

@@ -76,6 +76,15 @@ class UpdateDownloadContractTest {
     }
 
     @Test
+    fun adaptiveSegmentsZeroRoundTrips() {
+        val request = sampleRequest().copy(segments = 0)
+        val data = UpdateDownloadContract.inputData(request)
+        assertEquals(0, data.getInt("segments", -1))
+        val parsed = UpdateDownloadContract.parseRequest(data)
+        assertEquals(0, parsed?.segments)
+    }
+
+    @Test
     fun failureCodecMatchesZhiboxSemantics() {
         assertEquals(
             "Http:403:true",
