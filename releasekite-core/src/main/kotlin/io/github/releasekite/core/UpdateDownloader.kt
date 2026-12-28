@@ -390,6 +390,10 @@ class HttpUpdateDownloader(
             File(dir, "segment-${segment.index}").takeIf { it.isFile }?.length() ?: 0L
         }
         val downloaded = AtomicLong(initial)
+        val reportBytes: (Long) -> Unit = { bytes ->
+            val progress = downloaded.addAndGet(bytes)
+            synchronized(progressLock) { onProgress(progress, total) }
+        }
         if (initial > 0L) {
             // 续传时先把已有进度上报一次，避免 UI 从 0 跳变。
             synchronized(progressLock) { onProgress(initial, total) }
@@ -402,9 +406,7 @@ class HttpUpdateDownloader(
                     segment = segment,
                     total = total,
                     dir = dir,
-                    downloaded = downloaded,
-                    progressLock = progressLock,
-                    onProgress = onProgress,
+                    reportBytes = reportBytes,
                 )
             }
         }.awaitAll()
@@ -426,9 +428,7 @@ class HttpUpdateDownloader(
         segment: SegmentRange,
         total: Long,
         dir: File,
-        downloaded: AtomicLong,
-        progressLock: Any,
-        onProgress: (Long, Long) -> Unit,
+        reportBytes: (Long) -> Unit,
     ) {
         val file = File(dir, "segment-${segment.index}")
         var offset = if (file.isFile) file.length() else 0L
@@ -497,8 +497,7 @@ class HttpUpdateDownloader(
                                     }
                                     offset += read
                                     readBytes += read
-                                    val progress = downloaded.addAndGet(read.toLong())
-                                    synchronized(progressLock) { onProgress(progress, total) }
+                                    reportBytes(read.toLong())
                                 }
                             }
                         } catch (t: Throwable) {
@@ -526,32 +525,28 @@ class HttpUpdateDownloader(
                     code == HttpURLConnection.HTTP_OK -> throw RangeUnsupportedException()
                     else -> throw UpdateException(UpdateFailure.Http(code))
                 }
-            } catch (e: UpdateException) {
-                if (e.failure.let { it == UpdateFailure.Network || it == UpdateFailure.Timeout } &&
-                    consecutiveFailures < SEGMENT_MAX_RETRIES
-                ) {
-                    consecutiveFailures++
-                    delay(SEGMENT_RETRY_DELAY_MS * consecutiveFailures)
-                    continue
-                }
-                throw e
-            } catch (e: SocketTimeoutException) {
-                val converted = UpdateException(UpdateFailure.Timeout)
-                if (consecutiveFailures < SEGMENT_MAX_RETRIES) {
-                    consecutiveFailures++
-                    delay(SEGMENT_RETRY_DELAY_MS * consecutiveFailures)
-                    continue
-                }
-                throw converted
-            } catch (e: IOException) {
+            } catch (e: Exception) {
+                // 取消优先：连接被取消或读超时时 ensureActive 会抛出 TimeoutCancellationException。
                 currentCoroutineContext().ensureActive()
-                val converted = UpdateException(UpdateFailure.Network)
+                when (e) {
+                    is UpdateException -> {
+                        val retryable = e.failure == UpdateFailure.Network ||
+                            e.failure == UpdateFailure.Timeout
+                        if (!retryable) throw e
+                    }
+                    is SocketTimeoutException, is IOException -> Unit
+                    else -> throw e
+                }
                 if (consecutiveFailures < SEGMENT_MAX_RETRIES) {
                     consecutiveFailures++
                     delay(SEGMENT_RETRY_DELAY_MS * consecutiveFailures)
                     continue
                 }
-                throw converted
+                throw when (e) {
+                    is UpdateException -> e
+                    is SocketTimeoutException -> UpdateException(UpdateFailure.Timeout)
+                    else -> UpdateException(UpdateFailure.Network)
+                }
             } finally {
                 runCatching { connection?.disconnect() }
             }
