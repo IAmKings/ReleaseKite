@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- 下载层架构拆分（内部实现，公开 API 不变）：新增 `SafeHttpClient` 统一下载器、GitHub API 与
+  `-update.json` 元数据的重定向（≤5 跳）、逐跳 HTTPS + host 白名单、Range 头与镜像校验；
+  下载器拆出 `SegmentStore`、`PartVerifier`、`SegmentDownloader` 与 `RouteAttempt`。
+- 取消/整体超时时主动 `disconnect` 在途连接（单流、分片与 `.sha256` 获取），阻塞中的
+  `responseCode`/`inputStream.read` 能及时退出，取消仍原样上抛且不记为线路失败。
+
+### Fixed
+
+- `downloadSegments>1` 时若服务端对 Range 请求返回 `416`，或 `206` 响应缺少/携带非法
+  `Content-Range`，现在清理分段状态并回退无 Range 单流下载（仍由整包大小 + SHA-256 校验兜底）。
+
 ## [0.4.0] - 2026-12-28
 
 ### Fixed

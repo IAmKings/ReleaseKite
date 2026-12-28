@@ -1,13 +1,87 @@
-# ReleaseKite 路线图与 0.4.0 发布计划
+# ReleaseKite 路线图与发布计划
 
-> 本文件是 **0.4.0 迭代的唯一进度与范围事实源**：范围变更、里程碑完成与验收结果都回写到本页。
-> 最近更新：2026-12-28
+> 本文件是当前迭代（0.5.0）与已发布版本（0.4.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 当前迭代：**0.5.0（架构收敛，进行中）**；最近更新：2026-12-28
 >
 > **当前状态（2026-12-28）**：**0.4.0 已发布**：`VERSION_NAME=0.4.0`、tag `v0.4.0` → 提交 `19c60ce`，
 > Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.4.0 ；本地完整门禁通过（254 例），
 > CI `52289854706`、Docs site `52289854693`、Publish GitHub Packages `52289882865` 均 success；
 > GitHub Packages 6 个 0.4.0 制品回读 200；JitPack 构建状态 `ok`（CDN 边缘偶发 404，重试即恢复）；
 > 文档站已显示「当前版本 v0.4.0」。S1–S3 延后到 0.5.0，0.5.0 方向见下方。
+
+## 0.5.0 当前迭代：架构收敛
+
+**状态：M2 完成，M3 状态机串行化进行中。**
+
+### 目标
+
+在 0.4.0 功能与可靠性收口的基础上，把下载器与状态机从「大文件 + 零散同步」重构为可独立测试的
+组件，同时补齐 0.4.0 明确延后的取消/测试项，并开放更新源扩展点。**不引入用户可见的新下载功能**；
+默认行为、公开 API 与 `downloadSegments=1` 语义保持兼容。
+
+### 范围（Must，阻塞 0.5.0）
+
+| 编号 | 内容 | 状态 |
+|---|---|---|
+| R1 | [x] **安全 HTTP 抽取**：新增 `SafeHttpClient`，统一手动重定向（≤5 跳）、逐跳 HTTPS + host 白名单、Range 头注入与镜像前缀校验；`HttpUpdateDownloader` 与 `GitHubUpdateSource`（API/元数据）复用同一实现，删除重复的 `openFollowingRedirects` 逻辑。 | [ ] |
+| R2 | [x] **下载器拆分**：抽出 `SegmentStore`（`.segments` 目录/plan/分片进度/清理/组装准备）、`PartVerifier`（大小 + SHA-256 + 原子改名）与 `SegmentDownloader`/`RouteAttempt`；`HttpUpdateDownloader` 公开构造器与 `UpdateDownloader` 接口不变，既有行为与错误分类不变。 | [ ] |
+| R3 | [x] **承接 0.4.0 延后项**：S1 取消/超时时主动 `disconnect` 在途连接（单流 + 分段）；S2 `MockHttpsServer` 支持多连接并发并补真正并行的分片测试；S3 补 416、缺失/非法 `Content-Range`、分片截断/损坏清理、取消后状态等边界测试并修复暴露的问题。 | [ ] |
+| R4 | [ ] **UpdateManager 状态机串行化**：所有状态迁移经单一串行事件入口（事件队列 + 单线程消费或等价 reducer），替代散落的 `@Synchronized` 最小锁；保持公开 API/状态语义，并发回归测试覆盖 `startDownload`/`onWorkState`/`onAppResumed`/看门狗/检查结果交错。 | [ ] |
+| R5 | [ ] **UpdateSource 可注入与 ETag**：`ReleaseKite.initialize` 支持宿主提供自定义 `UpdateSource`（或 API base 配置），默认仍为匿名 `api.github.com`；`GitHubUpdateSource` 支持 `If-None-Match`/304 并使用缓存信息，补单测；文档说明私有仓库/企业内网/自建更新源接入方式。 | [ ] |
+
+### Should（争取本版完成，不阻塞）
+
+- 0.5.0 的 **UpdateStore 接口拆分评估**：把检查状态、安装状态等按职责读写接口分离，给出兼容迁移方案（不在本版强制破坏实现方）。
+- **OkHttp/HTTP2 迁移评估**：只做连接复用、取消中断与依赖成本的 POC 结论文档，本版不切换依赖。
+- 状态机 reducer 的文档化：`docs/ARCHITECTURE.md` 增加事件/状态迁移图与不变量清单；`docs/API_CONTRACT.md` 同步签名字段与错误分类。
+
+### 明确不放进 0.5.0（继续延后）
+
+- 自适应分片数、仅 Wi‑Fi 自动开启、限速/速度/ETA 展示；
+- per-chunk 摘要校验、跨线路同时分片的多源下载；
+- Play In-App Updates、`ACTION_MY_PACKAGE_REPLACED` 细分安装结果；
+- 多语言扩展、Maven Central 发布、默认镜像策略变更；
+- 依赖切换（OkHttp 等）、Android API/Compose 大版本升级。
+
+### 验收标准（0.5.0 发布门禁）
+
+1. **基线不回退**：`v0.4.0` 的 254 个测试用例全部继续通过；`downloadSegments=1`、镜像回退、断点续传、
+   错误分类、强制/灰度/安装/取消语义与 0.4.0 完全一致。
+2. **新增测试**：R1 安全 HTTP 重定向/白名单/Range/镜像前缀用例；R2 分段拆分后既有分段用例通过；
+   R3 S1/S2/S3 用例；R4 并发状态迁移用例；R5 自定义 UpdateSource 与 ETag/304 用例。
+3. **兼容性**：`UpdateDownloader`、`UpdateManager`、`UpdatePhase`、`UpdateStore`、`ReleaseKite.initialize`
+   既有调用保持源码兼容；新增能力均为可选参数/默认实现，不改变默认行为；`UpdateStore` 不新增必填成员。
+4. **构建与门禁**：三模块单测、sample Debug、三模块 Release、lint Debug+Release、`publishToMavenLocal`、
+   consumer smoke、4 个 python 校验全部通过；CI、Docs site、GitHub Packages、JitPack 按 0.4.0 发布流程验证。
+5. **文档与进度**：CHANGELOG `[0.5.0]`、API_CONTRACT、ARCHITECTURE、INTEGRATION、TESTING、SECURITY、
+   README、skill 与 `docs/ROADMAP.md` 同步；本页范围 checkbox、里程碑和进度记录在发布前更新完成。
+6. **性能/资源**：无新增默认网络请求（ETag 仍为一次条件请求）；取消/超时能及时关闭在途连接；不新增线程池
+   或无界队列；分段并发上限仍为配置值（1..16）。
+
+### 里程碑
+
+- [x] **M0 基线固化**：确认 `v0.4.0` 发布状态与干净工作树；跑一遍三模块单测 + full gate 作为基线；
+  记录基线 commit/测试数到本页；不改生产代码。
+- [x] **M1 下载层拆分**：R1 SafeHttpClient + R2 SegmentStore/PartVerifier/SegmentDownloader；保持
+  `HttpUpdateDownloader` 公开 API 与所有既有下载测试通过。
+- [x] **M2 取消与测试基础设施**：R3 S1（主动断连）、S2（并发 Mock 服务端）、S3（416/非法 Range/损坏分片等）。
+- **M3 状态机串行化（当前）**：R4 事件队列/reducer 替换 `@Synchronized` 最小锁，补并发交错测试。
+- **M4 更新源扩展**：R5 自定义 UpdateSource/API base + ETag/304；补单测与接入文档。
+- **M5 文档/门禁/发布**：文档同步、全门禁与 CI、发布 0.5.0（版本号/tag/Release/JitPack/GitHub Packages）。
+
+### 0.5.0 进度记录
+
+- **2026-12-28**：0.4.0 已发布（`v0.4.0` → `19c60ce`；随后文档进度提交 `0b7dda5`）；建立 0.5.0 范围、
+  验收标准与 M0–M5 里程碑；M0 基线固化开始。
+- **2026-12-28**：M0 完成：基线（commit `0b7dda5`）完整门禁通过（254 例：core 139 / Android 38 / Compose 77）。
+  M1 完成：新增 `SafeHttpClient` 统一重定向/逐跳 HTTPS+host 白名单/Range/镜像校验，`HttpUpdateDownloader`
+  与 `GitHubUpdateSource`（API/元数据）均改用它；拆出 `SegmentStore`、`PartVerifier`、`SegmentDownloader`、
+  `RouteAttempt`，`HttpUpdateDownloader` 公开 API 与 companion 测试入口保持兼容；新增 `SafeHttpClientTest`
+  6 例（重定向、白名单、Range、镜像 host、最多 5 跳）。core 145 例全绿；M2 开始。
+- **2026-12-28**：M2 完成：新增取消/超时主动断连（`withDisconnectOnCancel`，单流/分片/`.sha256`），
+  `MockHttpsServer` 改为每连接独立线程并支持慢速分块响应；新增真正并行分片、416/缺失/非法
+  `Content-Range` 回退单流、损坏分片重下、SHA 失败清理分段、慢速单流/分片取消等 8 例。
+  core 153 / Android 38 / Compose 77 = 268 全绿；M3 开始。
 
 ## 0.4.0 定位
 

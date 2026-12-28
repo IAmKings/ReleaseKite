@@ -1,6 +1,7 @@
 package io.github.releasekite.core
 
 import io.github.releasekite.core.internal.GITHUB_HOSTS
+import io.github.releasekite.core.internal.SafeHttpClient
 import io.github.releasekite.core.internal.readLimited
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -50,6 +51,15 @@ class GitHubUpdateSource(
     },
 ) : UpdateSource {
 
+    private val httpClient = SafeHttpClient(userAgent, openConnection)
+    private val mirrorPrefixes: List<String> = config.downloadMirrors.filter {
+        it.startsWith("https://") && it.endsWith("/")
+    }
+    private val mirrorHosts: Set<String> = httpClient.mirrorHosts(mirrorPrefixes)
+    private val apiAllowedHosts: Set<String> = runCatching {
+        URL(releasesApiBase).host?.lowercase(Locale.ROOT)
+    }.getOrNull()?.let { host -> setOf(host) + GITHUB_HOSTS } ?: GITHUB_HOSTS
+
     override suspend fun fetchLatest(
         channel: UpdateChannel,
     ): Result<UpdateInfo> = withContext(Dispatchers.IO) {
@@ -59,15 +69,17 @@ class GitHubUpdateSource(
         }
         var connection: HttpURLConnection? = null
         try {
-            connection = openConnection(URL(endpoint)).apply {
-                requestMethod = "GET"
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = false
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                setRequestProperty("User-Agent", userAgent)
-            }
+            connection = httpClient.openFollowingRedirects(
+                url = URL(endpoint),
+                initialAllowedHosts = apiAllowedHosts,
+                redirectAllowedHosts = apiAllowedHosts,
+                connectTimeoutMs = CONNECT_TIMEOUT_MS,
+                readTimeoutMs = READ_TIMEOUT_MS,
+                configure = { connection ->
+                    connection.setRequestProperty("Accept", "application/vnd.github+json")
+                    connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                },
+            )
             val code = connection.responseCode
             currentCoroutineContext().ensureActive()
             when {
@@ -120,14 +132,6 @@ class GitHubUpdateSource(
         val metaUrl = info.metaUrl ?: return info
         val direct = runCatching { URL(metaUrl) }.getOrNull() ?: return info
         if (!direct.protocol.equals("https", ignoreCase = true)) return info
-        val allowedHosts = GITHUB_HOSTS
-        val mirrorPrefixes = config.downloadMirrors.filter {
-            it.startsWith("https://") && it.endsWith("/")
-        }
-        val mirrorHosts = mirrorPrefixes.mapNotNull {
-            runCatching { URL(it).host?.lowercase(Locale.ROOT) }.getOrNull()
-        }.toSet()
-
         // 与 APK 下载一致：直连（GitHub 资产 CDN）不可达时按镜像前缀回退。
         // 每条线路都加 cache-buster + no-cache，保证灰度/强制元数据调整后立即生效（9a8fbea）。
         val candidates = buildList {
@@ -141,7 +145,7 @@ class GitHubUpdateSource(
             if (mirrored) {
                 if (host == null || host !in mirrorHosts) continue
             } else {
-                if (host == null || host !in allowedHosts) continue
+                if (host == null || host !in GITHUB_HOSTS) continue
             }
             val cacheBusted = runCatching {
                 URL(
@@ -152,8 +156,6 @@ class GitHubUpdateSource(
             val body = fetchMetaFollowingRedirects(
                 start = cacheBusted,
                 initialMirrored = mirrored,
-                allowedHosts = allowedHosts,
-                mirrorHosts = mirrorHosts,
             ) ?: continue
             // 单条线路 200 但 JSON/内容损坏时继续尝试镜像，不能一条坏节点阻断检查。
             val parsed = try {
@@ -167,57 +169,36 @@ class GitHubUpdateSource(
     }
 
     /**
-     * 手动跟随元数据重定向（≤5 跳），逐跳校验 https + host；
-     * 不使用 HttpURLConnection 的自动跟随，避免跳转到未校验域名（68d06f0）。
+     * 读取元数据（`-update.json`）响应体：走 [SafeHttpClient] 的同址重定向/逐跳白名单规则，
+     * 失败/非 2xx/坏 redirect 返回 null，由调用方继续尝试镜像（68d06f0）。
      */
-    private fun fetchMetaFollowingRedirects(
-        start: URL,
-        initialMirrored: Boolean,
-        allowedHosts: Set<String>,
-        mirrorHosts: Set<String>,
-    ): String? {
-        var current = start
-        repeat(UpdateDefaults.MAX_REDIRECTS + 1) { hop ->
-            if (!current.protocol.equals("https", ignoreCase = true)) return null
-            val host = current.host?.lowercase(Locale.ROOT) ?: return null
-            val hostAllowed = when {
-                !initialMirrored && hop == 0 -> host in allowedHosts
-                initialMirrored && hop == 0 -> host in mirrorHosts
-                else -> host in allowedHosts || host in mirrorHosts
+    private fun fetchMetaFollowingRedirects(start: URL, initialMirrored: Boolean): String? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = httpClient.openFollowingRedirects(
+                url = start,
+                initialAllowedHosts = if (initialMirrored) mirrorHosts else GITHUB_HOSTS,
+                redirectAllowedHosts = GITHUB_HOSTS + mirrorHosts,
+                connectTimeoutMs = if (initialMirrored) MIRROR_CONNECT_TIMEOUT_MS else CONNECT_TIMEOUT_MS,
+                readTimeoutMs = if (initialMirrored) MIRROR_READ_TIMEOUT_MS else READ_TIMEOUT_MS,
+                configure = { conn ->
+                    conn.setRequestProperty("Accept", "application/json")
+                    conn.setRequestProperty("Cache-Control", "no-cache")
+                },
+            )
+            val code = connection.responseCode
+            if (code in 200..299) {
+                connection.inputStream.use { readLimited(it, UpdateDefaults.MAX_META_BODY_BYTES) }
+            } else {
+                null
             }
-            if (!hostAllowed) return null
-            var connection: HttpURLConnection? = null
-            try {
-                connection = openConnection(current).apply {
-                    requestMethod = "GET"
-                    connectTimeout = if (initialMirrored) MIRROR_CONNECT_TIMEOUT_MS else CONNECT_TIMEOUT_MS
-                    readTimeout = if (initialMirrored) MIRROR_READ_TIMEOUT_MS else READ_TIMEOUT_MS
-                    instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", userAgent)
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("Cache-Control", "no-cache")
-                }
-                val code = connection.responseCode
-                if (code in 300..399) {
-                    val location = connection.getHeaderField("Location")
-                    if (location.isNullOrBlank()) return null
-                    current = runCatching { URL(current, location) }.getOrNull() ?: return null
-                } else if (code in 200..299) {
-                    return connection.inputStream.use {
-                        readLimited(it, UpdateDefaults.MAX_META_BODY_BYTES)
-                    }
-                } else {
-                    return null
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return null
-            } finally {
-                runCatching { connection?.disconnect() }
-            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } finally {
+            runCatching { connection?.disconnect() }
         }
-        return null
     }
 
     private companion object {

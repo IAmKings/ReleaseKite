@@ -7,9 +7,11 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.net.InetAddress
+import java.net.Socket
 import java.security.KeyStore
 import java.security.cert.X509Certificate
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
@@ -112,6 +114,9 @@ internal data class MockResponse(
     val body: String,
     val contentType: String = "application/json; charset=utf-8",
     val headers: Map<String, String> = emptyMap(),
+    /** 仅测试用：大于 0 且 [chunkDelayMs] > 0 时按块慢速写出，用于取消/超时测试。 */
+    val chunkSize: Int = 0,
+    val chunkDelayMs: Long = 0L,
 )
 
 internal class MockHttpsServer(
@@ -126,6 +131,7 @@ internal class MockHttpsServer(
         TestTlsSupport.installClientDefaults(context)
 
     val requests: CopyOnWriteArrayList<RecordedRequest> = CopyOnWriteArrayList()
+    private val clientSockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
     @Volatile
     private var closed = false
     private val acceptThread: Thread = Thread({ acceptLoop() }, "b11-sse-mock-https").apply {
@@ -142,16 +148,29 @@ internal class MockHttpsServer(
             } catch (e: IOException) {
                 break
             }
+            clientSockets += socket
+            // S2：每个连接独立线程处理，使多分片并发请求、慢连接与取消互不阻塞。
+            Thread({ handleConnection(socket) }, "mock-https-conn").apply {
+                isDaemon = true
+                start()
+            }
+        }
+    }
+
+    private fun handleConnection(socket: Socket) {
+        try {
             socket.use { s ->
                 s.soTimeout = 5_000
-                try {
-                    val request = readRequest(s.getInputStream())
-                    requests += request
-                    writeResponse(s.getOutputStream(), responder(request))
-                } catch (e: IOException) {
-                    // 客户端取消/超时：忽略写失败（测试只关心 Provider 事件）
-                }
+                val request = readRequest(s.getInputStream())
+                requests += request
+                writeResponse(s.getOutputStream(), responder(request))
             }
+        } catch (e: IOException) {
+            // 客户端取消/超时：忽略写失败（测试只关心 Provider 事件）
+        } catch (e: InterruptedException) {
+            // 服务端关闭时中断慢速写出线程。
+        } finally {
+            clientSockets -= socket
         }
     }
 
@@ -195,14 +214,27 @@ internal class MockHttpsServer(
             "Connection: close\r\n" +
             extraHeaders + "\r\n"
         out.write(head.toByteArray(Charsets.ISO_8859_1))
-        out.write(bytes)
-        out.flush()
+        if (response.chunkSize > 0 && response.chunkDelayMs > 0L) {
+            var offset = 0
+            while (offset < bytes.size && !closed) {
+                val chunk = minOf(response.chunkSize, bytes.size - offset)
+                out.write(bytes, offset, chunk)
+                out.flush()
+                offset += chunk
+                if (offset < bytes.size) Thread.sleep(response.chunkDelayMs)
+            }
+        } else {
+            out.write(bytes)
+            out.flush()
+        }
     }
 
     override fun close() {
         closed = true
         runCatching { serverSocket.close() }
         acceptThread.join(3_000)
+        clientSockets.forEach { runCatching { it.close() } }
+        clientSockets.clear()
         TestTlsSupport.restoreClientDefaults(previousDefaults.first, previousDefaults.second)
     }
 
