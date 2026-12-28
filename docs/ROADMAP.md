@@ -67,7 +67,7 @@
 - [x] **M2 取消与测试基础设施**：R3 S1（主动断连）、S2（并发 Mock 服务端）、S3（416/非法 Range/损坏分片等）。
 - [x] **M3 状态机串行化**：R4 事件队列/reducer 替换 `@Synchronized` 最小锁，补并发交错测试。
 - [x] **M4 更新源扩展**：R5 自定义 UpdateSource/API base + ETag/304；补单测与接入文档。
-- [ ] **M5 文档/门禁/发布（当前）**：文档同步与本地全门禁已完成；CI 待提交验证；0.5.0 版本号/tag/GitHub Release/JitPack/GitHub Packages 待确认后发布。
+- [ ] **M5 文档/门禁/发布（当前）**：文档同步、本地全门禁（277 例）与 CI/Docs site 已完成；0.5.0 版本号/tag/GitHub Release/JitPack/GitHub Packages 待确认后发布。
 
 ### 0.5.0 进度记录
 
@@ -93,7 +93,8 @@
 - **2026-12-28**：M5 文档与本地门禁完成：同步 CHANGELOG、API_CONTRACT、ARCHITECTURE（状态机 reducer、
   Should 评估结论 §13）、INTEGRATION（自定义更新源/API base）、SECURITY、TESTING（277 例矩阵）、
   skill 参考与 ROADMAP；本地完整门禁通过（三模块单测 277 例、sample Debug、三模块 Release、
-  lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验）。**0.5.0 版本号/tag/
+  lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验）。提交 `a4128cf` 已推送
+  main，CI run `52306626139` 与 Docs site run `52306625988` 均 success。**0.5.0 版本号/tag/
   GitHub Release 尚未执行**，待确认后按 `skills/releasekite/references/maintainer.md` 发布。
 
 ## 0.4.0 定位
