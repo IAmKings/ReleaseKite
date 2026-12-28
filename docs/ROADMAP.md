@@ -4,8 +4,8 @@
 > 最近更新：2026-12-28
 >
 > **当前状态（2026-12-28）**：M1–M3 及 D2/S4 已完成，本地完整门禁通过（254 例单测、sample Debug、
-> 三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke）；提交 `0f32e72` 已推送
-> main，CI run `52277655032` 与 Docs site run `52277655181` 均 success；**0.4.0 版本号/tag/GitHub
+> 三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke）；提交 `ae2118c` 已推送
+> main（含审查修复），CI run `52282415190` 与 Docs site run `52282415060` 均 success；**0.4.0 版本号/tag/GitHub
 > Release 尚未发布**，S1–S3 延后到 0.5.0，待确认后按发布流程执行。
 
 ## 0.4.0 定位
@@ -151,3 +151,5 @@
      新增并发 `startDownload` 回归测试；
   3) 分段文件 `close()` 失败归类为 `FileUnavailable`，新增只读目录分类测试；
   4) 补齐 C2 持久化测试与文档/API 契约同步。测试：core 139 / Android 38 / Compose 77 = 254 全绿。
+  修复提交 `ae2118c` 已推送，CI（`52282415190`）与 Docs site（`52282415060`）均 success；
+  全门禁（三模块单测、sample Debug、三模块 Release、lint、publishToMavenLocal、consumer smoke）通过。
