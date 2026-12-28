@@ -167,7 +167,13 @@ sealed interface UpdatePhase {
     data class UpToDate(val trigger: UpdateTrigger, val versionName: String) : UpdatePhase
     data class Available(val trigger: UpdateTrigger, val info: UpdateInfo, val forced: Boolean = false) : UpdatePhase
     data class RolloutPending(val info: UpdateInfo, val rolloutPercent: Int) : UpdatePhase
-    data class Downloading(val info: UpdateInfo, val downloadedBytes: Long, val totalBytes: Long) : UpdatePhase
+    data class Downloading(
+        val info: UpdateInfo,
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+        val bytesPerSecond: Long = 0L,
+        val etaSeconds: Long = -1L,
+    ) : UpdatePhase
     data class Verifying(val info: UpdateInfo) : UpdatePhase
     data class NeedInstallPermission(val info: UpdateInfo) : UpdatePhase
     data class InstallNotCompleted(val info: UpdateInfo) : UpdatePhase
@@ -390,6 +396,10 @@ data class DownloadWorkState(
     val status: Status = Status.IDLE,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = -1L,
+    /** 0.6.0：Worker 最近 1s 采样速度；0 表示尚无有效样本。 */
+    val bytesPerSecond: Long = 0L,
+    /** 0.6.0：预计剩余秒数；-1 表示未知。 */
+    val etaSeconds: Long = -1L,
     val apkPath: String? = null,
     val failure: UpdateFailure? = null,
     val info: UpdateInfo? = null,   // 与 workId 绑定的持久化下载目标；旧调度实现可不提供
@@ -403,6 +413,9 @@ interface UpdateDownloadScheduler {
     fun cancel(workId: String? = null)
 }
 ```
+0.6.0 新增 WorkManager 进度 key：`bytes_per_second`（Long，默认 0）、`eta_seconds`（Long，默认 -1）；
+缺省/旧任务数据按默认值映射。`UpdatePhase.Downloading` 同步携带 `bytesPerSecond`/`etaSeconds`。
+
 `DownloadWorkState.info` 语义（本轮修复新增/明确）：
 - 它是**与 `workId` 绑定的持久化下载目标**（完整 `UpdateInfo`），不是「最新检查缓存」；
   `workId != null` 时应提供 `info`，Manager 用它恢复下载/失败/强制标记，避免检查结果刷新后

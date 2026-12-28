@@ -2,6 +2,7 @@ package io.github.releasekite.internal
 
 import android.app.Notification
 import android.content.Context
+import android.os.SystemClock
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -87,15 +88,29 @@ class ReleaseKiteDownloadWorker(
                 // WorkManager.setProgress 是 suspend，而下载回调是同步的：
                 // 用独立 ticker 周期性上报进度 Data 与通知栏进度（源实现一致）。
                 val ticker = launch {
+                    var previousBytes = 0L
+                    var previousSampleAtMs = SystemClock.elapsedRealtime()
                     while (isActive) {
                         delay(NOTIFY_INTERVAL_MS)
                         val downloaded = downloadedBytes.get()
                         val total = totalBytes.get()
+                        val nowMs = SystemClock.elapsedRealtime()
+                        val metrics = estimateTransferMetrics(
+                            previousBytes = previousBytes,
+                            previousElapsedMs = previousSampleAtMs,
+                            currentBytes = downloaded,
+                            currentElapsedMs = nowMs,
+                            totalBytes = total,
+                        )
+                        previousBytes = downloaded
+                        previousSampleAtMs = nowMs
                         if (downloaded > 0L) {
                             setProgress(
                                 workDataOf(
                                     UpdateDownloadContract.KEY_DOWNLOADED to downloaded,
                                     UpdateDownloadContract.KEY_TOTAL to total,
+                                    UpdateDownloadContract.KEY_BYTES_PER_SECOND to metrics.bytesPerSecond,
+                                    UpdateDownloadContract.KEY_ETA_SECONDS to metrics.etaSeconds,
                                 ),
                             )
                             notifier.notifyProgress(request.info, downloaded, total)

@@ -1061,6 +1061,36 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun runningWorkStateCarriesDownloadSpeedAndEta() = runTest {
+        val scheduler = FakeScheduler()
+        val manager = manager(
+            scope = testScope(this),
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            scheduler = scheduler,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "work-1",
+                status = DownloadWorkState.Status.RUNNING,
+                downloadedBytes = 1_024L,
+                totalBytes = 4_096L,
+                bytesPerSecond = 2_048L,
+                etaSeconds = 2L,
+            ),
+        )
+        runCurrent()
+        val phase = manager.state.value.phase as UpdatePhase.Downloading
+        assertEquals(1_024L, phase.downloadedBytes)
+        assertEquals(4_096L, phase.totalBytes)
+        assertEquals(2_048L, phase.bytesPerSecond)
+        assertEquals(2L, phase.etaSeconds)
+    }
+
+    @Test
     fun concurrentStartDownloadCallsOnlyEnqueueOnce() = runBlocking {
         val scheduler = FakeScheduler()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

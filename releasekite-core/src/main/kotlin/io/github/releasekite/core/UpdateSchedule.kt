@@ -38,6 +38,10 @@ data class DownloadWorkState(
     val status: Status = Status.IDLE,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = -1L,
+    /** 最近采样窗口的下载速度（bytes/s）；0 表示尚无有效样本。 */
+    val bytesPerSecond: Long = 0L,
+    /** 预计剩余秒数；-1 表示总大小/速度未知。 */
+    val etaSeconds: Long = -1L,
     val apkPath: String? = null,
     val failure: UpdateFailure? = null,
     /** 与任务 ID 绑定的持久化下载目标，独立于最新版本检查缓存。 */

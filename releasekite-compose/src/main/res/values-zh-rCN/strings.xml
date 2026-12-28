@@ -64,6 +64,8 @@
 
     <string name="releasekite_dialog_progress_desc">更新下载进度</string>
     <string name="releasekite_dialog_progress">%1$d%% · %2$s / %3$s</string>
+    <string name="releasekite_dialog_progress_speed">%1$s/s · 剩余 %2$s</string>
+    <string name="releasekite_dialog_progress_speed_no_eta">%1$s/s</string>
     <string name="releasekite_dialog_size_unknown">未知大小</string>
     <string name="releasekite_dialog_downloading_hint">下载完成后将自动打开系统安装界面</string>
     <string name="releasekite_dialog_verifying_hint">校验通过后将自动打开系统安装界面</string>

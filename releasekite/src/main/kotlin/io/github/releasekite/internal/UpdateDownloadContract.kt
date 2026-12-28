@@ -41,6 +41,8 @@ object UpdateDownloadContract {
     /** WorkManager 进度 Data（仅供 observe() 映射 RUNNING 进度，非持久化输出）。 */
     const val KEY_DOWNLOADED = "downloaded"
     const val KEY_TOTAL = "total"
+    const val KEY_BYTES_PER_SECOND = "bytes_per_second"
+    const val KEY_ETA_SECONDS = "eta_seconds"
 
     /** 成功输出：APK 落盘绝对路径（目标版本已安装时无此 key）。 */
     const val OUT_APK_PATH = "apk_path"

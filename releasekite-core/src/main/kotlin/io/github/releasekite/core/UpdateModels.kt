@@ -88,6 +88,10 @@ sealed interface UpdatePhase {
         val info: UpdateInfo,
         val downloadedBytes: Long,
         val totalBytes: Long,
+        /** 最近采样窗口的下载速度（bytes/s）；0 表示尚无有效样本。 */
+        val bytesPerSecond: Long = 0L,
+        /** 预计剩余秒数；-1 表示总大小/速度未知。 */
+        val etaSeconds: Long = -1L,
     ) : UpdatePhase
 
     data class Verifying(val info: UpdateInfo) : UpdatePhase

@@ -129,6 +129,8 @@ internal fun WorkInfo.toDownloadState(target: UpdateInfo? = null): DownloadWorkS
         status = DownloadWorkState.Status.RUNNING,
         downloadedBytes = progress.getLong(UpdateDownloadContract.KEY_DOWNLOADED, 0L),
         totalBytes = progress.getLong(UpdateDownloadContract.KEY_TOTAL, -1L),
+        bytesPerSecond = progress.getLong(UpdateDownloadContract.KEY_BYTES_PER_SECOND, 0L),
+        etaSeconds = progress.getLong(UpdateDownloadContract.KEY_ETA_SECONDS, -1L),
         info = target,
     )
 

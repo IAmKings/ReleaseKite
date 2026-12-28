@@ -881,7 +881,13 @@ class UpdateManager(
                 _state.update { current ->
                     // 下载任务已在运行：即使冷启动检查尚在 Checking，也以真实下载态为准。
                     current.copy(
-                        phase = UpdatePhase.Downloading(info, work.downloadedBytes, work.totalBytes),
+                        phase = UpdatePhase.Downloading(
+                            info = info,
+                            downloadedBytes = work.downloadedBytes,
+                            totalBytes = work.totalBytes,
+                            bytesPerSecond = work.bytesPerSecond,
+                            etaSeconds = work.etaSeconds,
+                        ),
                     )
                 }
                 null

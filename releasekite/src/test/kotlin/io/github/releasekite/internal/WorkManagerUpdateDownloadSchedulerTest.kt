@@ -205,6 +205,8 @@ class WorkManagerUpdateDownloadSchedulerTest {
             progress = workDataOf(
                 UpdateDownloadContract.KEY_DOWNLOADED to 512L,
                 UpdateDownloadContract.KEY_TOTAL to 1_024L,
+                UpdateDownloadContract.KEY_BYTES_PER_SECOND to 2048L,
+                UpdateDownloadContract.KEY_ETA_SECONDS to 12L,
             ),
         )
 
@@ -214,6 +216,8 @@ class WorkManagerUpdateDownloadSchedulerTest {
         assertEquals(workInfo.id.toString(), state.workId)
         assertEquals(512L, state.downloadedBytes)
         assertEquals(1_024L, state.totalBytes)
+        assertEquals(2048L, state.bytesPerSecond)
+        assertEquals(12L, state.etaSeconds)
         assertEquals("RUNNING 必须携带绑定 target", request.info, state.info)
     }
 

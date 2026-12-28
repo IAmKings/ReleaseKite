@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- 0.6.0 M1 下载观测：`UpdatePhase.Downloading` 与 `DownloadWorkState` 新增 `bytesPerSecond`/`etaSeconds`
+  （默认 0 / -1，旧构造兼容）；Worker 用单调时钟 1s 采样并写入 `bytes_per_second`/`eta_seconds`；
+  Manager 透传；Compose 弹窗展示下载速度与 ETA（未知 ETA 仅显示速度）。
+
 ## [0.5.2] - 2026-12-29
 
 ### Fixed

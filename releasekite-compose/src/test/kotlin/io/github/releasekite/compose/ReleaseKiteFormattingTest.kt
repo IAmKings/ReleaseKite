@@ -41,6 +41,18 @@ class ReleaseKiteFormattingTest {
     }
 
     @Test
+    fun formatSpeedAndEtaHandleKnownAndUnknownValues() {
+        assertEquals("—", formatSpeed(0L))
+        assertEquals("—", formatSpeed(-1L))
+        assertEquals("1.0 MB/s", formatSpeed(1024L * 1024))
+        assertNull(formatEta(-1L))
+        assertEquals("0s", formatEta(0L))
+        assertEquals("45s", formatEta(45L))
+        assertEquals("2m 5s", formatEta(125L))
+        assertEquals("1h 2m", formatEta(3725L))
+    }
+
+    @Test
     fun progressPercentComputesAndClamps() {
         assertEquals(50, progressPercent(35L * 1024 * 1024, 70L * 1024 * 1024))
         assertEquals(0, progressPercent(0L, 70L * 1024 * 1024))

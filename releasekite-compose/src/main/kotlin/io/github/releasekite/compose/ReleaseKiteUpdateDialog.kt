@@ -324,6 +324,26 @@ private fun DownloadingContent(phase: UpdatePhase.Downloading) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    if (phase.bytesPerSecond > 0L) {
+        val etaText = formatEta(phase.etaSeconds)
+        val speedText = if (etaText != null) {
+            stringResource(
+                R.string.releasekite_dialog_progress_speed,
+                formatBytes(phase.bytesPerSecond),
+                etaText,
+            )
+        } else {
+            stringResource(
+                R.string.releasekite_dialog_progress_speed_no_eta,
+                formatBytes(phase.bytesPerSecond),
+            )
+        }
+        Text(
+            speedText,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     Text(
         stringResource(R.string.releasekite_dialog_downloading_hint),
         style = MaterialTheme.typography.bodySmall,

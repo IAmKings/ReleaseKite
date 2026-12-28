@@ -66,6 +66,8 @@
 
     <string name="releasekite_dialog_progress_desc">Update download progress</string>
     <string name="releasekite_dialog_progress">%1$d%% · %2$s / %3$s</string>
+    <string name="releasekite_dialog_progress_speed">%1$s/s · ETA %2$s</string>
+    <string name="releasekite_dialog_progress_speed_no_eta">%1$s/s</string>
     <string name="releasekite_dialog_size_unknown">Unknown size</string>
     <string name="releasekite_dialog_downloading_hint">The system installer opens automatically when the download completes</string>
     <string name="releasekite_dialog_verifying_hint">The system installer opens automatically after verification</string>
