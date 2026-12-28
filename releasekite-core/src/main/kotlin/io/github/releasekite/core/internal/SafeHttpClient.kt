@@ -35,6 +35,7 @@ internal class SafeHttpClient(
         connectTimeoutMs: Int,
         readTimeoutMs: Int,
         initialValidator: ((URL) -> Unit)? = null,
+        initialRequestHeaders: Map<String, String> = emptyMap(),
         configure: (HttpURLConnection) -> Unit = {},
     ): HttpURLConnection {
         var current = url
@@ -50,6 +51,10 @@ internal class SafeHttpClient(
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", userAgent)
                 if (rangeHeader != null) setRequestProperty("Range", rangeHeader)
+                // 初始请求专属头（如 API ETag）只随首跳发送，绝不分发到重定向目标。
+                if (initial) {
+                    initialRequestHeaders.forEach { (name, value) -> setRequestProperty(name, value) }
+                }
                 configure(this)
             }
             // 建连/等响应头阶段同样监听取消；取消/超时会立即 disconnect，而不是等 readTimeout。

@@ -11,7 +11,7 @@
 
 ## 0.5.0 当前迭代：架构收敛
 
-**状态：R1–R5 与复审修复完成（测试 280 例），待全门禁/CI 复验；0.5.0 版本号/tag/GitHub Release 待确认后发布。**
+**状态：R1–R5 与两轮复审修复完成（测试 283 例），待全门禁/CI 复验；0.5.0 版本号/tag/GitHub Release 待确认后发布。**
 
 ### 目标
 
@@ -104,6 +104,11 @@
   后仍重新拉取 `-update.json`，避免灰度/强制独立调整不生效；文档明确 `updateSource`/`releasesApiBase`
   只改变版本发现、非 GitHub/私有资产需自定义调度器与 Worker/下载器。测试 280 例
   （core 162 / Android 41 / Compose 77）。
+- **2026-12-28（复审第二轮修复）**：① API/元数据响应体读取纳入取消监听并逐块 `ensureActive()`，
+  source catch 先还原取消；② ETag `If-None-Match` 改为仅首跳发送，不随重定向外泄；③ store 读取
+  统一移到 `dispatch` 内的 `StoreSnapshot`（`transitionLock` 外），reducer 只使用快照并收集
+  `Effects`，`routeHealth` 解析改为副作用事件；④ 文档补充 GitHub Enterprise 资产仍需镜像/高级装配。
+  新增源响应体取消、初始头仅首跳等测试。测试 283 例（core 165 / Android 41 / Compose 77）。
 
 ## 0.4.0 定位
 

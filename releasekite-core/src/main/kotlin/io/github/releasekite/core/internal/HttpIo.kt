@@ -6,6 +6,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * core 内部网络/文件工具（不对外暴露）。
@@ -27,11 +29,13 @@ internal val GITHUB_HOSTS: Set<String> = setOf(
 )
 
 /** 读取至多 [limit] 字节；超出即判失败（防止恶意/异常大响应拖垮内存）。 */
-internal fun readLimited(input: InputStream, limit: Int): String {
+internal suspend fun readLimited(input: InputStream, limit: Int): String {
     val buffer = ByteArray(16 * 1024)
     val output = ByteArrayOutputStream()
     var total = 0
     while (true) {
+        // 每读到一块数据就检查取消，取消/整体超时不会把剩余响应体读完才退出。
+        currentCoroutineContext().ensureActive()
         val read = input.read(buffer)
         if (read < 0) break
         total += read

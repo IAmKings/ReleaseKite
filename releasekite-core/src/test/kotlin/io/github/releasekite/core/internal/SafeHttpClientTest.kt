@@ -10,6 +10,7 @@ import java.net.URL
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -145,6 +146,35 @@ class SafeHttpClientTest {
             } finally {
                 second.disconnect()
             }
+        }
+    }
+
+    @Test
+    fun initialRequestHeadersOnlyApplyToFirstHop() = runBlocking {
+        MockHttpsServer { request ->
+            if (request.path == "/start") {
+                MockResponse(302, "", headers = mapOf("Location" to "/final"))
+            } else {
+                MockResponse(200, "ok")
+            }
+        }.use { server ->
+            val connection = client(server).openFollowingRedirects(
+                url = URL("https://github.com/start"),
+                initialAllowedHosts = setOf("github.com"),
+                redirectAllowedHosts = setOf("github.com"),
+                connectTimeoutMs = 5_000,
+                readTimeoutMs = 5_000,
+                initialRequestHeaders = mapOf("If-None-Match" to "\"v1\""),
+                configure = { it.setRequestProperty("Accept", "application/json") },
+            )
+            try {
+                assertEquals(200, connection.responseCode)
+            } finally {
+                connection.disconnect()
+            }
+            assertEquals("\"v1\"", server.requests[0].headers["if-none-match"])
+            assertNull("ETag 条件头不得跟随重定向发送", server.requests[1].headers["if-none-match"])
+            assertEquals("application/json", server.requests[1].headers["accept"])
         }
     }
 

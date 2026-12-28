@@ -85,7 +85,9 @@ class App : Application() {
 - 注意：`updateSource`/`releasesApiBase` 只改变版本发现，`ReleaseKite.initialize` 的下载仍走内置
   GitHub 资产下载器（只允许 `https://github.com` 本仓库 release 路径与镜像前缀，不带鉴权）。Gitee、
   企业内网或私有仓库资产需要高级装配 `UpdateManager` + 自定义 `UpdateDownloadScheduler`/Worker
-  与自定义 `UpdateDownloader`（`UpdateManager` 本身没有 downloader 参数），细节见
+  与自定义 `UpdateDownloader`（`UpdateManager` 本身没有 downloader 参数）。仅配置 `releasesApiBase`
+  指向 GitHub Enterprise 也不会放宽下载器白名单；资产不在 github.com 时需配置镜像前缀或高级装配。
+  细节见
   [INTEGRATION §2.1](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#21-自定义更新源--私有-api-base050)。
 
 ## 5. 挂载全局 UI（Compose）

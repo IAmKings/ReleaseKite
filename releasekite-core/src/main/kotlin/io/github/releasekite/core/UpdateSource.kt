@@ -3,6 +3,7 @@ package io.github.releasekite.core
 import io.github.releasekite.core.internal.GITHUB_HOSTS
 import io.github.releasekite.core.internal.SafeHttpClient
 import io.github.releasekite.core.internal.readLimited
+import io.github.releasekite.core.internal.withDisconnectOnCancel
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -88,12 +89,14 @@ class GitHubUpdateSource(
                 redirectAllowedHosts = apiAllowedHosts,
                 connectTimeoutMs = CONNECT_TIMEOUT_MS,
                 readTimeoutMs = READ_TIMEOUT_MS,
+                initialRequestHeaders = if (conditionalEtag != null) {
+                    mapOf("If-None-Match" to conditionalEtag)
+                } else {
+                    emptyMap()
+                },
                 configure = { connection ->
                     connection.setRequestProperty("Accept", "application/vnd.github+json")
                     connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                    if (conditionalEtag != null) {
-                        connection.setRequestProperty("If-None-Match", conditionalEtag)
-                    }
                 },
             )
             val code = connection.responseCode
@@ -126,8 +129,11 @@ class GitHubUpdateSource(
                     Result.failure(UpdateException(UpdateFailure.Http(code)))
 
                 else -> {
-                    val body = connection.inputStream.use {
-                        readLimited(it, UpdateDefaults.MAX_RELEASE_BODY_BYTES)
+                    val activeConnection = connection
+                    val body = activeConnection.withDisconnectOnCancel {
+                        activeConnection.inputStream.use {
+                            readLimited(it, UpdateDefaults.MAX_RELEASE_BODY_BYTES)
+                        }
                     }
                     currentCoroutineContext().ensureActive()
                     val info = when (channel) {
@@ -135,7 +141,7 @@ class GitHubUpdateSource(
                         UpdateChannel.BETA -> GitHubReleaseParser.parseReleaseList(body, config)
                     }
                     // 解析成功后才更新 ETag；没有 ETag 时清除旧值，避免 200 新内容被误判为未变更。
-                    store?.saveCachedEtag(channel, connection.getHeaderField("ETag"))
+                    store?.saveCachedEtag(channel, activeConnection.getHeaderField("ETag"))
                     Result.success(applyReleaseMeta(info))
                 }
             }
@@ -144,10 +150,13 @@ class GitHubUpdateSource(
         } catch (e: UpdateException) {
             Result.failure(e)
         } catch (e: SocketTimeoutException) {
+            currentCoroutineContext().ensureActive()
             Result.failure(UpdateException(UpdateFailure.Timeout))
         } catch (e: IOException) {
+            currentCoroutineContext().ensureActive()
             Result.failure(UpdateException(UpdateFailure.Network))
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             Result.failure(
                 (e as? UpdateException) ?: UpdateException(UpdateFailure.Parse, e.message),
             )
@@ -220,13 +229,17 @@ class GitHubUpdateSource(
             )
             val code = connection.responseCode
             if (code in 200..299) {
-                connection.inputStream.use { readLimited(it, UpdateDefaults.MAX_META_BODY_BYTES) }
+                connection.withDisconnectOnCancel {
+                    connection.inputStream.use { readLimited(it, UpdateDefaults.MAX_META_BODY_BYTES) }
+                }
             } else {
                 null
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // 取消/超时触发的断连读失败必须还原为 CancellationException，不能吞成元数据默认值。
+            currentCoroutineContext().ensureActive()
             null
         } finally {
             runCatching { connection?.disconnect() }

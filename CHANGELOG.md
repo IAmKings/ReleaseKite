@@ -11,15 +11,17 @@
   `-update.json` 元数据的重定向（≤5 跳）、逐跳 HTTPS + host 白名单、Range 头与镜像校验；
   下载器拆出 `SegmentStore`、`PartVerifier`、`SegmentDownloader` 与 `RouteAttempt`。
 - 取消/整体超时时主动 `disconnect` 在途连接（单流、分片与 `.sha256` 获取）；`SafeHttpClient`
-  每一跳的 `responseCode` 也纳入取消监听，建连、重定向与等待响应头阶段的取消同样立即断连，
-  不再等 8s/20s readTimeout，取消仍原样上抛且不记为线路失败。
+  每一跳的 `responseCode` 也纳入取消监听，建连、重定向与等待响应头阶段的取消同样立即断连；
+  API/元数据响应体读取每块检查取消并在 catch 中 `ensureActive()`，不会把取消吞成 `Network`/
+  元数据默认值。取消仍原样上抛且不记为线路失败。
 - `UpdateManager` 状态机串行化（单入口 reducer）：所有 UI 状态/代际/看门狗/安装标记迁移经
-  `dispatch(Event)` 进入 `reduce`；`reduce` 只做状态迁移并收集 `Effects`，释放状态锁后按事件顺序
-  执行 store 写/通知/调度器取消/日志/文件清理等副作用。网络、校验、安装等挂起副作用在锁外执行并
-  以结果事件回送，删除散落的 `@Synchronized` 方法。
+  `dispatch(Event)` 进入 `reduce`；store 读取（含 `installId` 生成、`routeHealth` 解析）在状态锁外
+  的 `StoreSnapshot` 中完成，`reduce` 只做状态迁移并收集 `Effects`，释放状态锁后按事件顺序执行
+  store 写/通知/调度器取消/日志/文件清理等副作用。网络、校验、安装等挂起副作用在锁外执行并以结果
+  事件回送，删除散落的 `@Synchronized` 方法。
 - 更新源扩展：`ReleaseKite.initialize(context, config, updateSource = ..., releasesApiBase = ...)`
   支持宿主注入自定义 `UpdateSource` 或覆盖 GitHub API base（默认仍为匿名
-  `api.github.com`）；`GitHubUpdateSource` 支持 `If-None-Match`/304 条件请求并复用 Release 缓存；304 后仍重新拉取并应用 `-update.json`，保持 0.4.0 的灰度/强制元数据即时生效语义。
+  `api.github.com`）；`GitHubUpdateSource` 支持 `If-None-Match`/304 条件请求并复用 Release 缓存；304 后仍重新拉取并应用 `-update.json`，保持 0.4.0 的灰度/强制元数据即时生效语义；`If-None-Match` 仅在初始 API 请求携带，不随重定向发送到其它 host。
   `UpdateStore` 新增带默认实现的 `cachedEtag(channel)` / `saveCachedEtag(channel, etag)`，
   不破坏既有自定义存储；`SharedPrefsUpdateStore`/`InMemoryUpdateStore` 按通道持久化。
 

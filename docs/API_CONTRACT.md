@@ -244,7 +244,8 @@ class GitHubUpdateSource(
 - 条件请求（0.5.0）：`store` 非空且已有缓存信息与对应通道 ETag 时，附带 `If-None-Match`；
   收到 `304 Not Modified` 复用 `store.cachedInfo()` 的 Release 部分（若此时无缓存则 `Parse` 失败），
   但仍按 0.4.0 语义重新拉取并应用 `-update.json`（灰度/强制独立调整不丢失）；`200` 解析成功后
-  保存响应 `ETag`（无 ETag 则清除旧值）。`304` 不是重定向，`SafeHttpClient` 不会跟跳。
+  保存响应 `ETag`（无 ETag 则清除旧值）。`If-None-Match` 只在初始 API 请求携带，不随重定向
+  发送到其它 host；`304` 不是重定向，`SafeHttpClient` 不会跟跳。
 - 重定向/白名单/Range/镜像统一由内部 `SafeHttpClient` 处理（逐跳 https + host 白名单 ≤5 跳）；
   `releasesApiBase` 的 host 自动加入 API 允许 host（同时允许重定向到 GitHub 域）。
 - 404 → `NoRelease`；403/429 → `Http(code, rateLimited)`；非 2xx → `Http(code)`；超时 → `Timeout`；IO → `Network`。
@@ -289,7 +290,9 @@ class HttpUpdateDownloader(
   `PartVerifier`（大小/SHA-256/原子改名）、`SegmentDownloader`/`RouteAttempt`（并发分片与重试）。
 - 取消/超时覆盖**建连与等待响应头/重定向跳阶段**：`SafeHttpClient.openFollowingRedirects` 为 suspend，
   每一跳的 `responseCode` 均通过 `responseCodeCancellable()` 断连监听；body 读取阶段继续由
-  `withDisconnectOnCancel` 监听。因此取消发生在等待首字节/响应头时也会立即断开，而不是等 readTimeout。
+  `withDisconnectOnCancel` 监听，`readLimited` 每读到一块数据检查取消，且 API/元数据 catch 会先
+  `ensureActive()` 再分类。因此取消发生在等待首字节/响应头/慢速 body 时也会尽快退出，不会把
+  `CancellationException` 误报成 `Network` 或元数据默认值。
 
 ### 1.7 存储 / 策略 / 灰度 / 线路
 
@@ -472,9 +475,10 @@ class UpdateManager(
 }
 ```
 0.5.0 起所有 UI 状态/代际/看门狗/安装迁移经单一 `dispatch(Event)` 进入 `reduce`（`transitionLock`
-内执行，等价事件队列 reducer）。`reduce` 是纯状态迁移并收集 `Effects` 列表（store 写、notifier、
-scheduler.cancel、日志、文件删除/清理等）；释放 `transitionLock` 后在 `eventLock` 内按事件顺序执行
-这些副作用。网络、APK 校验、安装器等挂起操作在锁外运行，完成后把结果作为事件送回。公开方法
+内执行，等价事件队列 reducer）。store 读取（含首次 `installId` 生成、`routeHealth` 解析）在进入
+`transitionLock` 前的 `StoreSnapshot` 中完成；`reduce` 只做状态迁移并收集 `Effects` 列表（store 写、
+notifier、scheduler.cancel、日志、文件删除/清理等）；释放 `transitionLock` 后在 `eventLock` 内按事件
+顺序执行这些副作用。网络、APK 校验、安装器等挂起操作在锁外运行，完成后把结果作为事件送回。公开方法
 （`startDownload`/`dismiss`/`retry`/`checkNow`/`onAppResumed` 等）与 `UpdatePhase` 语义保持不变。
 
 移植 `AppUpdateManager` 全部逻辑，替换点：

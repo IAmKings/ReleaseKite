@@ -150,6 +150,9 @@ class App : Application() {
 国内镜像只回退 APK/元数据资产，不会代理 `api.github.com` 的版本检查。
 
 **只替换 API base**（GitHub Enterprise / 自建兼容 API，必须 `https://`）：
+> 注意：这只改变版本检查的 API 端点，不会放宽下载器的 host 白名单。GitHub Enterprise 的
+> Release 资产若不在 `github.com` 上，内置下载器仍会拒绝，需要配置 `downloadMirrors` 前缀或按
+> 下方说明做高级装配（自定义 `UpdateDownloadScheduler`/Worker/下载器）。
 
 ```kotlin
 ReleaseKite.initialize(

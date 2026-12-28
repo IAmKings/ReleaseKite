@@ -337,6 +337,100 @@ class UpdateApiAndDownloaderTest {
     }
 
     @Test
+    fun api_cancellationDuringReleaseBodyDisconnectsPromptly() = runBlocking {
+        MockHttpsServer {
+            MockResponse(200, releaseJson, chunkSize = 16, chunkDelayMs = 50L)
+        }.use { server ->
+            val captured = AtomicReference<Throwable?>()
+            val api = GitHubUpdateSource(
+                config = config,
+                releasesApiBase = server.baseUrl("/repos/IAmKings/ZhiBox/releases"),
+                openConnection = connectionFactory(server),
+            )
+            val job = launch(Dispatchers.Default) {
+                try {
+                    api.fetchLatest().getOrThrow()
+                } catch (t: Throwable) {
+                    captured.set(t)
+                }
+            }
+            try {
+                withTimeout(5_000L) {
+                    while (server.requests.isEmpty()) delay(5)
+                }
+                delay(60)
+                val cancelAt = System.nanoTime()
+                job.cancel()
+                withTimeout(2_000L) { job.join() }
+                val elapsedMs = (System.nanoTime() - cancelAt) / 1_000_000
+                assertTrue("Release 响应体读取阶段取消应迅速断连，实际 ${elapsedMs}ms", elapsedMs < 1_500)
+            } finally {
+                job.cancel()
+            }
+            assertTrue("取消应原样抛出而不是 Network：${captured.get()}", captured.get() is CancellationException)
+        }
+    }
+
+    @Test
+    fun api_cancellationDuringMetadataBodyPropagatesCancellation() = runBlocking {
+        val releaseWithMeta = """
+            {
+              "tag_name": "v0.1.7", "name": "ZhiBox v0.1.7", "draft": false,
+              "prerelease": false, "published_at": "2026-10-27T00:00:00Z",
+              "html_url": "https://github.com/IAmKings/ZhiBox/releases/tag/v0.1.7",
+              "body": "- 更新",
+              "assets": [
+                {"name": "zhibox-0.1.7-abc-release-signed.apk", "size": 9,
+                 "browser_download_url": "https://github.com/IAmKings/ZhiBox/releases/download/v0.1.7/zhibox-0.1.7-abc-release-signed.apk",
+                 "digest": "sha256:${"a".repeat(64)}"},
+                {"name": "zhibox-0.1.7-abc-update.json", "size": 100,
+                 "browser_download_url": "https://github.com/meta/update.json"}
+              ]
+            }
+        """.trimIndent()
+        val slowMeta = """{"schema":1,"rolloutPercent":50${" ".repeat(4_000)}}"""
+        MockHttpsServer { request ->
+            when {
+                request.path.startsWith("/repos/") -> MockResponse(200, releaseWithMeta)
+                request.path.startsWith("/meta/update.json") ->
+                    MockResponse(200, slowMeta, chunkSize = 16, chunkDelayMs = 20L)
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            val captured = AtomicReference<Throwable?>()
+            val api = GitHubUpdateSource(
+                config = config,
+                releasesApiBase = server.baseUrl("/repos/IAmKings/ZhiBox/releases"),
+                openConnection = connectionFactory(server),
+            )
+            val job = launch(Dispatchers.Default) {
+                try {
+                    api.fetchLatest().getOrThrow()
+                } catch (t: Throwable) {
+                    captured.set(t)
+                }
+            }
+            try {
+                withTimeout(5_000L) {
+                    while (server.requests.none { it.path.startsWith("/meta/update.json") }) delay(5)
+                }
+                delay(60)
+                val cancelAt = System.nanoTime()
+                job.cancel()
+                withTimeout(2_000L) { job.join() }
+                val elapsedMs = (System.nanoTime() - cancelAt) / 1_000_000
+                assertTrue("元数据响应体读取阶段取消应迅速断连，实际 ${elapsedMs}ms", elapsedMs < 1_500)
+            } finally {
+                job.cancel()
+            }
+            assertTrue(
+                "元数据读取取消不得吞成默认值或 success：${captured.get()}",
+                captured.get() is CancellationException,
+            )
+        }
+    }
+
+    @Test
     fun api_withoutCachedInfoDoesNotSendConditionalRequestAndHandles304AsParseFailure() = runBlocking {
         MockHttpsServer { MockResponse(304, "") }.use { server ->
             val store = InMemoryUpdateStore().apply { saveCachedEtag(UpdateChannel.STABLE, "\"stale\"") }

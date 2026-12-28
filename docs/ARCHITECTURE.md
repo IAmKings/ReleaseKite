@@ -206,9 +206,11 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
   的每一跳 `responseCode` 通过 `responseCodeCancellable()` 监听取消，单流/分片/`.sha256` 的 body
   读取再通过 `withDisconnectOnCancel` 监听；取消或整体超时在连接/等响应头/读 body 任阶段都立即
   `disconnect` 在途连接。
-- `UpdateManager.dispatch(Event)` 在 `transitionLock` 内只执行 `reduce` 并收集 `Effects`，释放状态锁
-  后在 `eventLock` 内顺序执行外部副作用（store 写、notifier、scheduler.cancel、日志、文件删除）；
-  reducer 内不再执行磁盘/外部 I/O。`eventLock` 保持事件及副作用全局有序，`transitionLock` 仅保护状态。
+- `UpdateManager.dispatch(Event)` 在 `eventLock` 内先抓取 `StoreSnapshot`（store 读取/首次 `installId`
+  生成/节流统计解析均在 `transitionLock` 外），再在 `transitionLock` 内只执行 `reduce` 并收集
+  `Effects`，释放状态锁后按事件顺序执行外部副作用（store 写、notifier、scheduler.cancel、日志、
+  文件删除）。reducer 内不再执行磁盘/外部 I/O；`eventLock` 保持事件及副作用全局有序，
+  `transitionLock` 仅保护内存状态。
 - `ReleaseKite.onForeground()/onBackground()`（由 `ReleaseKiteHost` 生命周期驱动，内部引用计数）
   维护 `UpdateEnvironment.isAppForeground`，决定下载完成后「自动安装」还是「发通知」；
   计数语义保证多 Activity 重叠时不会因某个 Activity 先 onStop 而误判后台。
@@ -220,10 +222,11 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 186 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 189 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
-   Host 生命周期/多分片下载/取消断连（含建连与响应头）/并发 Mock 服务端/单入口 reducer/
-   ETag 条件请求与 304 元数据刷新等），当前总计 **280**（core 162 / Android 41 / Compose 77）。
+   Host 生命周期/多分片下载/取消断连（含建连、响应头与源 body）/并发 Mock 服务端/单入口
+   reducer/ETag 条件请求与 304 元数据刷新/ETag 仅首跳等），当前总计 **283**
+   （core 165 / Android 41 / Compose 77）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/
