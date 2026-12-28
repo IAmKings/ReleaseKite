@@ -1,17 +1,17 @@
 # ReleaseKite 路线图与发布计划
 
 > 本文件是当前迭代（0.5.0）与已发布版本（0.4.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前迭代：**0.5.0（架构收敛，进行中）**；最近更新：2026-12-28
+> 当前迭代：**0.5.0（架构收敛，已发布）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-28）**：**0.4.0 已发布**：`VERSION_NAME=0.4.0`、tag `v0.4.0` → 提交 `19c60ce`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.4.0 ；本地完整门禁通过（254 例），
-> CI `52289854706`、Docs site `52289854693`、Publish GitHub Packages `52289882865` 均 success；
-> GitHub Packages 6 个 0.4.0 制品回读 200；JitPack 构建状态 `ok`（CDN 边缘偶发 404，重试即恢复）；
-> 文档站已显示「当前版本 v0.4.0」。S1–S3 延后到 0.5.0，0.5.0 方向见下方。
+> **当前状态（2026-12-29）**：**0.5.0 已发布**：`VERSION_NAME=0.5.0`、tag `v0.5.0` → 提交 `e881fff`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.5.0 ；本地完整门禁通过（286 例），
+> CI `52334218280`、Docs site `52334218279`、Publish GitHub Packages `52334275431` 均 success；
+> GitHub Packages 6 个 0.5.0 制品回读 200；JitPack 构建状态 `ok`（模块清单完整，CDN 边缘刚构建后仍有偶发
+> 404 抖动，与 0.4.0 发布时相同）；文档站已显示「当前版本 v0.5.0」。0.5.0 范围与验收见下方。
 
-## 0.5.0 当前迭代：架构收敛
+## 0.5.0 架构收敛（已发布）
 
-**状态：R1–R5 与三轮复审修复完成；286 例测试与完整门禁通过，CI/Docs site success。0.5.0 版本号/tag/GitHub Release 待确认后发布。**
+**状态：0.5.0 已发布（2026-12-29）；R1–R5、三轮复审修复、286 例测试与完整发布门禁全部完成。**
 
 ### 目标
 
@@ -67,7 +67,7 @@
 - [x] **M2 取消与测试基础设施**：R3 S1（主动断连）、S2（并发 Mock 服务端）、S3（416/非法 Range/损坏分片等）。
 - [x] **M3 状态机串行化**：R4 事件队列/reducer 替换 `@Synchronized` 最小锁，补并发交错测试。
 - [x] **M4 更新源扩展**：R5 自定义 UpdateSource/API base + ETag/304；补单测与接入文档。
-- [ ] **M5 文档/门禁/发布（当前）**：文档同步、本地全门禁与 CI/Docs site（提交 `9c086b8`）已完成；复审修复后需复跑门禁；0.5.0 版本号/tag/GitHub Release/JitPack/GitHub Packages 待确认后发布。
+- [x] **M5 文档/门禁/发布**：文档同步、本地完整门禁与 CI/Docs site 完成；`VERSION_NAME=0.5.0`、CHANGELOG `[0.5.0]`、README/文档站/skill 坐标同步；tag `v0.5.0`、GitHub Release、GitHub Packages 6 制品 200、JitPack 构建 `ok`（CDN 边缘偶发 404 抖动）。
 
 ### 0.5.0 进度记录
 
@@ -119,6 +119,16 @@
   sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python
   校验）；CI `52329675131`、Docs site `52329675269` success（`d5e7057` CI `52327801294` 亦 success）。
   **0.5.0 版本号/tag/GitHub Release 尚未执行**，待确认后按 `skills/releasekite/references/maintainer.md` 发布。
+- **2026-12-29（0.5.0 发布）**：完成 0.5.0 发版：`VERSION_NAME=0.5.0`、CHANGELOG `[0.5.0] - 2026-12-29`；
+  README、文档站首页/文档、INTEGRATION、TESTING 与 skill 坐标切到 0.5.0；新增 0.5.0 更新亮点与
+  Release notes。发布前完整门禁通过（三模块 286 例、sample Debug、三模块 Release、lint Debug+Release、
+  publishToMavenLocal、consumer smoke、4 个 python 校验）。提交 `e881fff` `chore(release): 发布 0.5.0`；
+  tag `v0.5.0` → `e881fff`；GitHub Release
+  https://github.com/IAmKings/ReleaseKite/releases/tag/v0.5.0 （Latest，非 draft/prerelease）。
+  CI `52334218280`、Docs site `52334218279`、Publish GitHub Packages `52334275431` 均 success；
+  GitHub Packages 6 个 0.5.0 制品（releasekite-core pom/jar、releasekite pom/aar、releasekite-compose
+  pom/aar）回读 200；JitPack 构建状态 `ok`、三个模块与制品清单生成（CDN 边缘刚构建后仍偶发 404，
+  属外部缓存抖动）；线上文档站显示「当前版本 v0.5.0」。
 
 ## 0.4.0 定位
 
