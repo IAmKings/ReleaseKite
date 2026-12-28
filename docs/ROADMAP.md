@@ -11,7 +11,7 @@
 
 ## 0.5.1 当前迭代：状态机交付守卫
 
-**状态：代码、测试与文档完成；0.5.1 版本号/tag/GitHub Release 待确认后发布。**
+**状态：代码、测试、文档、本地完整门禁与 CI/Docs site 完成（提交 `54f7b7e`）；0.5.1 版本号/tag/GitHub Release 待确认后发布。**
 
 ### 参考 Sonlet 状态机的评估
 
@@ -42,7 +42,7 @@ ReleaseKite 已有单入口 `dispatch(Event)` reducer + `StoreSnapshot` + `Effec
 
 - [x] **0.5.1-M1**：Sonlet 状态机调研与方案评估（本页）
 - [x] **0.5.1-M2**：UpdateDeliveryGuard + UpdateManager 集成 + 回归测试
-- **0.5.1-M3（当前发布门禁）**：文档同步、完整本地门禁、CI/Docs（README/网站版本坐标在正式发布时更新）
+- [x] **0.5.1-M3（当前发布门禁）**：文档同步、完整本地门禁、CI/Docs 完成（README/网站版本坐标在正式发布时更新）
 - [ ] **0.5.1-M4（待确认）**：版本号/CHANGELOG `[0.5.1]`/tag `v0.5.1`/GitHub Release/GitHub Packages/JitPack
 
 ### 0.5.1 进度记录
@@ -50,6 +50,10 @@ ReleaseKite 已有单入口 `dispatch(Event)` reducer + `StoreSnapshot` + `Effec
 - **2026-12-29**：完成 Sonlet `DictationController`/`SessionGenerationGuard`/状态机测试与文档调研；
   落地 `UpdateDeliveryGuard` 并接入 `UpdateManager` 成功校验/落库/安装/切通道/失败路径；新增
   `UpdateDeliveryGuardTest` 4 例、Manager 迟到成功和校验中切通道回归 2 例。
+- **2026-12-29**：提交 `54f7b7e` 推送 main；本地完整门禁通过（三模块 292 例 = core 174 / Android 41 /
+  Compose 77、sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、
+  4 个 python 校验）；CI run `52341041761`、Docs site run `52341041614` 均 success。**0.5.1 版本号/
+  CHANGELOG [0.5.1]/tag v0.5.1/GitHub Release/制品验证尚未执行**，待确认后按 maintainer 流程发布。
 
 ## 0.5.0 架构收敛（已发布）
 
