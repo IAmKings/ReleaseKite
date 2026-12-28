@@ -67,7 +67,8 @@
   新增 `AdaptiveSegmentPolicyTest` 3 例、下载器自适应 3 例与 Contract 1 例，测试 308 例
   （core 184 / Android 46 / Compose 78）；D2/D3 完成。M2 本地完整门禁通过（三模块 308 例、sample Debug、
   三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验）；M3 文档/
-  发布待收尾。
+  发布待收尾。提交 `225ac73` 已推送 main；CI `52366912726`（首次 attempt 因 Robolectric 依赖下载
+  `IOException` 失败，重跑 attempt 2 success）与 Docs site `52366912717` success。
 
 ## 0.5.2 交付守卫补全（已发布）
 
