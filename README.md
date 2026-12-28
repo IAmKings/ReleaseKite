@@ -26,13 +26,27 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 
 ## 为什么用它
 
-- **零后端**：公开 GitHub Release 就是版本源，没有更新 API、数据库或额外运维。
+- **零后端**：默认公开 GitHub Release 就是版本源，没有更新 API、数据库或额外运维；
+  0.5.0 起也可以可选注入自定义 `UpdateSource` 或覆盖 `releasesApiBase` 接入兼容的自建源。
 - **安全闭环**：HTTPS + host 白名单 → SHA-256 → 包名/versionCode/签名校验 → 系统安装器，
   不做静默安装。
 - **后台与弱网**：WorkManager 唯一任务、通知、跨进程 `.part` 续传、可选单链接多分片并发下载（`downloadSegments`）、镜像/线路回退。
 - **策略完整**：Beta 通道、灰度分桶、强制更新、缓存与失败逃生阈值。
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
+
+## 0.5.0 更新
+
+- **安全 HTTP 统一**：`SafeHttpClient` 统一下载器、GitHub API 与元数据的重定向、逐跳 HTTPS/host
+  白名单、Range 和镜像校验；下载器拆分为 `SegmentStore`/`PartVerifier`/`SegmentDownloader`，公开 API 不变。
+- **取消更及时**：取消/整体超时主动断连在途连接，覆盖建连、重定向、等待响应头与响应体读取；
+  API/元数据/下载不会把取消误报为 `Network` 或默认值。
+- **状态机收敛**：`UpdateManager` 改为单入口 `dispatch(Event)` + reducer，外部副作用移出状态锁，
+  并发/交错回归覆盖 `startDownload`、`onWorkState`、`onAppResumed`、看门狗与检查结果。
+- **更新源扩展**：`ReleaseKite.initialize(..., updateSource = ...)` / `releasesApiBase`；GitHub API
+  支持 ETag `If-None-Match`/304（仍刷新 `-update.json`），`UpdateStore` ETag 方法带默认实现。
+- **更稳健的边界**：Range 返回 416 或缺失/非法 `Content-Range` 时回退单流；损坏分片重下、校验失败
+  清理分段。完整说明见 [CHANGELOG](CHANGELOG.md) 与 [接入指南](docs/INTEGRATION.md#21-自定义更新源--私有-api-base050)。
 
 ## 5 分钟接入
 
@@ -47,7 +61,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.4.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.0")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -128,7 +142,7 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 | [发布与资产](docs/RELEASE_PIPELINE.md) | 资产命名、Actions 模板、Beta/灰度/强制、镜像 |
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
-| [路线图](docs/ROADMAP.md) | 0.4.0 范围、验收标准、里程碑与后续方向 |
+| [路线图](docs/ROADMAP.md) | 0.5.0 范围、验收标准、里程碑与后续方向 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
 
 ## 构建与测试
@@ -171,7 +185,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.4.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.0")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),

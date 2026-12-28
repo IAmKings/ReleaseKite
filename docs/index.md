@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.4.0 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.5.0 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -25,7 +25,8 @@
 
     ---
 
-    版本源就是公开 GitHub Release；不需要自建更新 API、后台或数据库。
+    默认版本源就是公开 GitHub Release；不需要自建更新 API、后台或数据库。0.5.0 起也可选注入
+    自定义 `UpdateSource` 或覆盖 GitHub API base，接入兼容的自建源。
 
 -   **安全链闭环**
 
@@ -61,6 +62,15 @@
 
 </div>
 
+## 0.5.0 亮点
+
+- `SafeHttpClient` 统一重定向/逐跳白名单/Range；下载器拆分但公开 API 不变。
+- 取消/整体超时主动断连，覆盖建连、重定向、响应头与响应体读取。
+- `UpdateManager` 单入口事件 reducer + `Effects`，状态迁移串行化、网络/校验/安装副作用在锁外。
+- 可选自定义 `UpdateSource` / `releasesApiBase`；GitHub API 支持 ETag/`If-None-Match`/304；
+  `UpdateStore` 新增带默认实现的 ETag 能力。
+- 416 或缺失/非法 `Content-Range` 自动回退单流；损坏分片重下、校验失败清理分段。
+
 ## 5 分钟接入
 
 ```kotlin
@@ -72,7 +82,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.4.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.0")
 ```
 
 ```kotlin

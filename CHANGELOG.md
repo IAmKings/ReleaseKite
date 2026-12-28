@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
 ### Added
 
 - 下载层架构拆分（内部实现，公开 API 不变）：新增 `SafeHttpClient` 统一下载器、GitHub API 与
