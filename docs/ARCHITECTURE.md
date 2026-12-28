@@ -58,6 +58,7 @@ UI 模块不持有业务状态（只消费 `StateFlow` 并回调 manager 方法�
 | `UpdateNotifier.kt` | 通知接口（渠道准备、完成通知、取消完成通知） |
 | `UpdateEnvironment.kt` | 平台环境抽象（工作目录、当前版本、前后台、日志） |
 | `UpdateManager.kt` | 状态机与编排：检查、下载、校验、安装、缓存策略、代际/看门狗 |
+| `UpdateDeliveryGuard.kt` | 下载结果交付守卫：有界退休 `workId`、强类型 `DeliveryToken` 窗口、`markDelivered`/`confirmDelivery`/`revokeDelivery`（0.5.1） |
 
 `internal/` 下的网络 IO 辅助（如 `HttpIo.kt`）不属于公开 API，接入方不应依赖。
 
@@ -187,10 +188,11 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
   结果作为新的 `Event` 调回 `dispatch`。这样 `startDownload` 的入队绑定仍是同步回调且不会与
   `onWorkState`/`onAppResumed`/看门狗/检查结果发生丢更新或覆盖新代际。
 - **结果交付守卫（0.5.1，借鉴 Sonlet `SessionGenerationGuard`）**：`UpdateDeliveryGuard` 维护
-  有界退休 `workId` 集合与 delivery token 窗口。失败/取消/被替换任务的迟到 `SUCCEEDED` 直接忽略；
-  SUCCEEDED 进入校验后签发 token，切通道/新下载/失败会 `revokeDelivery()`，校验结果必须通过
-  `markDelivered(token)` 才能落库，安装/通知终态调用 `confirmDelivery()` 关窗，避免旧校验/旧安装
-  回调写入 pending 或覆盖新通道状态。进程重启后守卫为空，历史 SUCCEEDED 仍由 `consumedWorkId` 去重。
+  有界退休 `workId` 集合与强类型 `DeliveryToken` 窗口。失败/取消/被替换任务的迟到 `SUCCEEDED` 直接忽略；
+  SUCCEEDED 与待安装恢复两条异步路径都签发 token，切通道/新下载/失败会 `revokeDelivery()`；
+  `markDelivered(token)` 只能经 `dispatch` 事件调用，且安装器启动前/返回后都复验 token（旧交付不写
+  pending、不写 `markInstallerLaunched`、不派发旧终态），通知/安装终态用 `confirmDelivery()` 关窗，
+  避免旧校验/旧安装回调覆盖新通道状态。进程重启后守卫为空，历史 SUCCEEDED 仍由 `consumedWorkId` 去重。
 
 ## 7. 线程模型
 
@@ -227,11 +229,12 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 198 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 201 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
    Host 生命周期/多分片下载/取消断连（含建连、响应头与源 body）/并发 Mock 服务端/单入口
    reducer/ETag 条件请求与 304 元数据刷新/ETag 仅首跳与缓存接受后提交/交付守卫与迟到 workId
-   隔离等），当前总计 **292**（core 174 / Android 41 / Compose 77）。
+   隔离/待安装恢复与安装器挂起窗口 token 复验等），当前总计 **295**
+   （core 177 / Android 41 / Compose 77）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/

@@ -184,6 +184,23 @@ class AppUpdateManagerTest {
         }
     }
 
+    private class GatedInstaller(
+        private val result: InstallResult = InstallResult.Launched,
+    ) : UpdateInstaller {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        @Volatile
+        var installCalls: Int = 0
+        override fun canInstallPackages(): Boolean = true
+        override suspend fun install(apk: File): InstallResult {
+            installCalls++
+            started.countDown()
+            release.await(5, TimeUnit.SECONDS)
+            return result
+        }
+        override fun openInstallPermissionSettings() = Unit
+    }
+
     private class FakeNotifier : UpdateNotifier {
         var prepareCalls: Int = 0
         var notifyCompleteCalls: Int = 0
@@ -893,6 +910,152 @@ class AppUpdateManagerTest {
             assertTrue("状态应保持切换后的 Idle", manager.state.value.phase is UpdatePhase.Idle)
         } finally {
             releaseValidation.countDown()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun channelSwitchDuringPendingInstallValidationDropsStaleInstall() = runBlocking {
+        val apk = writeApk(tempFolder.newFolder(), "releasekite-0.1.7.apk")
+        val store = FakeStore().apply {
+            cached = info("0.1.7")
+            downloadedVersion = "0.1.7"
+            downloadedApkPath = apk.absolutePath
+        }
+        val installer = FakeInstaller()
+        val validationStarted = CountDownLatch(1)
+        val releaseValidation = CountDownLatch(1)
+        val validator = object : ApkValidator {
+            override fun validate(apk: File): UpdateFailure? {
+                validationStarted.countDown()
+                releaseValidation.await(5, TimeUnit.SECONDS)
+                return null
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val manager = manager(
+                scope = scope,
+                store = store,
+                source = FakeSource(),
+                validator = validator,
+                installer = installer,
+            )
+            manager.onAppResumed()
+            assertTrue("待安装恢复校验应开始", validationStarted.await(5, TimeUnit.SECONDS))
+            assertTrue(manager.state.value.phase is UpdatePhase.Verifying)
+
+            manager.setChannel(UpdateChannel.BETA)
+            assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+            releaseValidation.countDown()
+            delay(200)
+
+            assertEquals("旧通道待安装恢复不得启动安装器", 0, installer.installCalls)
+            assertNull(store.installerLaunchedVersion)
+            assertNull(store.installerLaunchedVersionCode)
+        } finally {
+            releaseValidation.countDown()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun channelSwitchDuringInstallerLaunchDropsLateLaunchedMarkerAndState() = runBlocking {
+        val store = FakeStore()
+        val scheduler = FakeScheduler()
+        val installer = GatedInstaller(InstallResult.Launched)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val manager = manager(
+                scope = scope,
+                store = store,
+                source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+                scheduler = scheduler,
+                installer = installer,
+            )
+            manager.checkNow()
+            withTimeout(5_000L) {
+                while (manager.state.value.phase !is UpdatePhase.Available) delay(5)
+            }
+            manager.startDownload()
+            withTimeout(5_000L) {
+                while (scheduler.submittedWorkIds.isEmpty()) delay(5)
+            }
+            val apk = writeApk(tempFolder.newFolder(), "releasekite-0.1.7.apk")
+            scheduler.emit(DownloadWorkState(workId = "work-1", status = DownloadWorkState.Status.RUNNING))
+            withTimeout(5_000L) {
+                while (manager.state.value.phase !is UpdatePhase.Downloading) delay(5)
+            }
+            scheduler.emit(
+                DownloadWorkState(
+                    workId = "work-1",
+                    status = DownloadWorkState.Status.SUCCEEDED,
+                    apkPath = apk.absolutePath,
+                    info = info("0.1.7"),
+                ),
+            )
+            assertTrue("安装器应被拉起", installer.started.await(5, TimeUnit.SECONDS))
+            manager.setChannel(UpdateChannel.BETA)
+            assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+            installer.release.countDown()
+            delay(200)
+
+            assertEquals("安装器在切通道前已启动", 1, installer.installCalls)
+            assertNull("迟到 Launched 不得持久化安装器标记", store.installerLaunchedVersion)
+            assertNull(store.installerLaunchedVersionCode)
+            assertTrue("迟到 Launched 不得覆盖切换后的 Idle", manager.state.value.phase is UpdatePhase.Idle)
+        } finally {
+            installer.release.countDown()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun channelSwitchDuringInstallerFailureDoesNotOverwriteNewState() = runBlocking {
+        val store = FakeStore()
+        val scheduler = FakeScheduler()
+        val installer = GatedInstaller(InstallResult.Failed(UpdateFailure.InstallFailed))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val manager = manager(
+                scope = scope,
+                store = store,
+                source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+                scheduler = scheduler,
+                installer = installer,
+            )
+            manager.checkNow()
+            withTimeout(5_000L) {
+                while (manager.state.value.phase !is UpdatePhase.Available) delay(5)
+            }
+            manager.startDownload()
+            withTimeout(5_000L) {
+                while (scheduler.submittedWorkIds.isEmpty()) delay(5)
+            }
+            val apk = writeApk(tempFolder.newFolder(), "releasekite-0.1.7.apk")
+            scheduler.emit(DownloadWorkState(workId = "work-1", status = DownloadWorkState.Status.RUNNING))
+            withTimeout(5_000L) {
+                while (manager.state.value.phase !is UpdatePhase.Downloading) delay(5)
+            }
+            scheduler.emit(
+                DownloadWorkState(
+                    workId = "work-1",
+                    status = DownloadWorkState.Status.SUCCEEDED,
+                    apkPath = apk.absolutePath,
+                    info = info("0.1.7"),
+                ),
+            )
+            assertTrue("安装器应被拉起", installer.started.await(5, TimeUnit.SECONDS))
+            manager.setChannel(UpdateChannel.BETA)
+            installer.release.countDown()
+            delay(200)
+
+            assertTrue(
+                "迟到 InstallerFailed 不得覆盖切换后的 Idle：${manager.state.value.phase}",
+                manager.state.value.phase is UpdatePhase.Idle,
+            )
+        } finally {
+            installer.release.countDown()
             scope.cancel()
         }
     }

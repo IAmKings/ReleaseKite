@@ -156,37 +156,46 @@ class UpdateManager(
             val info: UpdateInfo,
             val workId: String?,
             val failure: UpdateFailure,
-            val deliveryToken: Long,
+            val deliveryToken: DeliveryToken,
         ) : Event
         data class DownloadStoreFailed(
             val info: UpdateInfo,
-            val deliveryToken: Long,
+            val deliveryToken: DeliveryToken,
         ) : Event
         data class DownloadCompletedInBackground(
             val info: UpdateInfo,
-            val deliveryToken: Long,
+            val deliveryToken: DeliveryToken,
         ) : Event
-        data class ConfirmDelivery(val deliveryToken: Long) : Event
+        data class ClaimDownloadDelivery(val deliveryToken: DeliveryToken) : Event
+        data class IsDeliveryCurrent(val deliveryToken: DeliveryToken) : Event
+        data class ConfirmDelivery(val deliveryToken: DeliveryToken) : Event
         data class InstallerLaunched(
             val info: UpdateInfo,
-            val deliveryToken: Long? = null,
+            val deliveryToken: DeliveryToken,
         ) : Event
         data class InstallerPermissionRequired(
             val info: UpdateInfo,
-            val deliveryToken: Long? = null,
+            val deliveryToken: DeliveryToken,
         ) : Event
         data class InstallerFailed(
             val info: UpdateInfo,
             val failure: UpdateFailure,
-            val deliveryToken: Long? = null,
+            val deliveryToken: DeliveryToken,
         ) : Event
         data class PrepareInstallPending(
             val version: String,
             val path: String,
             val fileExists: Boolean,
         ) : Event
-        data class PendingVerificationFailed(val info: UpdateInfo, val failure: UpdateFailure) : Event
-        data class PendingNeedsInstallPermission(val info: UpdateInfo) : Event
+        data class PendingVerificationFailed(
+            val info: UpdateInfo,
+            val failure: UpdateFailure,
+            val deliveryToken: DeliveryToken,
+        ) : Event
+        data class PendingNeedsInstallPermission(
+            val info: UpdateInfo,
+            val deliveryToken: DeliveryToken,
+        ) : Event
         data class RouteHealthLoaded(val routeHealth: Map<String, RouteHealth>) : Event
         data object Dismiss : Event
         data object Retry : Event
@@ -203,7 +212,7 @@ class UpdateManager(
         val info: UpdateInfo,
         val file: File,
         val workId: String?,
-        val deliveryToken: Long,
+        val deliveryToken: DeliveryToken,
     )
 
     private data class AppResumedAction(
@@ -229,7 +238,11 @@ class UpdateManager(
 
     private sealed interface InstallPendingPlan {
         data object None : InstallPendingPlan
-        data class Verify(val info: UpdateInfo, val file: File) : InstallPendingPlan
+        data class Verify(
+            val info: UpdateInfo,
+            val file: File,
+            val deliveryToken: DeliveryToken,
+        ) : InstallPendingPlan
     }
 
     /** 单个事件产生的副作用（磁盘/存储/通知/调度器/日志），在状态锁之外执行。 */
@@ -250,6 +263,13 @@ class UpdateManager(
      * 1. `transitionLock` 内只执行 [reduce]（纯状态迁移并收集副作用）；
      * 2. 释放状态锁后，在 `eventLock` 内按顺序执行副作用，保证事件及其副作用全局有序。
      */
+    /** 安装/通知终态确认交付窗口仍有效并关闭；旧 token 返回 false 拒绝落状态。 */
+    private fun completeDelivery(token: DeliveryToken): Boolean {
+        if (!deliveryGuard.canDeliver(token)) return false
+        deliveryGuard.confirmDelivery(token)
+        return true
+    }
+
     private fun captureStore(event: Event): StoreSnapshot {
         val needsCachedInfo = event is Event.WorkState ||
             event is Event.CheckCompleted ||
@@ -594,47 +614,43 @@ class UpdateManager(
         }
 
         is Event.DownloadCompletedInBackground -> {
-            if (!deliveryGuard.canDeliver(event.deliveryToken)) return null
-            deliveryGuard.confirmDelivery(event.deliveryToken)
+            if (!completeDelivery(event.deliveryToken)) return null
             effects.add { notifier.notifyDownloadComplete(event.info) }
             _state.update { it.copy(phase = UpdatePhase.Idle) }
         }
 
+        is Event.ClaimDownloadDelivery -> return deliveryGuard.markDelivered(event.deliveryToken)
+        is Event.IsDeliveryCurrent -> return deliveryGuard.canDeliver(event.deliveryToken)
         is Event.ConfirmDelivery -> deliveryGuard.confirmDelivery(event.deliveryToken)
 
         is Event.InstallerLaunched -> {
-            if (event.deliveryToken != null && !deliveryGuard.canDeliver(event.deliveryToken)) {
-                return null
-            }
-            event.deliveryToken?.let { deliveryGuard.confirmDelivery(it) }
+            if (!completeDelivery(event.deliveryToken)) return null
             clearPendingInstall(effects)
             _state.update { it.copy(phase = UpdatePhase.Idle) }
         }
 
         is Event.InstallerPermissionRequired -> {
-            if (event.deliveryToken != null && !deliveryGuard.canDeliver(event.deliveryToken)) {
-                return null
-            }
-            event.deliveryToken?.let { deliveryGuard.confirmDelivery(it) }
+            if (!completeDelivery(event.deliveryToken)) return null
             _state.update { it.copy(phase = UpdatePhase.NeedInstallPermission(event.info)) }
         }
 
         is Event.InstallerFailed -> {
-            if (event.deliveryToken != null && !deliveryGuard.canDeliver(event.deliveryToken)) {
-                return null
-            }
+            if (!deliveryGuard.canDeliver(event.deliveryToken)) return null
             failDownloadInternal(event.info, event.failure, effects)
         }
 
         is Event.PrepareInstallPending -> return prepareInstallPending(event, effects, snapshot)
 
         is Event.PendingVerificationFailed -> {
+            if (!deliveryGuard.canDeliver(event.deliveryToken)) return null
             clearPendingInstall(effects)
             failDownloadInternal(event.info, event.failure, effects)
         }
 
-        is Event.PendingNeedsInstallPermission ->
+        is Event.PendingNeedsInstallPermission -> {
+            if (!completeDelivery(event.deliveryToken)) return null
             _state.update { it.copy(phase = UpdatePhase.NeedInstallPermission(event.info)) }
+        }
 
         Event.Dismiss -> reduceDismiss(effects)
 
@@ -994,8 +1010,20 @@ class UpdateManager(
             )
             return
         }
-        // 校验结果可能在等待期间失效（切通道/新下载/失败）：在 eventLock 内确认交付权再落库。
-        if (!persistValidatedDownload(verify, file)) return
+        // 校验结果可能在等待期间失效（切通道/新下载/失败）：经 dispatch 确认交付权并 markDelivered。
+        if (!(dispatch(Event.ClaimDownloadDelivery(verify.deliveryToken)) as Boolean)) return
+        // 再次确认 token 仍有效后才写 pending（避免切通道后写入旧通道待安装记录）。
+        if (!isDeliveryCurrent(verify.deliveryToken)) return
+        try {
+            store.downloadedVersion = verify.info.versionName
+            store.downloadedApkPath = file.absolutePath
+            // 校验通过并写入待安装记录后再标记消费；重复成功回调不会清掉这条记录。
+            if (verify.workId != null) store.consumedWorkId = verify.workId
+        } catch (e: Exception) {
+            environment.log("写入待安装记录失败", e)
+            dispatch(Event.DownloadStoreFailed(verify.info, verify.deliveryToken))
+            return
+        }
         if (environment.isAppForeground) {
             if (installInProgress.compareAndSet(false, true)) {
                 try {
@@ -1013,28 +1041,8 @@ class UpdateManager(
         }
     }
 
-    /**
-     * 校验通过后的落库交付：与事件入口共用 [eventLock]，在确认 delivery token 仍有效并
-     * markDelivered 后才写 pending/consumed；迟到结果直接丢弃，不写 store、不启动安装器。
-     */
-    private fun persistValidatedDownload(verify: VerifyDownload, file: File): Boolean =
-        synchronized(eventLock) {
-            val claimed = synchronized(transitionLock) {
-                deliveryGuard.markDelivered(verify.deliveryToken)
-            }
-            if (!claimed) return@synchronized false
-            try {
-                store.downloadedVersion = verify.info.versionName
-                store.downloadedApkPath = file.absolutePath
-                // 校验通过并写入待安装记录后再标记消费；重复成功回调不会清掉这条记录。
-                if (verify.workId != null) store.consumedWorkId = verify.workId
-                true
-            } catch (e: Exception) {
-                environment.log("写入待安装记录失败", e)
-                dispatch(Event.DownloadStoreFailed(verify.info, verify.deliveryToken))
-                false
-            }
-        }
+    private fun isDeliveryCurrent(token: DeliveryToken): Boolean =
+        dispatch(Event.IsDeliveryCurrent(token)) as Boolean
 
     /** 仅允许在 reducer 内调用（已持有 transitionLock）；磁盘/存储/调度副作用写入 [effects]。 */
     private fun reduceAcceptDownloadSuccess(
@@ -1128,17 +1136,20 @@ class UpdateManager(
         return when (plan) {
             InstallPendingPlan.None -> false
             is InstallPendingPlan.Verify -> {
+                val token = plan.deliveryToken
                 val invalid = validator.validate(plan.file)
                 if (invalid != null) {
                     plan.file.delete()
-                    dispatch(Event.PendingVerificationFailed(plan.info, invalid))
+                    dispatch(Event.PendingVerificationFailed(plan.info, invalid, token))
                     return true
                 }
+                // 校验唤醒后可能是旧交付（切通道/新下载已 revoke）：不得再启动安装器。
+                if (!isDeliveryCurrent(token)) return true
                 if (!installer.canInstallPackages()) {
-                    dispatch(Event.PendingNeedsInstallPermission(plan.info))
+                    dispatch(Event.PendingNeedsInstallPermission(plan.info, token))
                     return true
                 }
-                launchInstaller(plan.info, plan.file)
+                launchInstaller(plan.info, plan.file, token)
                 true
             }
         }
@@ -1171,17 +1182,23 @@ class UpdateManager(
         val info = snapshot.cachedInfo?.takeIf { it.versionName == event.version }
             ?: syntheticInfo(event.version)
         _state.update { it.copy(phase = UpdatePhase.Verifying(info)) }
-        return InstallPendingPlan.Verify(info, File(event.path))
+        // 待安装恢复同样是异步校验→安装交付：开具 delivery token，防止切通道/新下载后旧结果落地。
+        val deliveryToken = deliveryGuard.beginDelivery()
+        return InstallPendingPlan.Verify(info, File(event.path), deliveryToken)
     }
 
     private suspend fun launchInstaller(
         info: UpdateInfo,
         file: File,
-        deliveryToken: Long? = null,
+        deliveryToken: DeliveryToken,
     ) {
+        // 启动前复验：校验/落库与真正拉起安装器之间可能已切通道、开始新下载或失败。
+        if (!isDeliveryCurrent(deliveryToken)) return
         // 与源不同：Main 线程切换由 UpdateInstaller 实现负责（契约 §1.9）。
         val result = installer.install(file)
-        // install() 是唯一挂起点；结果处理不持锁落盘（标记 commit 在锁外，避免 UI 线程等锁）。
+        // install() 是唯一挂起点；返回后再次复验 token，旧交付不得写安装器标记或派发结果。
+        if (!isDeliveryCurrent(deliveryToken)) return
+        // 结果处理不持锁落盘（标记 commit 在锁外，避免 UI 线程等锁）。
         when (result) {
             InstallResult.Launched -> {
                 try {

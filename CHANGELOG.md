@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 0.5.1 复审修复：`UpdateDeliveryGuard` 使用强类型 `DeliveryToken`，待安装恢复流程（`PrepareInstallPending`）
+  也签发/校验 token，旧通道的校验/安装结果不再清 pending 或覆盖新状态。
+- `launchInstaller` 启动前与返回后均复验 token，旧交付不再调用安装器、写入 `markInstallerLaunched`
+  或派发旧安装器结果；`markDelivered` 统一经 `dispatch(ClaimDownloadDelivery)` 单入口执行。
+- 文档补齐 `UpdateDeliveryGuard.kt` 文件职责与 recheck 说明。
+
 ## [0.5.1] - 2026-12-29
 
 ### Added

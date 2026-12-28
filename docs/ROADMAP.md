@@ -1,7 +1,7 @@
 # ReleaseKite 路线图与发布计划
 
 > 本文件是当前迭代（0.5.1）与已发布版本（0.5.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前迭代：**0.5.1（状态机交付守卫，已发布）**；最近更新：2026-12-29
+> 当前迭代：**0.5.1（状态机交付守卫，已发布；发布后复审修复待下一补丁发布）**；最近更新：2026-12-29
 >
 > **当前状态（2026-12-29）**：**0.5.1 已发布**：`VERSION_NAME=0.5.1`、tag `v0.5.1` → 提交 `18180af`，
 > Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.5.1 ；本地完整门禁通过（292 例），
@@ -64,6 +64,10 @@ ReleaseKite 已有单入口 `dispatch(Event)` reducer + `StoreSnapshot` + `Effec
   GitHub Packages 6 个 0.5.1 制品（releasekite-core pom/jar、releasekite pom/aar、releasekite-compose
   pom/aar）回读 200；JitPack 构建状态 `ok`、三个模块与制品清单生成（CDN 边缘刚构建后仍偶发 404，
   属外部缓存抖动）；线上文档站显示「当前版本 v0.5.1」。
+- **2026-12-29（0.5.1 发布后复审修复，未发版）**：修复复审发现的交付守卫缺口：`DeliveryToken`
+  强类型化；待安装恢复流程签发并校验 token；`markDelivered` 经 `dispatch(ClaimDownloadDelivery)`
+  单入口；安装器启动前/返回后复验 token，旧交付不写 `markInstallerLaunched`/不派发旧安装器结果；
+  补待安装恢复、安装器挂起 Launched/Failed 三例回归。测试 295 例（core 177 / Android 41 / Compose 77）。
 
 ## 0.5.0 架构收敛（已发布）
 

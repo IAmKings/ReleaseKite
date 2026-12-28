@@ -1,5 +1,13 @@
 package io.github.releasekite.core
 
+/** 一次下载结果交付的强类型 token；仅由 [UpdateDeliveryGuard.beginDelivery] 签发。 */
+@JvmInline
+internal value class DeliveryToken(val value: Long) {
+    companion object {
+        val None = DeliveryToken(0L)
+    }
+}
+
 /**
  * 下载成功结果交付守卫（0.5.1）。
  *
@@ -19,36 +27,37 @@ internal class UpdateDeliveryGuard(
     private val maxRetiredWorkIds: Int = 64,
 ) {
     private var nextToken = 0L
-    private var activeDeliveryToken = 0L
-    private var deliveredToken = 0L
+    private var activeDeliveryToken = DeliveryToken.None
+    private var deliveredToken = DeliveryToken.None
     private val retiredWorkIds = LinkedHashSet<String>()
 
-    fun beginDelivery(): Long {
+    fun beginDelivery(): DeliveryToken {
         nextToken++
-        activeDeliveryToken = nextToken
-        deliveredToken = 0L
-        return activeDeliveryToken
+        val token = DeliveryToken(nextToken)
+        activeDeliveryToken = token
+        deliveredToken = DeliveryToken.None
+        return token
     }
 
-    fun canDeliver(token: Long): Boolean =
-        token != 0L && token == activeDeliveryToken
+    fun canDeliver(token: DeliveryToken): Boolean =
+        token != DeliveryToken.None && token == activeDeliveryToken
 
-    fun markDelivered(token: Long): Boolean {
+    fun markDelivered(token: DeliveryToken): Boolean {
         if (!canDeliver(token) || deliveredToken == token) return false
         deliveredToken = token
         return true
     }
 
-    fun confirmDelivery(token: Long) {
+    fun confirmDelivery(token: DeliveryToken) {
         if (activeDeliveryToken == token) {
-            activeDeliveryToken = 0L
-            deliveredToken = 0L
+            activeDeliveryToken = DeliveryToken.None
+            deliveredToken = DeliveryToken.None
         }
     }
 
     fun revokeDelivery() {
-        activeDeliveryToken = 0L
-        deliveredToken = 0L
+        activeDeliveryToken = DeliveryToken.None
+        deliveredToken = DeliveryToken.None
     }
 
     fun retireWorkId(workId: String?) {
