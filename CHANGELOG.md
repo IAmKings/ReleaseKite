@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-29
+
 ### Added
 
 - 下载成功结果交付守卫 `UpdateDeliveryGuard`（参考 Sonlet `SessionGenerationGuard`）：

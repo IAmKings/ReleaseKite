@@ -35,6 +35,13 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
 
+## 0.5.1 更新
+
+- 参考 Sonlet 的状态机守卫思路新增 **`UpdateDeliveryGuard`**：失败/取消/被替换 `workId` 的迟到
+  `SUCCEEDED` 不再重新进入校验/安装；校验中切通道、新下载或失败会撤销交付 token，旧校验结果
+  不会写入待安装记录或拉起安装器。
+- 保留进程重启后历史 `SUCCEEDED` 按 `consumedWorkId` 去重的原语义，公开 API 不变。
+
 ## 0.5.0 更新
 
 - **安全 HTTP 统一**：`SafeHttpClient` 统一下载器、GitHub API 与元数据的重定向、逐跳 HTTPS/host
@@ -61,7 +68,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.1")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -185,7 +192,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.1")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),

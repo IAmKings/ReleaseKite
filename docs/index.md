@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.5.0 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.5.1 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -62,6 +62,11 @@
 
 </div>
 
+## 0.5.1 亮点
+
+- 新增 `UpdateDeliveryGuard`（借鉴 Sonlet `SessionGenerationGuard`）：退休 `workId` + delivery token，
+  迟到下载成功不再安装，校验中切通道/新下载后的旧结果不会写 pending 或拉起安装器。
+
 ## 0.5.0 亮点
 
 - `SafeHttpClient` 统一重定向/逐跳白名单/Range；下载器拆分但公开 API 不变。
@@ -82,7 +87,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.1")
 ```
 
 ```kotlin
