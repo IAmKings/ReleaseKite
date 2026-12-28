@@ -4,8 +4,9 @@
 > 最近更新：2026-12-28
 >
 > **当前状态（2026-12-28）**：M1–M3 及 D2/S4 已完成，本地完整门禁通过（251 例单测、sample Debug、
-> 三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke）；**0.4.0 版本号/tag/
-> GitHub Release 尚未发布**，S1–S3 延后到 0.5.0，待确认后进入发布流程。
+> 三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke）；提交 `0f32e72` 已推送
+> main，CI run `52277655032` 与 Docs site run `52277655181` 均 success；**0.4.0 版本号/tag/GitHub
+> Release 尚未发布**，S1–S3 延后到 0.5.0，待确认后按发布流程执行。
 
 ## 0.4.0 定位
 
@@ -141,5 +142,5 @@
   S3 部分完成。
 - **2026-12-28**：本地完整门禁通过：4 个 python 校验、三模块单测（core 137 / Android 37 / Compose 77 =
   251）、sample assembleDebug、三模块 assembleRelease、lint Debug+Release、publishToMavenLocal、
-  consumer smoke。代码将提交到 main；**0.4.0 版本号/tag/GitHub Release 尚未执行**，待确认后按
-  `skills/releasekite/references/maintainer.md` 发布。
+  consumer smoke。代码已提交 `0f32e72` 并推送 main，CI（`52277655032`）与 Docs site（`52277655181`）
+  均 success；**0.4.0 版本号/tag/GitHub Release 尚未执行**，待确认后按 `skills/releasekite/references/maintainer.md` 发布。
