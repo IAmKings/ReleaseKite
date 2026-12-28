@@ -21,7 +21,7 @@
   事件回送，删除散落的 `@Synchronized` 方法。
 - 更新源扩展：`ReleaseKite.initialize(context, config, updateSource = ..., releasesApiBase = ...)`
   支持宿主注入自定义 `UpdateSource` 或覆盖 GitHub API base（默认仍为匿名
-  `api.github.com`）；`GitHubUpdateSource` 支持 `If-None-Match`/304 条件请求并复用 Release 缓存；304 后仍重新拉取并应用 `-update.json`，保持 0.4.0 的灰度/强制元数据即时生效语义；`If-None-Match` 仅在初始 API 请求携带，不随重定向发送到其它 host。
+  `api.github.com`）；`GitHubUpdateSource` 支持 `If-None-Match`/304 条件请求并复用 Release 缓存；304 后仍重新拉取并应用 `-update.json`，保持 0.4.0 的灰度/强制元数据即时生效语义，元数据失败时回退默认 100%/非强制；`If-None-Match` 仅在初始 API 请求携带，不随重定向发送到其它 host；ETag 仅在 Manager 接受新缓存（cachedInfo 与响应 info 一致）后提交，避免检查被取消/取代时出现新 ETag 配旧缓存。
   `UpdateStore` 新增带默认实现的 `cachedEtag(channel)` / `saveCachedEtag(channel, etag)`，
   不破坏既有自定义存储；`SharedPrefsUpdateStore`/`InMemoryUpdateStore` 按通道持久化。
 

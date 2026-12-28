@@ -245,7 +245,9 @@ class GitHubUpdateSource(
   收到 `304 Not Modified` 复用 `store.cachedInfo()` 的 Release 部分（若此时无缓存则 `Parse` 失败），
   但仍按 0.4.0 语义重新拉取并应用 `-update.json`（灰度/强制独立调整不丢失）；`200` 解析成功后
   保存响应 `ETag`（无 ETag 则清除旧值）。`If-None-Match` 只在初始 API 请求携带，不随重定向
-  发送到其它 host；`304` 不是重定向，`SafeHttpClient` 不会跟跳。
+  发送到其它 host；`304` 不是重定向，`SafeHttpClient` 不会跟跳。ETag 仅在 Manager 已把对应
+  `UpdateInfo` 写入缓存后（或首次无缓存时）才持久化；304 后重新拉取 `-update.json` 失败时回退
+  默认 100% 灰度 / 非强制，不沿用旧缓存的灰度与强制字段。
 - 重定向/白名单/Range/镜像统一由内部 `SafeHttpClient` 处理（逐跳 https + host 白名单 ≤5 跳）；
   `releasesApiBase` 的 host 自动加入 API 允许 host（同时允许重定向到 GitHub 域）。
 - 404 → `NoRelease`；403/429 → `Http(code, rateLimited)`；非 2xx → `Http(code)`；超时 → `Timeout`；IO → `Network`。

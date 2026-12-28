@@ -9,6 +9,7 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -65,6 +66,33 @@ class GitHubUpdateSource(
     private val apiAllowedHosts: Set<String> = runCatching {
         URL(releasesApiBase).host?.lowercase(Locale.ROOT)
     }.getOrNull()?.let { host -> setOf(host) + GITHUB_HOSTS } ?: GITHUB_HOSTS
+    private val pendingEtags = ConcurrentHashMap<UpdateChannel, PendingEtag>()
+
+    private data class PendingEtag(val info: UpdateInfo, val etag: String?)
+
+    /**
+     * 上次检查抓到的新 ETag 只有在 Manager 已把对应 info 写入缓存后才提升为条件请求 ETag。
+     * 这样检查被取消/被新任务取代时不会出现“新 ETag + 旧缓存”，避免后续 304 长期返回旧信息。
+     */
+    private fun promotePendingEtag(channel: UpdateChannel) {
+        val updateStore = store ?: return
+        val pending = pendingEtags[channel] ?: return
+        if (updateStore.cachedInfo() == pending.info) {
+            updateStore.saveCachedEtag(channel, pending.etag)
+            pendingEtags.remove(channel, pending)
+        }
+    }
+
+    private fun commitEtag(channel: UpdateChannel, info: UpdateInfo, etag: String?) {
+        val updateStore = store ?: return
+        val cached = updateStore.cachedInfo()
+        if (cached == null || cached == info) {
+            updateStore.saveCachedEtag(channel, etag)
+            pendingEtags.remove(channel)
+        } else {
+            pendingEtags[channel] = PendingEtag(info, etag)
+        }
+    }
 
     override suspend fun fetchLatest(
         channel: UpdateChannel,
@@ -73,6 +101,8 @@ class GitHubUpdateSource(
             UpdateChannel.STABLE -> "$releasesApiBase/latest"
             UpdateChannel.BETA -> "$releasesApiBase?per_page=${UpdateDefaults.RELEASES_PER_PAGE}"
         }
+        // 上一次检查捕获的 ETag 若已随缓存被 Manager 接受，则先提升，再参与本次条件请求。
+        promotePendingEtag(channel)
         // 只有同时存在缓存信息与 ETag 才发条件请求：304 时才有可返回的元数据。
         val conditionalEtag = store?.let { updateStore ->
             if (updateStore.cachedInfo() != null) {
@@ -107,12 +137,14 @@ class GitHubUpdateSource(
                     if (cached == null) {
                         Result.failure(UpdateException(UpdateFailure.Parse, "304 但缺少缓存信息"))
                     } else {
-                        connection.getHeaderField("ETag")?.takeIf { it.isNotBlank() }?.let { etag ->
-                            store.saveCachedEtag(channel, etag)
-                        }
                         // 304 只省略 Release 响应体；-update.json 仍需按 0.4.0 语义重新拉取，
-                        // 否则 API ETag 未变时灰度/强制元数据的独立调整不会生效。
-                        Result.success(applyReleaseMeta(cached))
+                        // 且元数据失败时必须回退默认 100%/非强制，不能沿用旧缓存里的灰度/强制。
+                        val base = cached.copy(rolloutPercent = 100, minSupportedVersion = null)
+                        val refreshed = applyReleaseMeta(base)
+                        connection.getHeaderField("ETag")?.takeIf { it.isNotBlank() }?.let { etag ->
+                            commitEtag(channel, refreshed, etag)
+                        }
+                        Result.success(refreshed)
                     }
                 }
 
@@ -136,13 +168,15 @@ class GitHubUpdateSource(
                         }
                     }
                     currentCoroutineContext().ensureActive()
-                    val info = when (channel) {
+                    val parsed = when (channel) {
                         UpdateChannel.STABLE -> GitHubReleaseParser.parseLatestRelease(body, config)
                         UpdateChannel.BETA -> GitHubReleaseParser.parseReleaseList(body, config)
                     }
-                    // 解析成功后才更新 ETag；没有 ETag 时清除旧值，避免 200 新内容被误判为未变更。
-                    store?.saveCachedEtag(channel, activeConnection.getHeaderField("ETag"))
-                    Result.success(applyReleaseMeta(info))
+                    // 元数据应用成功后才提交 ETag；没有 ETag 时清除旧值。若 Manager 尚未接受新缓存，
+                    // 先挂起 ETag，等 cachedInfo == info 后再持久化（避免新 ETag 配旧缓存）。
+                    val info = applyReleaseMeta(parsed)
+                    commitEtag(channel, info, activeConnection.getHeaderField("ETag"))
+                    Result.success(info)
                 }
             }
         } catch (e: CancellationException) {

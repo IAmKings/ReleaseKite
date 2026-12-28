@@ -99,8 +99,10 @@ class AppUpdateManagerTest {
         private val delayMs: Long = 0L,
     ) : UpdateSource {
         var calls: Int = 0
+        val channels: MutableList<UpdateChannel> = mutableListOf()
         override suspend fun fetchLatest(channel: UpdateChannel): Result<UpdateInfo> {
             calls++
+            channels += channel
             // 先取结果再 delay：模拟“请求已发出、结果已确定但尚未返回”，
             // 这样被取消的旧任务不会吃掉下一次调用的返回值。
             val result = results.removeFirstOrNull()
@@ -769,6 +771,19 @@ class AppUpdateManagerTest {
             releaseValidate.countDown()
             scope.cancel()
         }
+    }
+
+    @Test
+    fun immediateCheckNowUsesPersistedBetaChannelBeforeInitEventRuns() = runTest {
+        val store = FakeStore().apply { channel = UpdateChannel.BETA }
+        val source = FakeSource(mutableListOf(Result.success(info("0.1.7"))))
+        val manager = manager(scope = testScope(this), store = store, source = source)
+
+        // 构造器中的 Init 事件尚未在 StandardTestDispatcher 上运行，立即检查仍应使用持久化 BETA 通道。
+        manager.checkNow()
+        advanceUntilIdle()
+
+        assertEquals(listOf(UpdateChannel.BETA), source.channels)
     }
 
     @Test

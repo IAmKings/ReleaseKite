@@ -431,6 +431,87 @@ class UpdateApiAndDownloaderTest {
     }
 
     @Test
+    fun api_304MetadataFailureFallsBackToDefaultRolloutAndNotForced() = runBlocking {
+        val cached = testInfo(
+            apkUrl = "https://github.com/IAmKings/ZhiBox/releases/download/v0.1.7/zhibox-0.1.7-abc-release-signed.apk",
+        ).copy(
+            rolloutPercent = 50,
+            minSupportedVersion = "0.1.7",
+            metaUrl = "https://github.com/meta/update.json",
+        )
+        MockHttpsServer { request ->
+            when {
+                request.path.startsWith("/repos/") -> MockResponse(304, "")
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            val store = InMemoryUpdateStore().apply {
+                saveCached(cached)
+                saveCachedEtag(UpdateChannel.STABLE, "\"v1\"")
+            }
+            val api = GitHubUpdateSource(
+                config = config,
+                releasesApiBase = server.baseUrl("/repos/IAmKings/ZhiBox/releases"),
+                openConnection = connectionFactory(server),
+                store = store,
+            )
+            val info = api.fetchLatest().getOrThrow()
+            assertEquals("元数据失败应回退默认 100% 灰度", 100, info.rolloutPercent)
+            assertNull("元数据失败应回退非强制", info.minSupportedVersion)
+        }
+    }
+
+    @Test
+    fun api_etagAdvancesOnlyAfterCacheAcceptsNewInfo() = runBlocking {
+        val releaseJsonV2 = """
+            {
+              "tag_name": "v0.1.8", "name": "ZhiBox v0.1.8", "draft": false,
+              "prerelease": false, "published_at": "2026-10-27T00:00:00Z",
+              "html_url": "https://github.com/IAmKings/ZhiBox/releases/tag/v0.1.8",
+              "body": "- 更新",
+              "assets": [
+                {"name": "zhibox-0.1.8-abc-release-signed.apk", "size": 9,
+                 "browser_download_url": "https://github.com/IAmKings/ZhiBox/releases/download/v0.1.8/zhibox-0.1.8-abc-release-signed.apk",
+                 "digest": "sha256:${"a".repeat(64)}"}
+              ]
+            }
+        """.trimIndent()
+        MockHttpsServer { request ->
+            when (request.headers["if-none-match"]) {
+                "\"e2\"" -> MockResponse(304, "")
+                "\"e1\"" -> MockResponse(200, releaseJsonV2, headers = mapOf("ETag" to "\"e2\""))
+                else -> MockResponse(200, releaseJson, headers = mapOf("ETag" to "\"e1\""))
+            }
+        }.use { server ->
+            val store = InMemoryUpdateStore()
+            val api = GitHubUpdateSource(
+                config = config,
+                releasesApiBase = server.baseUrl("/repos/IAmKings/ZhiBox/releases"),
+                openConnection = connectionFactory(server),
+                store = store,
+            )
+            val first = api.fetchLatest().getOrThrow()
+            assertEquals("0.1.7", first.versionName)
+            assertEquals("\"e1\"", store.cachedEtag(UpdateChannel.STABLE))
+            store.saveCached(first)
+
+            val second = api.fetchLatest().getOrThrow()
+            assertEquals("0.1.8", second.versionName)
+            assertEquals(
+                "Manager 接受新缓存前不得提前持久化新 ETag",
+                "\"e1\"",
+                store.cachedEtag(UpdateChannel.STABLE),
+            )
+            store.saveCached(second)
+
+            val third = api.fetchLatest().getOrThrow()
+            assertEquals("0.1.8", third.versionName)
+            assertEquals("\"e2\"", store.cachedEtag(UpdateChannel.STABLE))
+            assertEquals("\"e2\"", server.requests.last().headers["if-none-match"])
+        }
+    }
+
+    @Test
     fun api_withoutCachedInfoDoesNotSendConditionalRequestAndHandles304AsParseFailure() = runBlocking {
         MockHttpsServer { MockResponse(304, "") }.use { server ->
             val store = InMemoryUpdateStore().apply { saveCachedEtag(UpdateChannel.STABLE, "\"stale\"") }

@@ -11,7 +11,7 @@
 
 ## 0.5.0 当前迭代：架构收敛
 
-**状态：R1–R5 与两轮复审修复完成（测试 283 例），待全门禁/CI 复验；0.5.0 版本号/tag/GitHub Release 待确认后发布。**
+**状态：R1–R5 与三轮复审修复完成（测试 286 例），待全门禁/CI 复验；0.5.0 版本号/tag/GitHub Release 待确认后发布。**
 
 ### 目标
 
@@ -109,6 +109,11 @@
   统一移到 `dispatch` 内的 `StoreSnapshot`（`transitionLock` 外），reducer 只使用快照并收集
   `Effects`，`routeHealth` 解析改为副作用事件；④ 文档补充 GitHub Enterprise 资产仍需镜像/高级装配。
   新增源响应体取消、初始头仅首跳等测试。测试 283 例（core 165 / Android 41 / Compose 77）。
+- **2026-12-28（复审第三轮修复）**：① 304 重拉 `-update.json` 前重置 rollout/minSupported，元数据失败
+  回退默认 100%/非强制；② ETag 改为待 Manager 接受对应缓存后才提升（pending ETag），避免新 ETag
+  配旧缓存；③ `startCheckInternal`/`verifyCachedForcedInternal` 使用事件快照的持久化通道，修复冷启动
+  `Init` 尚未同步时立即检查误用 STABLE 的窗口；补对应 3 例回归。测试 286 例
+  （core 168 / Android 41 / Compose 77）。
 
 ## 0.4.0 定位
 

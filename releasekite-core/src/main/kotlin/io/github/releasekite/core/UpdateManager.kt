@@ -275,8 +275,8 @@ class UpdateManager(
         Event.ResolveInstallerOutcome -> return reduceResolveInstallerOutcome(effects, snapshot)
         Event.IsDownloadInProgress -> return isDownloadInProgressPhase(_state.value.phase)
 
-        is Event.StartCheck -> startCheckInternal(event.trigger)
-        Event.CheckNow -> checkNowInternal()
+        is Event.StartCheck -> startCheckInternal(event.trigger, snapshot)
+        Event.CheckNow -> checkNowInternal(snapshot)
 
         is Event.SetAutoCheckEnabled -> {
             effects.add { store.autoCheckEnabled = event.enabled }
@@ -589,7 +589,7 @@ class UpdateManager(
 
         Event.Dismiss -> reduceDismiss(effects)
 
-        Event.Retry -> reduceRetry(effects)
+        Event.Retry -> reduceRetry(effects, snapshot)
 
             Event.OnAppResumed -> return reduceAppResumed()
         }
@@ -665,16 +665,17 @@ class UpdateManager(
         dispatch(Event.CheckNow)
     }
 
-    private fun checkNowInternal() {
+    private fun checkNowInternal(snapshot: StoreSnapshot) {
         if (!isDownloadInProgressPhase(_state.value.phase)) {
-            startCheckInternal(UpdateTrigger.MANUAL)
+            startCheckInternal(UpdateTrigger.MANUAL, snapshot)
         }
     }
 
     /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
-    private fun startCheckInternal(trigger: UpdateTrigger) {
+    private fun startCheckInternal(trigger: UpdateTrigger, snapshot: StoreSnapshot) {
         val id = ++taskId
-        val channel = _state.value.channel
+        // 用 store 快照通道而不是尚未被 Init 事件同步的 UI state（冷启动立即 checkNow）。
+        val channel = snapshot.channel
         checkJob?.cancel()
         _state.update { it.copy(phase = UpdatePhase.Checking(trigger)) }
         checkJob = scope.launch {
@@ -1122,7 +1123,7 @@ class UpdateManager(
         if (now - lastForcedVerifyAtMillis < config.autoRetryIntervalMs) return
         lastForcedVerifyAtMillis = now
         val id = taskId
-        val channel = _state.value.channel
+        val channel = snapshot.channel
         verifyCachedJob = scope.launch {
             val result = source.fetchLatest(channel)
             dispatch(Event.VerifyCachedCompleted(id, result))
@@ -1295,12 +1296,12 @@ class UpdateManager(
         dispatch(Event.Retry)
     }
 
-    private fun reduceRetry(effects: Effects) {
+    private fun reduceRetry(effects: Effects, snapshot: StoreSnapshot) {
         when (val phase = _state.value.phase) {
-            is UpdatePhase.CheckFailed -> checkNowInternal()
+            is UpdatePhase.CheckFailed -> checkNowInternal(snapshot)
             is UpdatePhase.DownloadFailed -> {
                 if (phase.failure == UpdateFailure.ReleaseUnavailable) {
-                    checkNowInternal()
+                    checkNowInternal(snapshot)
                     return
                 }
                 _state.update {
