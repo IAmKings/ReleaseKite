@@ -1,17 +1,17 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是当前迭代（0.5.0）与已发布版本（0.4.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前迭代：**0.5.1（状态机交付守卫，开发中）**；最近更新：2026-12-29
+> 本文件是当前迭代（0.5.1）与已发布版本（0.5.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 当前迭代：**0.5.1（状态机交付守卫，已发布）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：**0.5.0 已发布**：`VERSION_NAME=0.5.0`、tag `v0.5.0` → 提交 `e881fff`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.5.0 ；本地完整门禁通过（286 例），
-> CI `52334218280`、Docs site `52334218279`、Publish GitHub Packages `52334275431` 均 success；
-> GitHub Packages 6 个 0.5.0 制品回读 200；JitPack 构建状态 `ok`（模块清单完整，CDN 边缘刚构建后仍有偶发
-> 404 抖动，与 0.4.0 发布时相同）；文档站已显示「当前版本 v0.5.0」。0.5.0 范围与验收见下方。
+> **当前状态（2026-12-29）**：**0.5.1 已发布**：`VERSION_NAME=0.5.1`、tag `v0.5.1` → 提交 `18180af`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.5.1 ；本地完整门禁通过（292 例），
+> CI `52343980126`、Docs site `52343980258`、Publish GitHub Packages `52343997445` 均 success；
+> GitHub Packages 6 个 0.5.1 制品回读 200；JitPack 构建状态 `ok`（三模块清单完整，CDN 边缘刚构建后仍有偶发
+> 404 抖动，与 0.4.0/0.5.0 发布时相同）；文档站已显示「当前版本 v0.5.1」。0.5.1 计划与验收见下方。
 
 ## 0.5.1 当前迭代：状态机交付守卫
 
-**状态：代码、测试、文档、本地完整门禁与 CI/Docs site 完成（提交 `54f7b7e`）；0.5.1 版本号/tag/GitHub Release 待确认后发布。**
+**状态：0.5.1 已发布（2026-12-29）；G1–G4、M1–M4、292 例测试与完整发布门禁全部完成。**
 
 ### 参考 Sonlet 状态机的评估
 
@@ -43,7 +43,7 @@ ReleaseKite 已有单入口 `dispatch(Event)` reducer + `StoreSnapshot` + `Effec
 - [x] **0.5.1-M1**：Sonlet 状态机调研与方案评估（本页）
 - [x] **0.5.1-M2**：UpdateDeliveryGuard + UpdateManager 集成 + 回归测试
 - [x] **0.5.1-M3（当前发布门禁）**：文档同步、完整本地门禁、CI/Docs 完成（README/网站版本坐标在正式发布时更新）
-- [ ] **0.5.1-M4（待确认）**：版本号/CHANGELOG `[0.5.1]`/tag `v0.5.1`/GitHub Release/GitHub Packages/JitPack
+- [x] **0.5.1-M4**：版本号/CHANGELOG `[0.5.1]`/tag `v0.5.1`/GitHub Release/GitHub Packages/JitPack 完成
 
 ### 0.5.1 进度记录
 
@@ -54,6 +54,16 @@ ReleaseKite 已有单入口 `dispatch(Event)` reducer + `StoreSnapshot` + `Effec
   Compose 77、sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、
   4 个 python 校验）；CI run `52341041761`、Docs site run `52341041614` 均 success。**0.5.1 版本号/
   CHANGELOG [0.5.1]/tag v0.5.1/GitHub Release/制品验证尚未执行**，待确认后按 maintainer 流程发布。
+- **2026-12-29（0.5.1 发布）**：完成 0.5.1 发版：`VERSION_NAME=0.5.1`、CHANGELOG `[0.5.1] - 2026-12-29`；
+  README、文档站首页/文档、INTEGRATION、TESTING 与 skill 坐标切到 0.5.1，README/文档站新增 0.5.1
+  状态机交付守卫亮点。发布前完整门禁通过（三模块 292 例、sample Debug、三模块 Release、lint Debug+Release、
+  publishToMavenLocal、consumer smoke、4 个 python 校验）。提交 `18180af` `chore(release): 发布 0.5.1`；
+  tag `v0.5.1` → `18180af`；GitHub Release
+  https://github.com/IAmKings/ReleaseKite/releases/tag/v0.5.1 （Latest，非 draft/prerelease）。
+  CI `52343980126`、Docs site `52343980258`、Publish GitHub Packages `52343997445` 均 success；
+  GitHub Packages 6 个 0.5.1 制品（releasekite-core pom/jar、releasekite pom/aar、releasekite-compose
+  pom/aar）回读 200；JitPack 构建状态 `ok`、三个模块与制品清单生成（CDN 边缘刚构建后仍偶发 404，
+  属外部缓存抖动）；线上文档站显示「当前版本 v0.5.1」。
 
 ## 0.5.0 架构收敛（已发布）
 
