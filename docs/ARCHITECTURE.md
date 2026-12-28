@@ -96,7 +96,7 @@ ReleaseKiteHost / Activity 首次进入
                  └─ 成功：比较版本（严格更新才提示）；拉取 -update.json 元数据
                       ├─ 可更新且命中灰度 → Available(AUTO[, forced])
                       ├─ 可更新但未命中灰度 → RolloutPending（不弹窗）
-                      └─ 无更新 → Idle（自动检查失败亦静默）
+                      └─ 无更新 → UpToDate(AUTO)（静默，不打扰；自动检查失败回 Idle）
 ```
 
 ### 5.2 手动检查（MANUAL）
