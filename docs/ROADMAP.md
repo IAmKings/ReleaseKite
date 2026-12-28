@@ -11,7 +11,7 @@
 
 ## 0.5.0 当前迭代：架构收敛
 
-**状态：R1–R5 与三轮复审修复完成（测试 286 例），待全门禁/CI 复验；0.5.0 版本号/tag/GitHub Release 待确认后发布。**
+**状态：R1–R5 与三轮复审修复完成；286 例测试与完整门禁通过，CI/Docs site success。0.5.0 版本号/tag/GitHub Release 待确认后发布。**
 
 ### 目标
 
@@ -114,6 +114,11 @@
   配旧缓存；③ `startCheckInternal`/`verifyCachedForcedInternal` 使用事件快照的持久化通道，修复冷启动
   `Init` 尚未同步时立即检查误用 STABLE 的窗口；补对应 3 例回归。测试 286 例
   （core 168 / Android 41 / Compose 77）。
+- **2026-12-28（最终复审）**：Standards 与 Spec 两轴终审确认达到发布质量、无剩余硬性代码问题；修复
+  `API_CONTRACT.md` 的 ETag 持久化时序描述（提交 `590fc1a`）。最终完整门禁通过（三模块 286 例、
+  sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python
+  校验）；CI `52329675131`、Docs site `52329675269` success（`d5e7057` CI `52327801294` 亦 success）。
+  **0.5.0 版本号/tag/GitHub Release 尚未执行**，待确认后按 `skills/releasekite/references/maintainer.md` 发布。
 
 ## 0.4.0 定位
 
