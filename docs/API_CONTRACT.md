@@ -297,6 +297,7 @@ interface UpdateStore {
     var downloadedApkPath: String?
     var installerLaunchedVersion: String?
     var installerLaunchedVersionCode: Long?
+    fun markInstallerLaunched(version: String, versionCode: Long) // 默认实现分两步；SharedPrefs 合并一次 commit
     var consumedWorkId: String?
 }
 

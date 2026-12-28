@@ -54,6 +54,17 @@ interface UpdateStore {
      */
     var installerLaunchedVersionCode: Long?
 
+    /**
+     * 一次性记录「已拉起安装器」的版本名与拉起时的 versionCode。
+     *
+     * 默认实现分两步写；SharedPreferences 实现会合并为一次 commit，避免两份标记
+     * 只落盘一半导致安装结果判定错位。
+     */
+    fun markInstallerLaunched(version: String, versionCode: Long) {
+        installerLaunchedVersion = version
+        installerLaunchedVersionCode = versionCode
+    }
+
     /** 已经消费过的下载任务 id（防止重启后重复消费 SUCCEEDED，回归提交 6110dfc）。 */
     var consumedWorkId: String?
 }

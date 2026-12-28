@@ -1,6 +1,7 @@
 package io.github.releasekite.internal
 
 import android.content.Context
+import android.content.SharedPreferences
 import io.github.releasekite.core.RouteHealth
 import io.github.releasekite.core.UpdateChannel
 import io.github.releasekite.core.UpdateInfo
@@ -144,22 +145,15 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
 
     override var downloadedVersion: String?
         get() = prefs.getString(KEY_DOWNLOADED_VERSION, null)
-        set(value) {
-            // 关键安装标记：拉安装器后进程可能立刻被杀，必须同步落盘而不是 apply()。
-            prefs.edit().putString(KEY_DOWNLOADED_VERSION, value).commit()
-        }
+        set(value) = setStringCritical(KEY_DOWNLOADED_VERSION, value, "downloaded_version")
 
     override var downloadedApkPath: String?
         get() = prefs.getString(KEY_DOWNLOADED_APK_PATH, null)
-        set(value) {
-            prefs.edit().putString(KEY_DOWNLOADED_APK_PATH, value).commit()
-        }
+        set(value) = setStringCritical(KEY_DOWNLOADED_APK_PATH, value, "downloaded_apk_path")
 
     override var installerLaunchedVersion: String?
         get() = prefs.getString(KEY_INSTALLER_LAUNCHED_VERSION, null)
-        set(value) {
-            prefs.edit().putString(KEY_INSTALLER_LAUNCHED_VERSION, value).commit()
-        }
+        set(value) = setStringCritical(KEY_INSTALLER_LAUNCHED_VERSION, value, "installer_launched_version")
 
     override var installerLaunchedVersionCode: Long?
         get() = if (prefs.contains(KEY_INSTALLER_LAUNCHED_VERSION_CODE)) {
@@ -168,20 +162,47 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
             null
         }
         set(value) {
-            val editor = prefs.edit()
             if (value == null) {
-                editor.remove(KEY_INSTALLER_LAUNCHED_VERSION_CODE)
+                // 清理标记走异步 apply：调用方可能位于 UI 线程，只有持久化非空标记才需要同步落盘。
+                prefs.edit().remove(KEY_INSTALLER_LAUNCHED_VERSION_CODE).apply()
             } else {
-                editor.putLong(KEY_INSTALLER_LAUNCHED_VERSION_CODE, value)
+                commitOrThrow(
+                    prefs.edit().putLong(KEY_INSTALLER_LAUNCHED_VERSION_CODE, value),
+                    "installer_launched_version_code",
+                )
             }
-            editor.commit()
         }
 
     override var consumedWorkId: String?
         get() = prefs.getString(KEY_CONSUMED_WORK_ID, null)
         set(value) {
-            prefs.edit().putString(KEY_CONSUMED_WORK_ID, value).commit()
+            // 成功去重标记沿用它原来的异步写入；C2 的同步落盘范围只覆盖安装/下载关键标记。
+            prefs.edit().putString(KEY_CONSUMED_WORK_ID, value).apply()
         }
+
+    override fun markInstallerLaunched(version: String, versionCode: Long) {
+        commitOrThrow(
+            prefs.edit()
+                .putString(KEY_INSTALLER_LAUNCHED_VERSION, version)
+                .putLong(KEY_INSTALLER_LAUNCHED_VERSION_CODE, versionCode),
+            "installer_launched_markers",
+        )
+    }
+
+    private fun setStringCritical(key: String, value: String?, what: String) {
+        if (value == null) {
+            prefs.edit().remove(key).apply()
+        } else {
+            commitOrThrow(prefs.edit().putString(key, value), what)
+        }
+    }
+
+    /** 关键标记必须落盘：commit 失败时不能静默吞掉（返回 false 也要显式失败）。 */
+    private fun commitOrThrow(editor: SharedPreferences.Editor, what: String) {
+        if (!editor.commit()) {
+            throw IllegalStateException("ReleaseKite: 持久化失败（$what）")
+        }
+    }
 
     override fun routeHealth(): Map<String, RouteHealth> {
         val raw = prefs.getString(KEY_ROUTE_HEALTH, null) ?: return emptyMap()

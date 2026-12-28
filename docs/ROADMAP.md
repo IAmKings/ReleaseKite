@@ -3,7 +3,7 @@
 > 本文件是 **0.4.0 迭代的唯一进度与范围事实源**：范围变更、里程碑完成与验收结果都回写到本页。
 > 最近更新：2026-12-28
 >
-> **当前状态（2026-12-28）**：M1–M3 及 D2/S4 已完成，本地完整门禁通过（251 例单测、sample Debug、
+> **当前状态（2026-12-28）**：M1–M3 及 D2/S4 已完成，本地完整门禁通过（254 例单测、sample Debug、
 > 三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke）；提交 `0f32e72` 已推送
 > main，CI run `52277655032` 与 Docs site run `52277655181` 均 success；**0.4.0 版本号/tag/GitHub
 > Release 尚未发布**，S1–S3 延后到 0.5.0，待确认后按发布流程执行。
@@ -136,11 +136,18 @@
 - **2026-12-28**：完成 0.4.0 范围与验收标准评审，本文件建立；开始 M1 实施。
 - **2026-12-28**：M1–M3 完成并落地：取消语义、WorkManager 状态归属、移除无效 backoff、
   分片进度单调/plan 资产身份/IO 错误分类/残留清理/分片重试、安装标记成对清理与 commit、
-  UpdateManager 最小串行化、镜像 URL 校验、D2 文档均完成。测试：core 137 / Android 37 /
-  Compose 77 = 251 全部通过（新增 8 例，含取消语义、调度替换、分段失效/重试/清理/空间/进度、
+  UpdateManager 最小串行化、镜像 URL 校验、D2 文档均完成。测试：core 139 / Android 38 /
+  Compose 77 = 254 全部通过（新增 8 例，含取消语义、调度替换、分段失效/重试/清理/空间/进度、
   标记清理、镜像校验、磁盘预检）。S1（取消主动断连）与 S2（并发测试服务端）延后到 0.5.0，
   S3 部分完成。
-- **2026-12-28**：本地完整门禁通过：4 个 python 校验、三模块单测（core 137 / Android 37 / Compose 77 =
-  251）、sample assembleDebug、三模块 assembleRelease、lint Debug+Release、publishToMavenLocal、
+- **2026-12-28**：本地完整门禁通过：4 个 python 校验、三模块单测（core 139 / Android 38 / Compose 77 =
+  254）、sample assembleDebug、三模块 assembleRelease、lint Debug+Release、publishToMavenLocal、
   consumer smoke。代码已提交 `0f32e72` 并推送 main，CI（`52277655032`）与 Docs site（`52277655181`）
   均 success；**0.4.0 版本号/tag/GitHub Release 尚未执行**，待确认后按 `skills/releasekite/references/maintainer.md` 发布。
+- **2026-12-28（代码审查修复）**：修复审查发现的 4 类问题：
+  1) 关键标记 `commit()` 不再在 UI 线程/持锁执行（null 清理改 `apply()`，非空标记在锁外 commit；
+     `markInstallerLaunched` 合并两枚标记为一次 commit），并处理 commit 失败（抛错/记录日志，不静默）；
+  2) 锁范围扩展到 `onWorkState`、`handleDownloadSucceeded`、`installPendingIfAnyLocked`（磁盘/校验在锁外），
+     新增并发 `startDownload` 回归测试；
+  3) 分段文件 `close()` 失败归类为 `FileUnavailable`，新增只读目录分类测试；
+  4) 补齐 C2 持久化测试与文档/API 契约同步。测试：core 139 / Android 38 / Compose 77 = 254 全绿。

@@ -1,6 +1,7 @@
 package io.github.releasekite.core
 
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -15,6 +16,8 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -644,6 +647,33 @@ class AppUpdateManagerTest {
         advanceUntilIdle()
         assertTrue(installer.installed != null)
         assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+    }
+
+    @Test
+    fun concurrentStartDownloadCallsOnlyEnqueueOnce() = runBlocking {
+        val scheduler = FakeScheduler()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val manager = manager(
+                scope = scope,
+                source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+                scheduler = scheduler,
+            )
+            manager.onAppEntered()
+            withTimeout(5_000L) {
+                while (manager.state.value.phase !is UpdatePhase.Available) delay(5)
+            }
+            val threads = (1..8).map { Thread { manager.startDownload() } }
+            threads.forEach { it.start() }
+            threads.forEach { it.join() }
+            withTimeout(5_000L) {
+                while (scheduler.submittedWorkIds.isEmpty()) delay(5)
+            }
+            delay(50)
+            assertEquals("并发 startDownload 只能入队一次", 1, scheduler.submittedWorkIds.size)
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test

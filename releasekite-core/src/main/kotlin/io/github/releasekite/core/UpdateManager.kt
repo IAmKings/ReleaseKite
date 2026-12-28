@@ -414,84 +414,98 @@ class UpdateManager(
     }
 
     private suspend fun onWorkState(work: DownloadWorkState) {
-        if (!claimWorkEvent(work)) return
-        val target = work.info ?: currentActionInfo() ?: store.cachedInfo()
-        if (target != null) {
-            activeForced.set(
-                UpdateRollout.isForced(target, environment.currentVersionName),
-            )
-        }
-        when (work.status) {
-            DownloadWorkState.Status.IDLE -> Unit
-
-            DownloadWorkState.Status.WAITING -> {
-                val info = target ?: return
-                downloadActiveInProcess = true
-                _state.update { current ->
-                    if (current.phase is UpdatePhase.Downloading) {
-                        current
-                    } else {
-                        current.copy(phase = UpdatePhase.Downloading(info, 0L, info.apkSizeBytes))
-                    }
-                }
-                armDownloadWatchdog(info, work.workId, downloadGeneration.get())
+        var succeeded = false
+        var succeededPath: String? = null
+        var succeededWorkId: String? = null
+        var succeededInfo: UpdateInfo? = null
+        synchronized(this) {
+            if (!claimWorkEvent(work)) return
+            val target = work.info ?: currentActionInfo() ?: store.cachedInfo()
+            if (target != null) {
+                activeForced.set(
+                    UpdateRollout.isForced(target, environment.currentVersionName),
+                )
             }
+            when (work.status) {
+                DownloadWorkState.Status.IDLE -> Unit
 
-            DownloadWorkState.Status.RUNNING -> {
-                cancelDownloadWatchdog()
-                val info = target ?: return
-                downloadActiveInProcess = true
-                _state.update { current ->
-                    // 下载任务已在运行：即使冷启动检查尚在 Checking，也以真实下载态为准。
-                    current.copy(
-                        phase = UpdatePhase.Downloading(info, work.downloadedBytes, work.totalBytes),
-                    )
-                }
-            }
-
-            DownloadWorkState.Status.SUCCEEDED -> {
-                cancelDownloadWatchdog()
-                downloadGeneration.incrementAndGet()
-                downloadActiveInProcess = false
-                activeDownloadWorkId = null
-                // 只取消当前任务；不要取消唯一任务队列，否则可能误伤刚重试的新任务。
-                scheduler.cancel(work.workId)
-                handleDownloadSucceeded(work.apkPath, work.workId, target)
-            }
-
-            DownloadWorkState.Status.FAILED, DownloadWorkState.Status.CANCELLED -> {
-                cancelDownloadWatchdog()
-                downloadGeneration.incrementAndGet()
-                if (!downloadActiveInProcess) {
-                    // 历史会话的 FAILED/CANCELLED（进程重启后回放，4ff01e7）：
-                    // 静默清理，不再用缓存信息弹「更新失败」。
-                    scheduler.cancel(work.workId)
-                    clearPendingInstall()
+                DownloadWorkState.Status.WAITING -> {
+                    val info = target ?: return
+                    downloadActiveInProcess = true
                     _state.update { current ->
-                        if (current.phase is UpdatePhase.Downloading ||
-                            current.phase is UpdatePhase.Verifying
-                        ) {
-                            current.copy(phase = UpdatePhase.Idle)
-                        } else {
+                        if (current.phase is UpdatePhase.Downloading) {
                             current
+                        } else {
+                            current.copy(phase = UpdatePhase.Downloading(info, 0L, info.apkSizeBytes))
                         }
                     }
-                    // 历史任务同样可能带着 Worker 写回的线路健康，静默清理时一并同步（#1）。
-                    refreshRouteHealthFromStore()
-                    return
+                    armDownloadWatchdog(info, work.workId, downloadGeneration.get())
                 }
-                downloadActiveInProcess = false
-                activeDownloadWorkId = null
-                val info = target
-                clearPendingInstall()
-                // 失败弹窗展示后同样取消该任务；重试会重新入队，不再回放旧 FAILED。
-                scheduler.cancel(work.workId)
-                if (info != null) {
-                    failDownload(info, work.failure ?: UpdateFailure.Network)
-                } else {
-                    _state.update { it.copy(phase = UpdatePhase.Idle) }
+
+                DownloadWorkState.Status.RUNNING -> {
+                    cancelDownloadWatchdog()
+                    val info = target ?: return
+                    downloadActiveInProcess = true
+                    _state.update { current ->
+                        // 下载任务已在运行：即使冷启动检查尚在 Checking，也以真实下载态为准。
+                        current.copy(
+                            phase = UpdatePhase.Downloading(info, work.downloadedBytes, work.totalBytes),
+                        )
+                    }
+                }
+
+                DownloadWorkState.Status.SUCCEEDED -> {
+                    cancelDownloadWatchdog()
+                    downloadGeneration.incrementAndGet()
+                    downloadActiveInProcess = false
+                    activeDownloadWorkId = null
+                    // 只取消当前任务；不要取消唯一任务队列，否则可能误伤刚重试的新任务。
+                    scheduler.cancel(work.workId)
+                    // 安装/校验可能挂起，不能持锁执行；状态字段在本临界区已切换完，
+                    // 由后续 handleDownloadSucceeded 继续处理。
+                    succeeded = true
+                    succeededPath = work.apkPath
+                    succeededWorkId = work.workId
+                    succeededInfo = target
+                }
+
+                DownloadWorkState.Status.FAILED, DownloadWorkState.Status.CANCELLED -> {
+                    cancelDownloadWatchdog()
+                    downloadGeneration.incrementAndGet()
+                    if (!downloadActiveInProcess) {
+                        // 历史会话的 FAILED/CANCELLED（进程重启后回放，4ff01e7）：
+                        // 静默清理，不再用缓存信息弹「更新失败」。
+                        scheduler.cancel(work.workId)
+                        clearPendingInstall()
+                        _state.update { current ->
+                            if (current.phase is UpdatePhase.Downloading ||
+                                current.phase is UpdatePhase.Verifying
+                            ) {
+                                current.copy(phase = UpdatePhase.Idle)
+                            } else {
+                                current
+                            }
+                        }
+                        // 历史任务同样可能带着 Worker 写回的线路健康，静默清理时一并同步（#1）。
+                        refreshRouteHealthFromStore()
+                        return
+                    }
+                    downloadActiveInProcess = false
+                    activeDownloadWorkId = null
+                    val info = target
+                    clearPendingInstall()
+                    // 失败弹窗展示后同样取消该任务；重试会重新入队，不再回放旧 FAILED。
+                    scheduler.cancel(work.workId)
+                    if (info != null) {
+                        failDownload(info, work.failure ?: UpdateFailure.Network)
+                    } else {
+                        _state.update { it.copy(phase = UpdatePhase.Idle) }
+                    }
                 }
             }
+        }
+        if (succeeded) {
+            handleDownloadSucceeded(succeededPath, succeededWorkId, succeededInfo)
         }
     }
 
@@ -532,64 +546,84 @@ class UpdateManager(
     }
 
     private suspend fun handleDownloadSucceeded(apkPath: String?, workId: String?, info: UpdateInfo?) {
-        if (info == null) {
-            // 无对应更新信息：旧任务残留，静默清理，不能弹失败。
-            cleanupStaleDownload(apkPath, workId)
-            return
-        }
-        val pendingPath = store.downloadedApkPath
-        val pendingMatches = store.downloadedVersion == info.versionName &&
-            pendingPath != null && File(pendingPath).isFile
-        if (store.installerLaunchedVersion == info.versionName) {
-            // 已交给系统安装器但用户取消安装：不自动再次拉起。待安装记录若仍有效则保留。
-            if (!pendingMatches) finishConsumedSuccess(workId)
-            return
-        }
-        if (workId != null && store.consumedWorkId == workId) {
-            // 同一个 SUCCEEDED 结果已处理过：若后台完成/待授权记录仍有效，不能清掉安装入口。
-            if (pendingMatches) return
-            finishConsumedSuccess(workId)
-            return
-        }
-        if (!isNewerVersion(info.versionName, environment.currentVersionName)) {
-            if (workId != null) store.consumedWorkId = workId
-            cleanupStaleDownload(apkPath, workId)
-            // 已装更新的迟到成功同样是终态：Worker 写回的线路健康要能反映到 state（#1）。
+        var acceptedInfo: UpdateInfo? = null
+        var acceptedFile: File? = null
+        synchronized(this) {
+            if (info == null) {
+                // 无对应更新信息：旧任务残留，静默清理，不能弹失败。
+                cleanupStaleDownload(apkPath, workId)
+                return
+            }
+            val pendingPath = store.downloadedApkPath
+            val pendingMatches = store.downloadedVersion == info.versionName &&
+                pendingPath != null && File(pendingPath).isFile
+            if (store.installerLaunchedVersion == info.versionName) {
+                // 已交给系统安装器但用户取消安装：不自动再次拉起。待安装记录若仍有效则保留。
+                if (!pendingMatches) finishConsumedSuccess(workId)
+                return
+            }
+            if (workId != null && store.consumedWorkId == workId) {
+                // 同一个 SUCCEEDED 结果已处理过：若后台完成/待授权记录仍有效，不能清掉安装入口。
+                if (pendingMatches) return
+                finishConsumedSuccess(workId)
+                return
+            }
+            if (!isNewerVersion(info.versionName, environment.currentVersionName)) {
+                if (workId != null) store.consumedWorkId = workId
+                cleanupStaleDownload(apkPath, workId)
+                // 已装更新的迟到成功同样是终态：Worker 写回的线路健康要能反映到 state（#1）。
+                refreshRouteHealthFromStore()
+                return
+            }
+            val candidate = apkPath?.let { File(it) }
+            _state.update { it.copy(phase = UpdatePhase.Verifying(info)) }
+            // Worker 在返回 SUCCEEDED 前已把成功线路写回 store，这里同步给 state（#1）。
             refreshRouteHealthFromStore()
-            return
+            if (candidate == null || !candidate.isFile) {
+                if (workId != null) store.consumedWorkId = workId
+                failDownload(info, UpdateFailure.FileUnavailable)
+                return
+            }
+            acceptedInfo = info
+            acceptedFile = candidate
         }
-        val file = apkPath?.let { File(it) }
-        _state.update { it.copy(phase = UpdatePhase.Verifying(info)) }
-        // Worker 在返回 SUCCEEDED 前已把成功线路写回 store，这里同步给 state（#1）。
-        refreshRouteHealthFromStore()
-        if (file == null || !file.isFile) {
-            if (workId != null) store.consumedWorkId = workId
-            failDownload(info, UpdateFailure.FileUnavailable)
-            return
-        }
+
+        val updateInfo = acceptedInfo ?: return
+        val file = acceptedFile ?: return
+        // 校验与落库在锁外进行（磁盘 I/O 不持管理器监视器；此时 phase=Verifying，UI 动作会被状态机忽略）。
         val invalid = validator.validate(file)
         if (invalid != null) {
             file.delete()
-            if (workId != null) store.consumedWorkId = workId
-            failDownload(info, invalid)
+            synchronized(this) {
+                if (workId != null) store.consumedWorkId = workId
+                failDownload(updateInfo, invalid)
+            }
             return
         }
-        store.downloadedVersion = info.versionName
-        store.downloadedApkPath = file.absolutePath
-        // 校验通过并写入待安装记录后再标记消费；重复成功回调不会清掉这条记录。
-        if (workId != null) store.consumedWorkId = workId
+        try {
+            store.downloadedVersion = updateInfo.versionName
+            store.downloadedApkPath = file.absolutePath
+            // 校验通过并写入待安装记录后再标记消费；重复成功回调不会清掉这条记录。
+            if (workId != null) store.consumedWorkId = workId
+        } catch (e: Exception) {
+            environment.log("写入待安装记录失败", e)
+            synchronized(this) { failDownload(updateInfo, UpdateFailure.FileUnavailable) }
+            return
+        }
         if (environment.isAppForeground) {
             if (installInProgress.compareAndSet(false, true)) {
                 try {
-                    launchInstaller(info, file)
+                    launchInstaller(updateInfo, file)
                 } finally {
                     installInProgress.set(false)
                 }
             }
         } else {
             // Android 后台启动 Activity 受限：发通知，用户点通知/下次进入时安装。
-            notifier.notifyDownloadComplete(info)
-            _state.update { it.copy(phase = UpdatePhase.Idle) }
+            synchronized(this) {
+                notifier.notifyDownloadComplete(updateInfo)
+                _state.update { it.copy(phase = UpdatePhase.Idle) }
+            }
         }
     }
 
@@ -632,17 +666,17 @@ class UpdateManager(
         val path = store.downloadedApkPath ?: return false
         if (!isNewerVersion(version, environment.currentVersionName)) {
             File(path).delete()
-            clearPendingInstall()
+            synchronized(this) { clearPendingInstall() }
             return false
         }
         if (store.installerLaunchedVersion == version) {
             // 已经拉起过安装器（用户取消/未完成）：不自动重复拉起。
-            clearPendingInstall()
+            synchronized(this) { clearPendingInstall() }
             return false
         }
         val file = File(path)
         if (!file.isFile) {
-            clearPendingInstall()
+            synchronized(this) { clearPendingInstall() }
             return false
         }
         val info = store.cachedInfo()?.takeIf { it.versionName == version }
@@ -658,16 +692,23 @@ class UpdateManager(
                 sha256 = null,
                 sha256Url = null,
             )
-        _state.update { it.copy(phase = UpdatePhase.Verifying(info)) }
+        synchronized(this) {
+            _state.update { it.copy(phase = UpdatePhase.Verifying(info)) }
+        }
+        // 校验在锁外执行（文件 I/O 不持管理器监视器）；phase=Verifying 已阻止 UI 触发新的下载。
         val invalid = validator.validate(file)
         if (invalid != null) {
             file.delete()
-            clearPendingInstall()
-            failDownload(info, invalid)
+            synchronized(this) {
+                clearPendingInstall()
+                failDownload(info, invalid)
+            }
             return true
         }
         if (!installer.canInstallPackages()) {
-            _state.update { it.copy(phase = UpdatePhase.NeedInstallPermission(info)) }
+            synchronized(this) {
+                _state.update { it.copy(phase = UpdatePhase.NeedInstallPermission(info)) }
+            }
             return true
         }
         launchInstaller(info, file)
@@ -677,21 +718,28 @@ class UpdateManager(
     private suspend fun launchInstaller(info: UpdateInfo, file: File) {
         // 与源不同：Main 线程切换由 UpdateInstaller 实现负责（契约 §1.9）。
         val result = installer.install(file)
-        // 只包住结果落库/状态发布，不跨 install() 挂起点持锁（C3 最小版串行化）。
-        synchronized(this) {
-            when (result) {
-                InstallResult.Launched -> {
-                    store.installerLaunchedVersion = info.versionName
-                    store.installerLaunchedVersionCode = environment.currentVersionCode
+        // install() 是唯一挂起点；结果处理不持锁落盘（标记 commit 在锁外，避免 UI 线程等锁）。
+        when (result) {
+            InstallResult.Launched -> {
+                try {
+                    store.markInstallerLaunched(info.versionName, environment.currentVersionCode)
+                } catch (e: Exception) {
+                    // 落盘失败不能把已发出的安装流程倒回；记录日志并继续清理待安装记录。
+                    environment.log("记录安装器拉起标记失败", e)
+                }
+                synchronized(this) {
                     clearPendingInstall()
                     _state.update { it.copy(phase = UpdatePhase.Idle) }
                 }
-
-                InstallResult.PermissionRequired ->
-                    _state.update { it.copy(phase = UpdatePhase.NeedInstallPermission(info)) }
-
-                is InstallResult.Failed -> failDownload(info, result.failure)
             }
+
+            InstallResult.PermissionRequired ->
+                synchronized(this) {
+                    _state.update { it.copy(phase = UpdatePhase.NeedInstallPermission(info)) }
+                }
+
+            is InstallResult.Failed ->
+                synchronized(this) { failDownload(info, result.failure) }
         }
     }
 

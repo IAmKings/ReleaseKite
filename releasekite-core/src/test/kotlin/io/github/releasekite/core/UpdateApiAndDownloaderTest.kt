@@ -943,6 +943,43 @@ class UpdateApiAndDownloaderTest {
     }
 
     @Test
+    fun downloader_reportsFileUnavailableWhenSegmentStateCannotBeCreated() = runBlocking {
+        val dir = createTempDir("update-dl-segments-readonly")
+        try {
+            MockHttpsServer {
+                error("分段目录不可创建时不应发起下载请求")
+            }.use { server ->
+                assertTrue("测试需要可写的临时目录被改为只读", dir.setWritable(false))
+                try {
+                    val downloader = HttpUpdateDownloader(
+                        config = config.copy(downloadSegments = 4),
+                        testAllowedHosts = setOf("127.0.0.1"),
+                        freeBytes = { Long.MAX_VALUE },
+                    )
+                    val error = runCatching {
+                        downloader.download(
+                            info = testInfo(
+                                apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                                size = largePayload.size.toLong(),
+                                sha = sha256(largePayload),
+                            ),
+                            targetDir = dir,
+                            filePrefix = "releasekite",
+                        )
+                    }.exceptionOrNull()
+                    assertTrue("应分类为 FileUnavailable：$error", error is UpdateException)
+                    assertEquals(UpdateFailure.FileUnavailable, (error as UpdateException).failure)
+                } finally {
+                    dir.setWritable(true)
+                }
+            }
+        } finally {
+            dir.setWritable(true)
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun downloader_reportsInsufficientSpaceBeforeAnyRequest() = runBlocking {
         val dir = createTempDir("update-dl-no-space")
         try {

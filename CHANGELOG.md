@@ -19,8 +19,12 @@
   - 分片写入/目录初始化/组装 `IOException` 分别归类为 `FileUnavailable`，单流与分段空间预检按
     实际峰值区分（单流 1× + 50MB，分段 2× + 50MB）；单流模式或关闭分段时清理残留 `.segments` 目录。
 - `startDownload` 成对清理 `installerLaunchedVersion` 与 `installerLaunchedVersionCode`；
-  `SharedPrefsUpdateStore` 的安装/下载关键标记（`installerLaunchedVersion*`、`downloadedVersion/Path`、
-  `consumedWorkId`）改用 `commit()` 同步落盘，降低拉起安装器后进程被杀导致的标记丢失。
+  `SharedPrefsUpdateStore` 的安装/下载关键标记（`installerLaunchedVersion*`、`downloadedVersion/Path`）
+  改用 `commit()` 同步落盘，且失败不再被静默忽略；标记清理走 `apply()`，避免主线程同步磁盘写入；
+  `UpdateStore.markInstallerLaunched` 默认方法合并两枚安装器标记为一次 `commit`。
+- 分段下载分片文件 `close()` 失败也归类为 `FileUnavailable`；C3 将锁范围扩到 `onWorkState`、
+  安装/校验状态迁移与 `installPendingIfAnyLocked`（磁盘 I/O 与校验在锁外），补并发 `startDownload`
+  回归测试。
 - `UpdateManager` 关键状态迁移（`startDownload`、`claimWorkEvent`、`failDownload`、`dismiss`、
   `retry`、安装结果判定/同步、安装器结果落库）加 `@Synchronized`/同步块做最小串行化；
   不跨挂起点持锁，完整 reducer/串行队列重构留到 0.5.0。

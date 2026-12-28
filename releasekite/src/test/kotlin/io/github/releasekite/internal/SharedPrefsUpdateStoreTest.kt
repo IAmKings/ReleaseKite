@@ -45,6 +45,21 @@ class SharedPrefsUpdateStoreTest {
     }
 
     @Test
+    fun installerLaunchedMarkersPersistAndClear() {
+        val store = SharedPrefsUpdateStore(context)
+        store.markInstallerLaunched("1.2.3", 42L)
+
+        val reopened = SharedPrefsUpdateStore(context)
+        assertEquals("1.2.3", reopened.installerLaunchedVersion)
+        assertEquals(42L, reopened.installerLaunchedVersionCode)
+
+        reopened.installerLaunchedVersion = null
+        reopened.installerLaunchedVersionCode = null
+        assertNull(reopened.installerLaunchedVersion)
+        assertNull(reopened.installerLaunchedVersionCode)
+    }
+
+    @Test
     fun saveCachedRoundTripsRolloutMinSupportedAndChannel() {
         val store = SharedPrefsUpdateStore(context)
         val info = UpdateInfo(

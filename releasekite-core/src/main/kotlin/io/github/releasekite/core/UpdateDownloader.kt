@@ -473,7 +473,8 @@ class HttpUpdateDownloader(
                         } catch (e: IOException) {
                             throw UpdateException(UpdateFailure.FileUnavailable, "打开分片文件失败：${e.message}")
                         }
-                        output.use { out ->
+                        var streamFailure: Throwable? = null
+                        try {
                             connection.inputStream.use { input ->
                                 val buffer = ByteArray(64 * 1024)
                                 while (true) {
@@ -487,7 +488,7 @@ class HttpUpdateDownloader(
                                         )
                                     }
                                     try {
-                                        out.write(buffer, 0, read)
+                                        output.write(buffer, 0, read)
                                     } catch (e: IOException) {
                                         throw UpdateException(
                                             UpdateFailure.FileUnavailable,
@@ -498,6 +499,21 @@ class HttpUpdateDownloader(
                                     readBytes += read
                                     val progress = downloaded.addAndGet(read.toLong())
                                     synchronized(progressLock) { onProgress(progress, total) }
+                                }
+                            }
+                        } catch (t: Throwable) {
+                            streamFailure = t
+                            throw t
+                        } finally {
+                            try {
+                                output.close()
+                            } catch (e: IOException) {
+                                // 写失败/取消等主异常优先；仅当没有其它失败时把关闭失败归类为文件问题。
+                                if (streamFailure == null) {
+                                    throw UpdateException(
+                                        UpdateFailure.FileUnavailable,
+                                        "关闭分片文件失败：${e.message}",
+                                    )
                                 }
                             }
                         }
