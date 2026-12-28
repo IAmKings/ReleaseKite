@@ -647,6 +647,27 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun startDownloadClearsInstallerLaunchedMarkers() = runTest {
+        val store = FakeStore()
+        val scheduler = FakeScheduler()
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            scheduler = scheduler,
+        )
+        manager.onAppEntered()
+        advanceUntilIdle()
+        store.installerLaunchedVersion = "0.1.7"
+        store.installerLaunchedVersionCode = 1L
+        manager.startDownload()
+        runCurrent()
+
+        assertNull(store.installerLaunchedVersion)
+        assertNull(store.installerLaunchedVersionCode)
+    }
+
+    @Test
     fun installerLaunchRecordsVersionCodeAndResumeShowsNotCompleted() = runTest {
         val installer = FakeInstaller()
         val store = FakeStore().apply { cached = info("0.1.7") }

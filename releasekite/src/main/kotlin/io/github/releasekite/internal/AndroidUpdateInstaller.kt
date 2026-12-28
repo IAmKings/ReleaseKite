@@ -11,6 +11,7 @@ import io.github.releasekite.core.InstallResult
 import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.UpdateInstaller
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -44,6 +45,8 @@ class AndroidUpdateInstaller(context: Context) : UpdateInstaller {
             }
             appContext.startActivity(intent)
             InstallResult.Launched
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             InstallResult.Failed(UpdateFailure.InstallFailed)
         }

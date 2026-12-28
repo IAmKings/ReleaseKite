@@ -65,9 +65,12 @@ data class ReleaseKiteConfig(
 `downloadSegments`（默认 `1` 关闭；范围 `1..UpdateDefaults.MAX_DOWNLOAD_SEGMENTS`）启用**单链接多分片并行下载**：
 同一线路的 APK 链接按 HTTP Range 切成 N 段（每片至少 `256 KiB`）并发拉取，仅当服务器返回
 `206` + 合法 `Content-Range` 时启用；服务器忽略 Range 返回 `200` 或文件过小时自动回退现有单流。
-分片进度保存在 `<part>.segments` 目录（每片一个 `segment-<i>` 文件，文件长度即该片已下载进度），
-支持失败后断点续传；全部分片完成后按序重组为 `.part`，再做整文件大小/SHA-256 校验与原子改名。
-镜像与直连共用该引擎（每个分片仍走逐跳 HTTPS + host 白名单校验）。
+分片进度保存在 `<part>.segments` 目录（每片一个 `segment-<i>` 文件，文件长度即该片已下载进度，
+`plan` 记录总长、分片数、版本/tag、资产路径与 SHA-256），支持失败后断点续传；资产身份变化或
+`plan` 不匹配时丢弃旧分片重下。单段 `Network`/`Timeout` 有 2 次有限重试；全部分片完成后按序
+重组为 `.part`，再做整文件大小/SHA-256 校验与原子改名。进度回调单调递增（回退单流/重试不倒退），
+分段目录初始化/写入/组装 IO 错误归类为 `FileUnavailable`；服务器忽略 Range 返回 200、文件过小
+或关闭分段时走单流并清理废弃分段目录。镜像与直连共用该引擎（每个分片仍走逐跳 HTTPS + host 白名单校验）。
 
 派生属性：`val sanitizedDownloadFilePrefix: String`
 - 构造期由 `downloadFilePrefix` 清洗得到（非法字符替换为 `_`，清洗后为空回退 `"releasekite"`）；

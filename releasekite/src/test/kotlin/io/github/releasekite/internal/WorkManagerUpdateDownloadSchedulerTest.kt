@@ -252,6 +252,43 @@ class WorkManagerUpdateDownloadSchedulerTest {
     }
 
     @Test
+    fun observePrefersBoundWorkOverReplacedOldWorkInfo() = runBlocking {
+        withContext(Dispatchers.IO) {
+            val workManager = WorkManager.getInstance(context)
+            val old = buildConstrainedWork(sampleRequest())
+            workManager.enqueueUniqueWork(
+                UpdateDownloadContract.UNIQUE_WORK,
+                ExistingWorkPolicy.REPLACE,
+                old,
+            ).await()
+            awaitUntil { workManager.workInfoOf(old.id.toString()).state == WorkInfo.State.ENQUEUED }
+
+            val newRequest = sampleRequest().copy(
+                info = sampleRequest().info.copy(versionName = "1.2.4"),
+            )
+            val newWork = buildConstrainedWork(newRequest)
+            SharedPrefsUpdateStore(context, SharedPrefsUpdateStore.TARGET_PREFS_NAME)
+                .bindDownloadTarget(newWork.id.toString(), newRequest.info)
+            workManager.enqueueUniqueWork(
+                UpdateDownloadContract.UNIQUE_WORK,
+                ExistingWorkPolicy.REPLACE,
+                newWork,
+            ).await()
+
+            val first = withTimeout(5_000L) {
+                WorkManagerUpdateDownloadScheduler(context).observe().first()
+            }
+            assertEquals(
+                "observe 必须映射当前绑定任务，而不是被 REPLACE 的旧 WorkInfo",
+                newWork.id.toString(),
+                first.workId,
+            )
+            assertEquals(DownloadWorkState.Status.WAITING, first.status)
+            assertEquals(newRequest.info, first.info)
+        }
+    }
+
+    @Test
     fun observeFlowSurvivesLegacyCancelAndMapsLaterTarget() = runBlocking {
         withContext(Dispatchers.IO) {
             val workManager = WorkManager.getInstance(context)

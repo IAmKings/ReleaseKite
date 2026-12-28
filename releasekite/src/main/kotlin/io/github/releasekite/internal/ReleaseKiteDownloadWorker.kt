@@ -115,7 +115,10 @@ class ReleaseKiteDownloadWorker(
                                 store.updateRouteHealth(health)
                             },
                             onProgress = { downloaded, total ->
-                                downloadedBytes.set(downloaded)
+                                // 下载器内部已单调，Worker 再兜一层：回退/重试时进度只增不减。
+                                downloadedBytes.accumulateAndGet(downloaded) { current, next ->
+                                    maxOf(current, next)
+                                }
                                 totalBytes.set(total)
                             },
                         )

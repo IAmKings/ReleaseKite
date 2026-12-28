@@ -556,6 +556,17 @@ class UpdateApiAndDownloaderTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun api_propagatesCancellationInsteadOfParseFailure() = runBlocking {
+        val api = GitHubUpdateSource(
+            config = config,
+            releasesApiBase = "https://127.0.0.1/repos/IAmKings/ZhiBox/releases",
+            openConnection = { throw CancellationException("cancelled") },
+        )
+        val error = runCatching { api.fetchLatest() }.exceptionOrNull()
+        assertTrue("取消应原样抛出，不应变成 Parse 失败：$error", error is CancellationException)
+    }
+
+    @Test
     fun downloader_recordsRouteFailureWhenOverallTimeoutCancels() = runBlocking {
         val dir = createTempDir("update-dl-overall-timeout")
         try {
@@ -769,6 +780,7 @@ class UpdateApiAndDownloaderTest {
             MockHttpsServer {
                 MockResponse(200, String(largePayload, Charsets.ISO_8859_1), "application/octet-stream")
             }.use { server ->
+                val progress = mutableListOf<Long>()
                 val downloader = HttpUpdateDownloader(
                     config = config.copy(downloadSegments = 4),
                     testAllowedHosts = setOf("127.0.0.1"),
@@ -782,10 +794,207 @@ class UpdateApiAndDownloaderTest {
                     ),
                     targetDir = dir,
                     filePrefix = "releasekite",
+                    onProgress = { downloaded, _ -> progress += downloaded },
                 )
                 assertArrayEquals(largePayload, file.readBytes())
                 assertTrue("应先尝试分片", server.requests.any { it.headers["range"] != null })
                 assertTrue("回退后应走无 Range 的单流", server.requests.any { it.headers["range"] == null })
+                assertTrue(
+                    "回退重下时进度不得倒退：$progress",
+                    progress.zipWithNext().all { (a, b) -> b >= a },
+                )
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloader_invalidatesSegmentsWhenAssetIdentityChanges() = runBlocking {
+        val dir = createTempDir("update-dl-segments-identity")
+        val payloadA = ByteArray(largePayload.size) { 'a'.code.toByte() }
+        val payloadB = ByteArray(largePayload.size) { 'b'.code.toByte() }
+        try {
+            // 第一轮：payloadA 每片只给 100 字节，留下部分分段状态。
+            MockHttpsServer { request ->
+                val range = request.headers["range"] ?: error("expected range request")
+                val m = Regex("""bytes=(\d+)-(\d+)""").matchEntire(range)!!
+                val start = m.groupValues[1].toInt()
+                val end = m.groupValues[2].toInt()
+                val take = minOf(100, end - start + 1)
+                MockResponse(
+                    206,
+                    String(payloadA.copyOfRange(start, start + take), Charsets.ISO_8859_1),
+                    "application/octet-stream",
+                    headers = mapOf("Content-Range" to "bytes $start-$end/${payloadA.size}"),
+                )
+            }.use { server ->
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(downloadSegments = 4),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                val first = runCatching {
+                    downloader.download(
+                        info = testInfo(
+                            apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                            size = payloadA.size.toLong(),
+                            sha = sha256(payloadA),
+                        ),
+                        targetDir = dir,
+                        filePrefix = "releasekite",
+                    )
+                }.exceptionOrNull()
+                assertTrue("首轮应失败：$first", first is UpdateException)
+            }
+
+            // 第二轮：同样大小/URL，但资产内容与 digest 变化；不得复用第一轮分片。
+            val requestedBytes = java.util.concurrent.atomic.AtomicLong(0L)
+            MockHttpsServer { request ->
+                val range = request.headers["range"] ?: error("expected range request")
+                val m = Regex("""bytes=(\d+)-(\d+)""").matchEntire(range)!!
+                val start = m.groupValues[1].toInt()
+                val end = m.groupValues[2].toInt()
+                requestedBytes.addAndGet((end - start + 1).toLong())
+                MockResponse(
+                    206,
+                    String(payloadB.copyOfRange(start, end + 1), Charsets.ISO_8859_1),
+                    "application/octet-stream",
+                    headers = mapOf("Content-Range" to "bytes $start-$end/${payloadB.size}"),
+                )
+            }.use { server ->
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(downloadSegments = 4),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                val file = downloader.download(
+                    info = testInfo(
+                        apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                        size = payloadB.size.toLong(),
+                        sha = sha256(payloadB),
+                    ),
+                    targetDir = dir,
+                    filePrefix = "releasekite",
+                )
+                assertArrayEquals(payloadB, file.readBytes())
+                assertEquals(
+                    "资产身份变化必须整包重下，不复用旧分片",
+                    payloadB.size.toLong(),
+                    requestedBytes.get(),
+                )
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloader_retriesTransientSegmentFailureBeforeGivingUp() = runBlocking {
+        val dir = createTempDir("update-dl-segments-retry")
+        try {
+            val seenEnds = mutableSetOf<Int>()
+            MockHttpsServer { request ->
+                val range = request.headers["range"] ?: error("expected range request")
+                val m = Regex("""bytes=(\d+)-(\d+)""").matchEntire(range)!!
+                val start = m.groupValues[1].toInt()
+                val end = m.groupValues[2].toInt()
+                val firstForSegment = synchronized(seenEnds) { seenEnds.add(end) }
+                if (firstForSegment) {
+                    // 每个分段首次只给 100 字节，制造一次可重试的短包。
+                    MockResponse(
+                        206,
+                        String(largePayload.copyOfRange(start, start + 100), Charsets.ISO_8859_1),
+                        "application/octet-stream",
+                        headers = mapOf("Content-Range" to "bytes $start-$end/${largePayload.size}"),
+                    )
+                } else {
+                    MockResponse(
+                        206,
+                        String(largePayload.copyOfRange(start, end + 1), Charsets.ISO_8859_1),
+                        "application/octet-stream",
+                        headers = mapOf("Content-Range" to "bytes $start-$end/${largePayload.size}"),
+                    )
+                }
+            }.use { server ->
+                val recorded = mutableListOf<RouteHealth>()
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(downloadSegments = 4),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                val file = downloader.download(
+                    info = testInfo(
+                        apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                        size = largePayload.size.toLong(),
+                        sha = sha256(largePayload),
+                    ),
+                    targetDir = dir,
+                    filePrefix = "releasekite",
+                    onRouteResult = { recorded += it },
+                )
+                assertArrayEquals(largePayload, file.readBytes())
+                assertTrue("分段重试后应成功且只记一次线路成功", recorded.size == 1)
+                assertTrue("发生过重试（请求数应 > 4）", server.requests.size > 4)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloader_reportsInsufficientSpaceBeforeAnyRequest() = runBlocking {
+        val dir = createTempDir("update-dl-no-space")
+        try {
+            MockHttpsServer {
+                error("磁盘不足时不应发起下载请求")
+            }.use { server ->
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(downloadSegments = 4),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { 0L },
+                )
+                val error = runCatching {
+                    downloader.download(
+                        info = testInfo(
+                            apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                            size = largePayload.size.toLong(),
+                            sha = sha256(largePayload),
+                        ),
+                        targetDir = dir,
+                        filePrefix = "releasekite",
+                    )
+                }.exceptionOrNull() as UpdateException
+                assertEquals(UpdateFailure.InsufficientSpace, error.failure)
+                assertTrue(server.requests.isEmpty())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloader_cleansStaleSegmentDirectoryWhenSingleStreamDownloads() = runBlocking {
+        val dir = createTempDir("update-dl-segments-cleanup")
+        try {
+            val stale = File(dir, "releasekite-0.1.7.apk.part.segments")
+            stale.mkdirs()
+            File(stale, "plan").writeText("old-plan")
+            MockHttpsServer {
+                MockResponse(200, String(payload, Charsets.ISO_8859_1), "application/octet-stream")
+            }.use { server ->
+                val downloader = HttpUpdateDownloader(
+                    config = config,
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                val file = downloader.download(
+                    info = testInfo(apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk")),
+                    targetDir = dir,
+                    filePrefix = "releasekite",
+                )
+                assertArrayEquals(payload, file.readBytes())
+                assertTrue("单流下载应清理遗留的 .segments 目录", !stale.exists())
             }
         } finally {
             dir.deleteRecursively()

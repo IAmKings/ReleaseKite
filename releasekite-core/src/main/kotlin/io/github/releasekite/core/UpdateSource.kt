@@ -7,6 +7,7 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -94,6 +95,8 @@ class GitHubUpdateSource(
                     Result.success(applyReleaseMeta(info))
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: UpdateException) {
             Result.failure(e)
         } catch (e: SocketTimeoutException) {
@@ -206,6 +209,8 @@ class GitHubUpdateSource(
                 } else {
                     return null
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 return null
             } finally {

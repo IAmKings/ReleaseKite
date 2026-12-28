@@ -74,8 +74,11 @@ data class ReleaseKiteConfig(
         require(REPOSITORY_PATTERN.matches(repository)) {
             "repository 必须形如 owner/repo（仅 A-Za-z0-9_.-）：$repository"
         }
-        require(downloadMirrors.all { it.startsWith("https://") && it.endsWith("/") }) {
-            "downloadMirrors 每项必须是 https:// 开头且以 / 结尾：$downloadMirrors"
+        require(downloadMirrors.all { prefix ->
+            prefix.startsWith("https://") && prefix.endsWith("/") &&
+                runCatching { java.net.URL(prefix).host }.getOrNull()?.isNotBlank() == true
+        }) {
+            "downloadMirrors 每项必须是 https:// 开头、以 / 结尾且包含合法主机：$downloadMirrors"
         }
         require(downloadSegments in 1..UpdateDefaults.MAX_DOWNLOAD_SEGMENTS) {
             "downloadSegments 必须在 1..${UpdateDefaults.MAX_DOWNLOAD_SEGMENTS} 之间：$downloadSegments"

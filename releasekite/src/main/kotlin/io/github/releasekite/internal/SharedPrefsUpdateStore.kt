@@ -113,6 +113,10 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
     internal fun downloadTarget(workId: String): UpdateInfo? =
         cachedInfo().takeIf { prefs.getString(KEY_DOWNLOAD_WORK_ID, null) == workId }
 
+    /** 当前绑定的下载任务 id（用于 observe 只映射本轮任务，忽略被 REPLACE 的旧 WorkInfo）。 */
+    internal fun boundWorkId(): String? =
+        prefs.getString(KEY_DOWNLOAD_WORK_ID, null)?.takeIf { it.isNotBlank() }
+
     private fun cachedEditor(info: UpdateInfo) =
         prefs.edit()
             .putString(KEY_C_VERSION, info.versionName)
@@ -141,19 +145,20 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
     override var downloadedVersion: String?
         get() = prefs.getString(KEY_DOWNLOADED_VERSION, null)
         set(value) {
-            prefs.edit().putString(KEY_DOWNLOADED_VERSION, value).apply()
+            // 关键安装标记：拉安装器后进程可能立刻被杀，必须同步落盘而不是 apply()。
+            prefs.edit().putString(KEY_DOWNLOADED_VERSION, value).commit()
         }
 
     override var downloadedApkPath: String?
         get() = prefs.getString(KEY_DOWNLOADED_APK_PATH, null)
         set(value) {
-            prefs.edit().putString(KEY_DOWNLOADED_APK_PATH, value).apply()
+            prefs.edit().putString(KEY_DOWNLOADED_APK_PATH, value).commit()
         }
 
     override var installerLaunchedVersion: String?
         get() = prefs.getString(KEY_INSTALLER_LAUNCHED_VERSION, null)
         set(value) {
-            prefs.edit().putString(KEY_INSTALLER_LAUNCHED_VERSION, value).apply()
+            prefs.edit().putString(KEY_INSTALLER_LAUNCHED_VERSION, value).commit()
         }
 
     override var installerLaunchedVersionCode: Long?
@@ -169,13 +174,13 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
             } else {
                 editor.putLong(KEY_INSTALLER_LAUNCHED_VERSION_CODE, value)
             }
-            editor.apply()
+            editor.commit()
         }
 
     override var consumedWorkId: String?
         get() = prefs.getString(KEY_CONSUMED_WORK_ID, null)
         set(value) {
-            prefs.edit().putString(KEY_CONSUMED_WORK_ID, value).apply()
+            prefs.edit().putString(KEY_CONSUMED_WORK_ID, value).commit()
         }
 
     override fun routeHealth(): Map<String, RouteHealth> {

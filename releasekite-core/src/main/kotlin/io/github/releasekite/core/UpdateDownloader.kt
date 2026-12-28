@@ -21,6 +21,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
@@ -97,8 +98,10 @@ class HttpUpdateDownloader(
         // requireChecksum=false 且 Release 未提供 digest/.sha256 时允许无校验值下载。
         val expectedSha = resolveExpectedSha(info)
 
-        // 旧版本残留清理（不同版本的同名文件/半包不能复用）；保留当前版本的分段目录（断点续传）。
+        val usesSegments = segmentPlanFor(info.apkSizeBytes).isNotEmpty()
+        // 旧版本残留清理（不同版本的同名文件/半包不能复用）；只有启用分段时才保留当前版本的分段目录。
         val segmentsDir = segmentDirFor(part)
+        if (!usesSegments) segmentsDir.deleteRecursively()
         targetDir.listFiles()?.forEach { file ->
             if (file.name.startsWith("$prefix-") && file.absolutePath != part.absolutePath &&
                 file.absolutePath != target.absolutePath && file.absolutePath != segmentsDir.absolutePath
@@ -107,11 +110,13 @@ class HttpUpdateDownloader(
             }
         }
 
-        val requiredBytes = (info.apkSizeBytes.takeIf { it > 0 } ?: DEFAULT_APK_BYTES) * 2 +
-            MIN_SPARE_BYTES
+        // 单流只需 .part；分段模式需要"各分片之和 + 重组 .part"共 2× 文件大小的额外可用空间。
+        val apkSize = info.apkSizeBytes.takeIf { it > 0 } ?: DEFAULT_APK_BYTES
+        val requiredBytes = apkSize * (if (usesSegments) 2L else 1L) + MIN_SPARE_BYTES
         if (freeBytes(targetDir) < requiredBytes) {
             throw UpdateException(UpdateFailure.InsufficientSpace)
         }
+        val monotonicProgress = monotonicProgressCallback(onProgress)
 
         // 线路健康驱动的尝试顺序：直连未冷却时优先直连，否则优先健康镜像。
         val effectiveMirrors = if (testAllowedHosts.isNotEmpty()) emptyList() else mirrorPrefixes
@@ -150,7 +155,7 @@ class HttpUpdateDownloader(
                     target = target,
                     expectedSha = expectedSha,
                     allowResume = true,
-                    onProgress = onProgress,
+                    onProgress = monotonicProgress,
                 )
                 onRouteResult(
                     UpdateRouteSelector.record(
@@ -352,7 +357,13 @@ class HttpUpdateDownloader(
     ): File = coroutineScope {
         val total = info.apkSizeBytes
         val dir = segmentDirFor(part)
-        val planText = "$total:${segments.size}"
+        // v1：总长/分片数 + 资产身份；任一变化都让旧分片失效，避免同版本同大小但内容被替换时复用脏数据。
+        val planText = buildString {
+            append("v1|").append(total).append('|').append(segments.size)
+            append('|').append(info.versionName).append('|').append(info.tagName)
+            // 用 path 而不是完整 URL：同一资产经不同镜像/主机重试时仍能识别为同一内容。
+            append('|').append(assetPath(info.apkUrl)).append('|').append(info.sha256.orEmpty())
+        }
         val planFile = File(dir, "plan")
         val usable = allowResume &&
             dir.isDirectory &&
@@ -363,9 +374,13 @@ class HttpUpdateDownloader(
                 !segmentFile.isFile || segmentFile.length() <= segment.length
             }
         if (!usable) {
-            dir.deleteRecursively()
-            dir.mkdirs()
-            planFile.writeText(planText)
+            try {
+                dir.deleteRecursively()
+                if (!dir.mkdirs()) throw IOException("无法创建分段目录：$dir")
+                planFile.writeText(planText)
+            } catch (e: IOException) {
+                throw UpdateException(UpdateFailure.FileUnavailable, "分段目录初始化失败：${e.message}")
+            }
         }
         // 单流遗留的半包不参与分片；分段完成后会重新组装成 .part。
         part.delete()
@@ -423,6 +438,7 @@ class HttpUpdateDownloader(
         }
         val connectTimeout = if (attempt.mirror) MIRROR_CONNECT_TIMEOUT_MS else CONNECT_TIMEOUT_MS
         val readTimeout = if (attempt.mirror) MIRROR_READ_TIMEOUT_MS else READ_TIMEOUT_MS
+        var consecutiveFailures = 0
         while (offset < segment.length) {
             currentCoroutineContext().ensureActive()
             val requestStart = segment.start + offset
@@ -452,7 +468,12 @@ class HttpUpdateDownloader(
                         }
                         val expectedBytes = range.end - range.start + 1L
                         var readBytes = 0L
-                        FileOutputStream(file, true).use { output ->
+                        val output = try {
+                            FileOutputStream(file, true)
+                        } catch (e: IOException) {
+                            throw UpdateException(UpdateFailure.FileUnavailable, "打开分片文件失败：${e.message}")
+                        }
+                        output.use { out ->
                             connection.inputStream.use { input ->
                                 val buffer = ByteArray(64 * 1024)
                                 while (true) {
@@ -465,7 +486,14 @@ class HttpUpdateDownloader(
                                             "分片越界",
                                         )
                                     }
-                                    output.write(buffer, 0, read)
+                                    try {
+                                        out.write(buffer, 0, read)
+                                    } catch (e: IOException) {
+                                        throw UpdateException(
+                                            UpdateFailure.FileUnavailable,
+                                            "写入分片文件失败：${e.message}",
+                                        )
+                                    }
                                     offset += read
                                     readBytes += read
                                     val progress = downloaded.addAndGet(read.toLong())
@@ -476,17 +504,38 @@ class HttpUpdateDownloader(
                         if (readBytes != expectedBytes) {
                             throw UpdateException(UpdateFailure.Network, "分片读取不完整")
                         }
+                        consecutiveFailures = 0
                     }
 
                     code == HttpURLConnection.HTTP_OK -> throw RangeUnsupportedException()
                     else -> throw UpdateException(UpdateFailure.Http(code))
                 }
             } catch (e: UpdateException) {
+                if (e.failure.let { it == UpdateFailure.Network || it == UpdateFailure.Timeout } &&
+                    consecutiveFailures < SEGMENT_MAX_RETRIES
+                ) {
+                    consecutiveFailures++
+                    delay(SEGMENT_RETRY_DELAY_MS * consecutiveFailures)
+                    continue
+                }
                 throw e
             } catch (e: SocketTimeoutException) {
-                throw UpdateException(UpdateFailure.Timeout)
+                val converted = UpdateException(UpdateFailure.Timeout)
+                if (consecutiveFailures < SEGMENT_MAX_RETRIES) {
+                    consecutiveFailures++
+                    delay(SEGMENT_RETRY_DELAY_MS * consecutiveFailures)
+                    continue
+                }
+                throw converted
             } catch (e: IOException) {
-                throw UpdateException(UpdateFailure.Network)
+                currentCoroutineContext().ensureActive()
+                val converted = UpdateException(UpdateFailure.Network)
+                if (consecutiveFailures < SEGMENT_MAX_RETRIES) {
+                    consecutiveFailures++
+                    delay(SEGMENT_RETRY_DELAY_MS * consecutiveFailures)
+                    continue
+                }
+                throw converted
             } finally {
                 runCatching { connection?.disconnect() }
             }
@@ -500,22 +549,27 @@ class HttpUpdateDownloader(
         total: Long,
     ) {
         part.delete()
-        FileOutputStream(part).use { output ->
-            val buffer = ByteArray(64 * 1024)
-            segments.forEach { segment ->
-                val segmentFile = File(dir, "segment-${segment.index}")
-                if (!segmentFile.isFile || segmentFile.length() != segment.length) {
-                    throw UpdateException(UpdateFailure.Network, "分片缺失：${segment.index}")
-                }
-                segmentFile.inputStream().use { input ->
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
+        try {
+            FileOutputStream(part).use { output ->
+                val buffer = ByteArray(64 * 1024)
+                segments.forEach { segment ->
+                    val segmentFile = File(dir, "segment-${segment.index}")
+                    if (!segmentFile.isFile || segmentFile.length() != segment.length) {
+                        throw UpdateException(UpdateFailure.Network, "分片缺失：${segment.index}")
+                    }
+                    segmentFile.inputStream().use { input ->
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                        }
                     }
                 }
             }
+        } catch (e: IOException) {
+            part.delete()
+            throw UpdateException(UpdateFailure.FileUnavailable, "组装下载分片失败：${e.message}")
         }
         if (part.length() != total) {
             part.delete()
@@ -548,6 +602,27 @@ class HttpUpdateDownloader(
         if (!part.renameTo(target)) {
             part.delete()
             throw UpdateException(UpdateFailure.FileUnavailable, "APK 落盘失败")
+        }
+    }
+
+    private fun assetPath(url: String): String = runCatching { URL(url).path }.getOrNull() ?: url
+
+    /**
+     * 进度回调单调包装：分段回退单流、换路重试等场景会让底层重新从 0 计数，
+     * 这里只上报严格递增的累计值，避免 UI 进度倒退。
+     */
+    private fun monotonicProgressCallback(
+        onProgress: (Long, Long) -> Unit,
+    ): (Long, Long) -> Unit {
+        val lock = Any()
+        var maxReported = -1L
+        return { downloaded, total ->
+            synchronized(lock) {
+                if (downloaded > maxReported) {
+                    maxReported = downloaded
+                    onProgress(downloaded, total)
+                }
+            }
         }
     }
 
@@ -766,6 +841,10 @@ class HttpUpdateDownloader(
         const val MIN_SEGMENT_BYTES = 256L * 1024L
         /** 分段进度目录后缀（与 `.part` 同目录：`<part>.segments`）。 */
         const val SEGMENT_DIR_SUFFIX = ".segments"
+        /** 单个分片遇到 Network/Timeout 时的最大重试次数（重试前保留已写入的字节，按续传语义继续）。 */
+        const val SEGMENT_MAX_RETRIES = 2
+        /** 分片重试的基础退避（毫秒，按第几次重试线性增长）。 */
+        const val SEGMENT_RETRY_DELAY_MS = 200L
 
         /** 分段状态目录（测试可见）：`<目标目录>/<part 文件名>.segments`。 */
         internal fun segmentDirFor(part: File): File = File(part.parentFile, part.name + SEGMENT_DIR_SUFFIX)

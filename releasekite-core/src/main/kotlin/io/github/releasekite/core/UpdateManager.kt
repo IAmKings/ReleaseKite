@@ -345,12 +345,14 @@ class UpdateManager(
     // ── 下载（后台调度） ─────────────────────────────────────────
 
     /** 弹窗点「立即更新」：入队后台下载。 */
+    @Synchronized
     fun startDownload() {
         val available = _state.value.phase as? UpdatePhase.Available ?: return
         val info = available.info
         notifier.prepare()
         clearPendingInstall()
         store.installerLaunchedVersion = null
+        store.installerLaunchedVersionCode = null
         store.consumedWorkId = null
         activeForced.set(available.forced)
         downloadActiveInProcess = true
@@ -395,6 +397,9 @@ class UpdateManager(
                     boundWorkId?.let { scheduler.cancel(it) }
                     activeDownloadWorkId = null
                 }
+            } catch (e: CancellationException) {
+                if (generation != downloadGeneration.get()) return@launch
+                throw e
             } catch (e: Exception) {
                 if (generation != downloadGeneration.get()) return@launch
                 environment.log("更新下载入队失败", e)
@@ -494,6 +499,7 @@ class UpdateManager(
      * 判断回调是否属于当前下载：忽略旧任务的 CANCELLED/FAILED 回调，避免旧任务取消
      * 刚重试的新任务；进程重启时允许首个 RUNNING/WAITING 被接管。
      */
+    @Synchronized
     private fun claimWorkEvent(work: DownloadWorkState): Boolean {
         val id = work.workId ?: return true
         val active = activeDownloadWorkId
@@ -588,6 +594,7 @@ class UpdateManager(
     }
 
     /** 已消费的成功结果：只清待安装记录/取消旧任务，不删除安装器可能仍在读取的 APK。 */
+    @Synchronized
     private fun finishConsumedSuccess(workId: String?) {
         if (workId != null) store.consumedWorkId = workId
         clearPendingInstall()
@@ -596,6 +603,7 @@ class UpdateManager(
     }
 
     /** 清理“目标版本已安装/无更新信息”场景的残留下载与后台任务状态。 */
+    @Synchronized
     private fun cleanupStaleDownload(apkPath: String?, workId: String? = null) {
         runCatching { apkPath?.let { File(it).delete() } }
         runCatching { environment.workDir.listFiles()?.forEach { it.delete() } }
@@ -669,18 +677,21 @@ class UpdateManager(
     private suspend fun launchInstaller(info: UpdateInfo, file: File) {
         // 与源不同：Main 线程切换由 UpdateInstaller 实现负责（契约 §1.9）。
         val result = installer.install(file)
-        when (result) {
-            InstallResult.Launched -> {
-                store.installerLaunchedVersion = info.versionName
-                store.installerLaunchedVersionCode = environment.currentVersionCode
-                clearPendingInstall()
-                _state.update { it.copy(phase = UpdatePhase.Idle) }
+        // 只包住结果落库/状态发布，不跨 install() 挂起点持锁（C3 最小版串行化）。
+        synchronized(this) {
+            when (result) {
+                InstallResult.Launched -> {
+                    store.installerLaunchedVersion = info.versionName
+                    store.installerLaunchedVersionCode = environment.currentVersionCode
+                    clearPendingInstall()
+                    _state.update { it.copy(phase = UpdatePhase.Idle) }
+                }
+
+                InstallResult.PermissionRequired ->
+                    _state.update { it.copy(phase = UpdatePhase.NeedInstallPermission(info)) }
+
+                is InstallResult.Failed -> failDownload(info, result.failure)
             }
-
-            InstallResult.PermissionRequired ->
-                _state.update { it.copy(phase = UpdatePhase.NeedInstallPermission(info)) }
-
-            is InstallResult.Failed -> failDownload(info, result.failure)
         }
     }
 
@@ -813,10 +824,12 @@ class UpdateManager(
      * 线路健康由后台 Worker 进程写进 store，`UpdateUiState.routeHealth` 却只在 init 读过一次；
      * 若下载终态不刷新，`state.routeHealth` 会一直是冷启动快照，设置面板随之显示陈旧数据。
      */
+    @Synchronized
     private fun refreshRouteHealthFromStore() {
         _state.update { current -> current.copy(routeHealth = store.routeHealth()) }
     }
 
+    @Synchronized
     private fun failDownload(info: UpdateInfo, failure: UpdateFailure) {
         if (failure == UpdateFailure.ReleaseUnavailable) {
             // Release/资产已下架（0ea927d + 5f598bb 重置节流）：清缓存与强制状态，弹可关闭的一次性失败提示，
@@ -874,6 +887,7 @@ class UpdateManager(
 
     // ── 弹窗交互 ────────────────────────────────────────────────
 
+    @Synchronized
     fun dismiss() {
         when (val phase = _state.value.phase) {
             is UpdatePhase.Available -> {
@@ -902,6 +916,7 @@ class UpdateManager(
         }
     }
 
+    @Synchronized
     fun retry() {
         when (_state.value.phase) {
             is UpdatePhase.CheckFailed -> checkNow()
@@ -943,6 +958,7 @@ class UpdateManager(
      *
      * @return true 表示已展示 [UpdatePhase.InstallNotCompleted]（调用方不应再覆盖该状态）。
      */
+    @Synchronized
     private fun resolveInstallerOutcome(): Boolean {
         val launchedVersion = store.installerLaunchedVersion ?: return false
         val launchedCode = store.installerLaunchedVersionCode ?: return false

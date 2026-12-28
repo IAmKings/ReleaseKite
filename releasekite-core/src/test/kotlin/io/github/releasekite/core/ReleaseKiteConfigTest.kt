@@ -145,6 +145,19 @@ class ReleaseKiteConfigTest {
     }
 
     @Test
+    fun rejectsMirrorWithoutValidHost() {
+        listOf(
+            "https:///",
+            "https:///path/",
+            "https:// /",
+        ).forEach { mirror ->
+            assertThrows("应拒绝非法镜像 URL：$mirror", IllegalArgumentException::class.java) {
+                ReleaseKiteConfig(repository = "a/b", downloadMirrors = listOf(mirror))
+            }
+        }
+    }
+
+    @Test
     fun rejectsInvalidDownloadSegments() {
         listOf(0, -1, 17).forEach { segments ->
             assertThrows("应拒绝 downloadSegments=$segments", IllegalArgumentException::class.java) {

@@ -5,6 +5,29 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 取消语义：`GitHubUpdateSource.fetchLatest`、下载入队与 `AndroidUpdateInstaller.install` 不再用
+  `catch (Exception)` 吞掉 `CancellationException`，取消会原样传播而不是被误报为 `Parse`/`Network`。
+- WorkManager 状态流只映射当前绑定的 `workId` 对应的 `WorkInfo`，被 `ExistingWorkPolicy.REPLACE`
+  替换的旧任务（旧 `CANCELLED`/`SUCCEEDED`）不会覆盖当前下载状态；移除 Worker 永不触发的无效
+  `setBackoffCriteria` 配置。
+- `downloadSegments` 多分片下载：
+  - 进度回调在下载器与 Worker 两层单调化，回退单流/重试不再让 UI 进度倒退；
+  - 分段 `plan` 绑定总长、分片数、版本/tag、资产路径与 SHA-256，资产身份变化时自动丢弃旧分片；
+  - 单段 `Network`/`Timeout` 有限重试 2 次后才交给线路回退；
+  - 分片写入/目录初始化/组装 `IOException` 分别归类为 `FileUnavailable`，单流与分段空间预检按
+    实际峰值区分（单流 1× + 50MB，分段 2× + 50MB）；单流模式或关闭分段时清理残留 `.segments` 目录。
+- `startDownload` 成对清理 `installerLaunchedVersion` 与 `installerLaunchedVersionCode`；
+  `SharedPrefsUpdateStore` 的安装/下载关键标记（`installerLaunchedVersion*`、`downloadedVersion/Path`、
+  `consumedWorkId`）改用 `commit()` 同步落盘，降低拉起安装器后进程被杀导致的标记丢失。
+- `UpdateManager` 关键状态迁移（`startDownload`、`claimWorkEvent`、`failDownload`、`dismiss`、
+  `retry`、安装结果判定/同步、安装器结果落库）加 `@Synchronized`/同步块做最小串行化；
+  不跨挂起点持锁，完整 reducer/串行队列重构留到 0.5.0。
+- `downloadMirrors` 构造期校验 URL host 非空，拒绝 `https:///` 这类畸形前缀。
+- 文档：`SECURITY.md` 补充默认第三方镜像的信任链说明（无 API digest 时 `.sha256` 也可来自镜像，
+  最终兜底是安装前签名校验）与隐私提示；`INTEGRATION.md` 说明默认镜像的取舍与关闭方式。
+
 ### Added
 
 - 单链接多分片并行下载（可选）：`ReleaseKiteConfig.downloadSegments`（默认 `1` 关闭，范围
@@ -12,7 +35,8 @@
   存放在 `.part.segments` 目录（`segment-<i>` 文件长度即已下载进度），支持失败重试/跨进程
   断点续传；全部分片完成后重组为 `.part` 并做整文件 SHA-256 与大小校验。服务器忽略 Range
   返回 200 或文件过小时自动回退现有单流。`DownloadRequest` 新增 `segments`，Worker 输入
-  契约新增 `segments` 键。
+  契约新增 `segments` 键。分片 `plan` 绑定资产身份（版本/tag/路径/SHA），单段 `Network`/`Timeout`
+  有 2 次有限重试；进度回调单调递增；单段 IO 失败归类为 `FileUnavailable`。
 
 ## [0.3.0] - 2026-12-07
 

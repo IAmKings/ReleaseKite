@@ -1,7 +1,6 @@
 package io.github.releasekite.internal
 
 import android.content.Context
-import androidx.work.BackoffPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
@@ -14,7 +13,6 @@ import io.github.releasekite.core.UpdateDownloadScheduler
 import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.UpdateInfo
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -85,7 +83,14 @@ class WorkManagerUpdateDownloadScheduler(context: Context) : UpdateDownloadSched
     override fun observe(): Flow<DownloadWorkState> =
         workManager.getWorkInfosForUniqueWorkFlow(UpdateDownloadContract.UNIQUE_WORK)
             .map { infos ->
-                val work = infos.firstOrNull() ?: return@map DownloadWorkState()
+                // REPLACE 后旧的 WorkInfo 仍可能留在列表里；只映射当前绑定的 workId，
+                // 没有绑定（首次/旧数据）时才退回列表首项，避免旧 CANCELLED 覆盖新任务。
+                val boundId = runCatching { targets.boundWorkId() }.getOrNull()
+                val work = if (boundId != null) {
+                    infos.firstOrNull { it.id.toString() == boundId } ?: return@map DownloadWorkState()
+                } else {
+                    infos.firstOrNull() ?: return@map DownloadWorkState()
+                }
                 // target 读取失败（prefs 异常/损坏）不能终止状态流：降级为「无目标任务」。
                 val target = runCatching { targets.downloadTarget(work.id.toString()) }.getOrNull()
                 if (target == null) {
@@ -104,19 +109,12 @@ class WorkManagerUpdateDownloadScheduler(context: Context) : UpdateDownloadSched
 
     private fun buildWorkRequest(request: DownloadRequest): OneTimeWorkRequest =
         OneTimeWorkRequestBuilder<ReleaseKiteDownloadWorker>()
-            // 不加 Network/Storage 约束（回归 4c2a56c，见类注释）；仅保留指数退避。
+            // 不加 Network/Storage 约束（回归 4c2a56c，见类注释）。
+            // Worker 只返回 success/failure（不返回 retry），因此不配置不会生效的 backoff。
             .setInputData(UpdateDownloadContract.inputData(request))
-            .setBackoffCriteria(
-                BackoffPolicy.EXPONENTIAL,
-                BACKOFF_SECONDS,
-                TimeUnit.SECONDS,
-            )
             .addTag(UpdateDownloadContract.TAG)
             .build()
 
-    private companion object {
-        const val BACKOFF_SECONDS = 30L
-    }
 }
 
 /**

@@ -134,7 +134,9 @@ class App : Application() {
 - `repository` 必须匹配 `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`，否则构造 `ReleaseKiteConfig` 抛异常；
 - UA 默认由库生成（`ReleaseKite/<库版本> (<包名>)`），无需配置；
 - `downloadMirrors` 默认已包含大陆可用的公共代理（`ghfast.top` / `gh-proxy.com` / `ghproxy.net`），
-  直连失败才回退；传 `emptyList()` 关闭，注意镜像不覆盖 `api.github.com` 的版本检查；
+  直连失败才回退；传 `emptyList()` 关闭，注意镜像不覆盖 `api.github.com` 的版本检查。默认镜像仅在
+  下载资产时可见来源 IP/时间与仓库资产路径（不发送检查数据、安装 ID 或凭据），完整性最终由
+  整文件 SHA-256 + 安装前签名兜底，详见 [`SECURITY.md`](SECURITY.md)；
 - `downloadSegments` 默认 1（单流）；设为 2..16 可对同一 APK 链接按 Range 并发分片，分段进度
   落盘支持断点续传（详见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1）；
 - 其余节流/超时/缓存参数都有默认值，见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1。
