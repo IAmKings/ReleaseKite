@@ -11,7 +11,7 @@
 
 ## 0.5.0 当前迭代：架构收敛
 
-**状态：M1–M4 与 M5 的文档/本地全门禁完成（277 例）；0.5.0 版本号/tag/GitHub Release 待确认后发布。**
+**状态：R1–R5 与复审修复完成（测试 280 例），待全门禁/CI 复验；0.5.0 版本号/tag/GitHub Release 待确认后发布。**
 
 ### 目标
 
@@ -67,7 +67,7 @@
 - [x] **M2 取消与测试基础设施**：R3 S1（主动断连）、S2（并发 Mock 服务端）、S3（416/非法 Range/损坏分片等）。
 - [x] **M3 状态机串行化**：R4 事件队列/reducer 替换 `@Synchronized` 最小锁，补并发交错测试。
 - [x] **M4 更新源扩展**：R5 自定义 UpdateSource/API base + ETag/304；补单测与接入文档。
-- [ ] **M5 文档/门禁/发布（当前）**：文档同步、本地全门禁（277 例）与 CI/Docs site 已完成；0.5.0 版本号/tag/GitHub Release/JitPack/GitHub Packages 待确认后发布。
+- [ ] **M5 文档/门禁/发布（当前）**：文档同步、本地全门禁与 CI/Docs site（提交 `9c086b8`）已完成；复审修复后需复跑门禁；0.5.0 版本号/tag/GitHub Release/JitPack/GitHub Packages 待确认后发布。
 
 ### 0.5.0 进度记录
 
@@ -96,6 +96,14 @@
   lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验）。提交 `a4128cf` 已推送
   main，CI run `52306626139` 与 Docs site run `52306625988` 均 success。**0.5.0 版本号/tag/
   GitHub Release 尚未执行**，待确认后按 `skills/releasekite/references/maintainer.md` 发布。
+- **2026-12-28（复审修复）**：修复复审的两个硬性违规并补 304 语义：① `SafeHttpClient.openFollowingRedirects`
+  改为 suspend，逐跳 `responseCode` 经 `responseCodeCancellable()` 监听取消，取消/超时覆盖建连、
+  重定向与等响应头阶段；新增重定向响应头/分片响应头取消测试。② `UpdateManager` 的 store 写、
+  notifier、scheduler.cancel、日志、文件删除/清理全部改为 reducer 收集的 `Effects`，在释放
+  `transitionLock` 后按事件顺序执行；文件存在性检查移到 reducer 外。③ `GitHubUpdateSource` 收到 304
+  后仍重新拉取 `-update.json`，避免灰度/强制独立调整不生效；文档明确 `updateSource`/`releasesApiBase`
+  只改变版本发现、非 GitHub/私有资产需自定义调度器与 Worker/下载器。测试 280 例
+  （core 162 / Android 41 / Compose 77）。
 
 ## 0.4.0 定位
 

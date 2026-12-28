@@ -117,6 +117,8 @@ internal data class MockResponse(
     /** 仅测试用：大于 0 且 [chunkDelayMs] > 0 时按块慢速写出，用于取消/超时测试。 */
     val chunkSize: Int = 0,
     val chunkDelayMs: Long = 0L,
+    /** 仅测试用：写响应头前延迟（模拟建连/等响应头阶段阻塞）。 */
+    val headerDelayMs: Long = 0L,
 )
 
 internal class MockHttpsServer(
@@ -132,6 +134,7 @@ internal class MockHttpsServer(
 
     val requests: CopyOnWriteArrayList<RecordedRequest> = CopyOnWriteArrayList()
     private val clientSockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
+    private val workerThreads: MutableSet<Thread> = ConcurrentHashMap.newKeySet()
     @Volatile
     private var closed = false
     private val acceptThread: Thread = Thread({ acceptLoop() }, "b11-sse-mock-https").apply {
@@ -152,6 +155,7 @@ internal class MockHttpsServer(
             // S2：每个连接独立线程处理，使多分片并发请求、慢连接与取消互不阻塞。
             Thread({ handleConnection(socket) }, "mock-https-conn").apply {
                 isDaemon = true
+                workerThreads += this
                 start()
             }
         }
@@ -163,14 +167,17 @@ internal class MockHttpsServer(
                 s.soTimeout = 5_000
                 val request = readRequest(s.getInputStream())
                 requests += request
-                writeResponse(s.getOutputStream(), responder(request))
+                val response = responder(request)
+                if (response.headerDelayMs > 0L) Thread.sleep(response.headerDelayMs)
+                writeResponse(s.getOutputStream(), response)
             }
         } catch (e: IOException) {
             // 客户端取消/超时：忽略写失败（测试只关心 Provider 事件）
         } catch (e: InterruptedException) {
-            // 服务端关闭时中断慢速写出线程。
+            // 服务端关闭时中断慢速写出/延迟线程。
         } finally {
             clientSockets -= socket
+            workerThreads -= Thread.currentThread()
         }
     }
 
@@ -235,6 +242,8 @@ internal class MockHttpsServer(
         acceptThread.join(3_000)
         clientSockets.forEach { runCatching { it.close() } }
         clientSockets.clear()
+        workerThreads.forEach { it.interrupt() }
+        workerThreads.clear()
         TestTlsSupport.restoreClientDefaults(previousDefaults.first, previousDefaults.second)
     }
 

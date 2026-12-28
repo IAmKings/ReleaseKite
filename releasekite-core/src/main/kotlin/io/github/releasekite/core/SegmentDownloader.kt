@@ -40,7 +40,7 @@ internal class RangeUnsupportedException : Exception()
  */
 internal class SegmentDownloader(
     private val partVerifier: PartVerifier,
-    private val openConnection: (RouteAttempt, String?, Int, Int) -> HttpURLConnection,
+    private val openConnection: suspend (RouteAttempt, String?, Int, Int) -> HttpURLConnection,
 ) {
 
     suspend fun download(

@@ -202,8 +202,13 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
 
 - 状态只通过 `MutableStateFlow` 更新；所有迁移经 `dispatch(Event)` 单入口串行化（`transitionLock`），
   挂起/磁盘副作用在锁外执行，结果以事件回送；UI 线程不做 IO。
-- 下载器/源的重定向、HTTPS、host 白名单与 Range 统一由 `SafeHttpClient` 处理；单流、分片与
-  `.sha256` 的阻塞连接在读/等响应头期间监听取消，取消或整体超时立即 `disconnect` 在途连接。
+- 下载器/源的重定向、HTTPS、host 白名单与 Range 统一由 `SafeHttpClient` 处理；`openFollowingRedirects`
+  的每一跳 `responseCode` 通过 `responseCodeCancellable()` 监听取消，单流/分片/`.sha256` 的 body
+  读取再通过 `withDisconnectOnCancel` 监听；取消或整体超时在连接/等响应头/读 body 任阶段都立即
+  `disconnect` 在途连接。
+- `UpdateManager.dispatch(Event)` 在 `transitionLock` 内只执行 `reduce` 并收集 `Effects`，释放状态锁
+  后在 `eventLock` 内顺序执行外部副作用（store 写、notifier、scheduler.cancel、日志、文件删除）；
+  reducer 内不再执行磁盘/外部 I/O。`eventLock` 保持事件及副作用全局有序，`transitionLock` 仅保护状态。
 - `ReleaseKite.onForeground()/onBackground()`（由 `ReleaseKiteHost` 生命周期驱动，内部引用计数）
   维护 `UpdateEnvironment.isAppForeground`，决定下载完成后「自动安装」还是「发通知」；
   计数语义保证多 Activity 重叠时不会因某个 Activity 先 onStop 而误判后台。
@@ -215,10 +220,10 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 183 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 186 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
-   Host 生命周期/多分片下载/取消断连/并发 Mock 服务端/单入口 reducer/ETag 条件请求等），
-   当前总计 **277**（core 159 / Android 41 / Compose 77）。
+   Host 生命周期/多分片下载/取消断连（含建连与响应头）/并发 Mock 服务端/单入口 reducer/
+   ETag 条件请求与 304 元数据刷新等），当前总计 **280**（core 162 / Android 41 / Compose 77）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/
@@ -255,11 +260,13 @@ Activity（或根 Composable）
 
 - **配置层**：`ReleaseKiteConfig` 覆盖仓库、资产正则、校验/元数据后缀、镜像、UA、超时、
   自动检查/重试间隔、强制缓存时长等（见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1）。
-- **高级装配**：`UpdateManager` 构造器公开，可注入自定义 `UpdateSource`/`UpdateDownloader`/
-  `UpdateStore`/`UpdateDownloadScheduler` 等实现（例如企业内部源、不同的存储实现）。
-  `ReleaseKite.initialize` 也可直接传 `updateSource` 或 `releasesApiBase`（默认仍为匿名
-  api.github.com）；GitHub 源支持 ETag/304 条件请求，`UpdateStore` 的 ETag 方法有默认实现，
-  旧自定义存储无需改动即可编译。
+- **高级装配**：`UpdateManager` 构造器公开，可注入自定义 `UpdateSource`/`UpdateStore`/
+  `UpdateDownloadScheduler`/`UpdateInstaller` 等实现（注意：`UpdateManager` 构造器没有
+  `downloader` 参数，下载由 `UpdateDownloadScheduler` 的 Worker 负责）。`ReleaseKite.initialize`
+  也可直接传 `updateSource` 或 `releasesApiBase`（默认仍为匿名 api.github.com），但只改变版本发现；
+  内置 `HttpUpdateDownloader` 仍只接受 GitHub release 资产路径/镜像前缀且不携带鉴权头，
+  非 GitHub/私有资产需自定义调度器与 Worker/下载器。GitHub 源支持 ETag/304 条件请求，
+  `UpdateStore` 的 ETag 方法有默认实现，旧自定义存储无需改动即可编译。
 - **UI 定制**：`ReleaseKiteDialogStyle`（形状/容器色）与 `ReleaseKiteActions` 回调；
   也可以不用 `ReleaseKiteHost`，自行根据 `manager.state` 渲染（`ReleaseKiteUpdateDialog`
   是无状态的）。

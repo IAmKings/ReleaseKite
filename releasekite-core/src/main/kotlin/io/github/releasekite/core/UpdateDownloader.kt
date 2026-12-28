@@ -486,7 +486,7 @@ class HttpUpdateDownloader(
      * 镜像 host 必须在配置的镜像域内且 URL 必须包含本仓库 release 资产路径；
      * 重定向允许落在镜像域或 GitHub CDN（5f598bb）；测试可整体放宽到 testAllowedHosts。
      */
-    private fun openDownloadConnection(
+    private suspend fun openDownloadConnection(
         attempt: RouteAttempt,
         rangeHeader: String?,
         connectTimeoutMs: Int,

@@ -144,7 +144,9 @@ class App : Application() {
 ### 2.1 自定义更新源 / 私有 API base（0.5.0）
 
 默认使用匿名 `https://api.github.com/repos/<repository>/releases`，并自动按通道保存 ETag：
-第二次检查携带 `If-None-Match`，收到 `304` 时复用本地缓存（不消耗重复响应体，也不新增请求）。
+第二次检查携带 `If-None-Match`，收到 `304` 时复用 Release 缓存信息（不消耗重复响应体）；但
+`-update.json` 仍按 0.4.0 的语义重新拉取并应用，因此灰度/强制策略的独立调整会立即生效。
+保持缓存命中只需要一次 API 请求，响应体为空；元数据请求数量与 0.4.0 相同。
 国内镜像只回退 APK/元数据资产，不会代理 `api.github.com` 的版本检查。
 
 **只替换 API base**（GitHub Enterprise / 自建兼容 API，必须 `https://`）：
@@ -176,8 +178,19 @@ ReleaseKite.initialize(
 ```
 
 - `updateSource` 与 `releasesApiBase` 都是可选参数，首次 `initialize` 生效；重复初始化保持幂等返回首次实例；
-- 自定义 `UpdateSource` 的请求安全、鉴权与缓存策略由宿主负责；`apkUrl` 仍会经过下载器的
-  HTTPS/host 白名单校验（非 GitHub 域需另行使用自定义 `UpdateDownloader`/`UpdateManager` 高级装配）；
+- `updateSource` / `releasesApiBase` **只改变版本发现（Check）路径**；`ReleaseKite.initialize` 仍使用内置的
+  `WorkManagerUpdateDownloadScheduler` + `HttpUpdateDownloader`。下载器只接受 `https://github.com` 上
+  本仓库的 release 资产路径（以及 `config.downloadMirrors` 的镜像前缀），且不附带鉴权头，因此：
+  - 自定义源若返回 GitHub 托管的 `apkUrl`，可直接使用；
+  - **Gitee / 企业内网 / 私有仓库等非 GitHub 资产地址不会通过内置下载器**，会得到
+    `IncompleteRelease`（路径/host 校验失败），私有仓库也没有内置 token 支持；
+  - 需要自定义下载/鉴权时，必须**高级装配**：自行构造 `UpdateManager`（传入自定义 `UpdateSource`、
+    `UpdateStore`、`UpdateEnvironment`），并使用自定义 `UpdateDownloadScheduler`（其 WorkRequest
+    指向宿主自己的 Worker，Worker 内调用自定义 `UpdateDownloader` 或直接实现下载/校验/落盘），
+    而不是调用 `ReleaseKite.initialize`。`UpdateManager` 构造器没有 `downloader` 参数；下载由
+    `UpdateDownloadScheduler`/Worker 负责。默认 `HttpUpdateDownloader` 可作为 GitHub 兼容资产实现的参考；
+- 自定义 `UpdateSource` 的请求安全、鉴权与缓存策略由宿主负责；签名/包名/versionCode 校验仍应在
+  安装前由宿主 `ApkValidator`（默认 `AndroidApkValidator`）执行；
 - 自定义 `UpdateStore` 如需跨进程 ETag，可实现新增的 `cachedEtag(channel)` /
   `saveCachedEtag(channel, etag)`；接口提供默认实现，旧自定义 Store 不改也能编译（仅不做条件请求）。
 

@@ -7,6 +7,7 @@ import io.github.releasekite.core.testing.MockHttpsServer
 import io.github.releasekite.core.testing.MockResponse
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -19,7 +20,7 @@ class SafeHttpClientTest {
         URL(server.baseUrl(url.path)).openConnection() as HttpURLConnection
     }
 
-    private fun assertIncompleteRelease(block: () -> Unit) {
+    private suspend fun assertIncompleteRelease(block: suspend () -> Unit) {
         val error = try {
             block()
             null
@@ -31,7 +32,7 @@ class SafeHttpClientTest {
     }
 
     @Test
-    fun followsRelativeRedirectAndInjectsHeadersOnEveryHop() {
+    fun followsRelativeRedirectAndInjectsHeadersOnEveryHop() = runBlocking {
         MockHttpsServer { request ->
             when (request.path) {
                 "/start" -> MockResponse(302, "", headers = mapOf("Location" to "/final"))
@@ -64,7 +65,7 @@ class SafeHttpClientTest {
     }
 
     @Test
-    fun rejectsNonHttpsAndHostOutsideWhitelistBeforeConnecting() {
+    fun rejectsNonHttpsAndHostOutsideWhitelistBeforeConnecting() = runBlocking {
         MockHttpsServer { MockResponse(200, "should-not-be-read") }.use { server ->
             val httpClient = client(server)
             assertIncompleteRelease {
@@ -90,7 +91,7 @@ class SafeHttpClientTest {
     }
 
     @Test
-    fun rejectsRedirectToHostOutsideRedirectWhitelist() {
+    fun rejectsRedirectToHostOutsideRedirectWhitelist() = runBlocking {
         MockHttpsServer { request ->
             if (request.path == "/start") {
                 MockResponse(302, "", headers = mapOf("Location" to "https://evil.example/next"))
@@ -112,7 +113,7 @@ class SafeHttpClientTest {
     }
 
     @Test
-    fun returnsNotModifiedWithoutTreatingItAsRedirect() {
+    fun returnsNotModifiedWithoutTreatingItAsRedirect() = runBlocking {
         MockHttpsServer { request ->
             if (request.headers["if-none-match"] == "\"v1\"") {
                 MockResponse(304, "")
@@ -148,7 +149,7 @@ class SafeHttpClientTest {
     }
 
     @Test
-    fun rejectsRedirectLoopAfterMaxRedirects() {
+    fun rejectsRedirectLoopAfterMaxRedirects() = runBlocking {
         MockHttpsServer { MockResponse(302, "", headers = mapOf("Location" to "/loop")) }.use { server ->
             assertIncompleteRelease {
                 client(server).openFollowingRedirects(
@@ -164,7 +165,7 @@ class SafeHttpClientTest {
     }
 
     @Test
-    fun initialValidatorOnlyAppliesToFirstHop() {
+    fun initialValidatorOnlyAppliesToFirstHop() = runBlocking {
         val validated = mutableListOf<String>()
         MockHttpsServer { request ->
             if (request.path == "/start") {

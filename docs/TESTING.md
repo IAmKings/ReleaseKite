@@ -13,7 +13,7 @@
 | Compose UI | `releasekite-compose/src/test` | Robolectric + `createComposeRule` | 弹窗各 phase/按钮/取消规则/testTag、设置行、设置区、中英文案、格式化 |
 | 真机 | 宿主应用（或接入发布链路的 sample） | 人工 | 系统安装器、未知来源权限、通知、弱网/镜像、跨进程续传、OEM 差异 |
 
-## 2. 自动化矩阵（当前 277 个用例 = 94 个迁移 + 183 个新增）
+## 2. 自动化矩阵（当前 280 个用例 = 94 个迁移 + 186 个新增）
 
 ### 2.1 迁移用例（94，逐条对应 ZhiBox 行为，详见 [`MIGRATION_ZHIBOX.md`](MIGRATION_ZHIBOX.md)）
 
@@ -29,7 +29,7 @@
 | `:releasekite` `SharedPrefsUpdateStoreTest` | 2 | 缓存元数据 save→read 往返、旧缓存无 schema 标记未知、target prefs 独立绑定/恢复 |
 | `:releasekite-compose` `ReleaseKiteUpdateDialogTest` | 10 | 弹窗 5 态、强制/失败逃生、设置行状态、testTag、空 notes、按钮回调 |
 
-### 2.2 新增用例（183，ReleaseKite 泛化、加固与 UI 细节）
+### 2.2 新增用例（186，ReleaseKite 泛化、加固与 UI 细节）
 
 | 测试类 | 数量 | 覆盖 |
 |---|---|---|
@@ -37,7 +37,7 @@
 | `:releasekite-core` `InMemoryUpdateStoreTest` | 7 | 测试 store 的接口契约（默认值/可初始化/缓存时间/routeHealth 替换、按通道 ETag 与 clearCache 清理） |
 | `:releasekite-core` `SafeHttpClientTest` | 7 | 统一安全 HTTP：相对重定向、逐跳 host 白名单、Range/Accept/UA 头注入、镜像 host 归一化、最多 5 跳、304 不当作重定向、仅首跳校验器 |
 | `:releasekite-core` `UpdateConfigGeneralizationTest` | 12 | 自定义 APK pattern/checksum/metadata 后缀、可选 checksum（大小校验）、自定义超时/间隔、UA/镜像透传 |
-| `:releasekite-core` `UpdateApiAndDownloaderTest` 新增部分 | 25 | 安全链负向、超时/取消语义、单链接多分片（重组/续传/回退/失效/重试/进度单调/清理/空间/只读目录）；0.5.0 新增并发服务端、真正并行分片、416/缺失/非法 `Content-Range` 回退单流、损坏分片重下、SHA 失败清理分段、慢速单流/分片取消断连、ETag `If-None-Match`/304 复用缓存与无缓存 304 失败 |
+| `:releasekite-core` `UpdateApiAndDownloaderTest` 新增部分 | 28 | 安全链负向、超时/取消语义、单链接多分片（重组/续传/回退/失效/重试/进度单调/清理/空间/只读目录）；0.5.0 新增并发服务端、真正并行分片、416/缺失/非法 `Content-Range` 回退单流、损坏分片重下、SHA 失败清理分段、慢速单流/分片取消断连、**建连/重定向/响应头阶段取消断连**、ETag `If-None-Match`/304 复用缓存、**304 后刷新 `-update.json`** 与无缓存 304 失败 |
 | `:releasekite-core` `AppUpdateManagerTest` | 17 | 下载终态从 store 刷新 `routeHealth`；后台完成通知；NoRelease 撤回强制缓存；恢复下载失败保持强制；禁用 Beta 不展示旧 Beta 缓存；冷启动/恢复身份竞争；状态管道异常恢复；看门狗/代际回归；安装结果可观测；并发 startDownload 仅入队一次；0.5.0 新增强制校验结果不得覆盖下载态、校验中并发 `onAppResumed` 不重复安装 |
 | `:releasekite` `SharedPrefsUpdateStoreTest` | 6 | `cache_meta_schema`/`cached_at` 持久化清理、`cached_meta_url`、target prefs 绑定与不串版本、安装器标记原子持久化与清理、按通道 ETag 持久化与 `clearCache` 清除 |
 | `:releasekite` `UpdateDownloadContractTest` | 6 | Worker input/output 键、失败固定字符串编解码（逐类型 wire code）、缺 version 快速失败、常量对齐契约 |
@@ -219,10 +219,10 @@ CI（`.github/workflows/ci.yml`）在每次 push/PR 执行：JDK 21 + Android SD
 
 ## 6. 当前自动化基线（0.5.0 开发中）
 
-- `:releasekite-core:test`：159 例（纯 JVM，秒级；0.5.0 新增 20 例：SafeHttpClient 7、下载器/ETag 10、UpdateManager 2、InMemoryStore 1）
+- `:releasekite-core:test`：162 例（纯 JVM，秒级；0.5.0 新增 23 例：SafeHttpClient 7、下载器/ETag 13、UpdateManager 2、InMemoryStore 1）
 - `:releasekite:testDebugUnitTest`：41 例（Robolectric/WorkManager；0.5.0 新增 3 例：SharedPrefs ETag、facade 注入/API base）
 - `:releasekite-compose:testDebugUnitTest`：77 例（Robolectric Compose，中英双语）；
-- 合计 277 例，0 失败为门禁。
+- 合计 280 例，0 失败为门禁。
 
 > 用例数随实现演进可能增加；以测试源码中的 `@Test` 计数与 CI 报告为准。
 

@@ -107,7 +107,9 @@ class GitHubUpdateSource(
                         connection.getHeaderField("ETag")?.takeIf { it.isNotBlank() }?.let { etag ->
                             store.saveCachedEtag(channel, etag)
                         }
-                        Result.success(cached)
+                        // 304 只省略 Release 响应体；-update.json 仍需按 0.4.0 语义重新拉取，
+                        // 否则 API ETag 未变时灰度/强制元数据的独立调整不会生效。
+                        Result.success(applyReleaseMeta(cached))
                     }
                 }
 
@@ -158,7 +160,7 @@ class GitHubUpdateSource(
      * 读取 Release 资产中的 `*-update.json`（灰度/强制元数据）。
      * 失败时不阻断更新：保持 100% / 非强制默认值。
      */
-    private fun applyReleaseMeta(info: UpdateInfo): UpdateInfo {
+    private suspend fun applyReleaseMeta(info: UpdateInfo): UpdateInfo {
         val metaUrl = info.metaUrl ?: return info
         val direct = runCatching { URL(metaUrl) }.getOrNull() ?: return info
         if (!direct.protocol.equals("https", ignoreCase = true)) return info
@@ -202,7 +204,7 @@ class GitHubUpdateSource(
      * 读取元数据（`-update.json`）响应体：走 [SafeHttpClient] 的同址重定向/逐跳白名单规则，
      * 失败/非 2xx/坏 redirect 返回 null，由调用方继续尝试镜像（68d06f0）。
      */
-    private fun fetchMetaFollowingRedirects(start: URL, initialMirrored: Boolean): String? {
+    private suspend fun fetchMetaFollowingRedirects(start: URL, initialMirrored: Boolean): String? {
         var connection: HttpURLConnection? = null
         return try {
             connection = httpClient.openFollowingRedirects(

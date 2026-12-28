@@ -281,6 +281,62 @@ class UpdateApiAndDownloaderTest {
     }
 
     @Test
+    fun api_304StillRefreshesMetadataAsset() = runBlocking {
+        var rollout = 10
+        val releaseWithMeta = """
+            {
+              "tag_name": "v0.1.7", "name": "ZhiBox v0.1.7", "draft": false,
+              "prerelease": false, "published_at": "2026-10-27T00:00:00Z",
+              "html_url": "https://github.com/IAmKings/ZhiBox/releases/tag/v0.1.7",
+              "body": "- 更新",
+              "assets": [
+                {"name": "zhibox-0.1.7-abc-release-signed.apk", "size": 9,
+                 "browser_download_url": "https://github.com/IAmKings/ZhiBox/releases/download/v0.1.7/zhibox-0.1.7-abc-release-signed.apk",
+                 "digest": "sha256:${"a".repeat(64)}"},
+                {"name": "zhibox-0.1.7-abc-update.json", "size": 100,
+                 "browser_download_url": "https://github.com/meta/update.json"}
+              ]
+            }
+        """.trimIndent()
+        MockHttpsServer { request ->
+            when {
+                request.path.startsWith("/repos/") -> {
+                    if (request.headers["if-none-match"] == "\"v1\"") {
+                        MockResponse(304, "")
+                    } else {
+                        MockResponse(200, releaseWithMeta, headers = mapOf("ETag" to "\"v1\""))
+                    }
+                }
+                request.path.startsWith("/meta/update.json") ->
+                    MockResponse(200, """{"schema":1,"rolloutPercent":$rollout}""")
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            val store = InMemoryUpdateStore()
+            val api = GitHubUpdateSource(
+                config = config,
+                releasesApiBase = server.baseUrl("/repos/IAmKings/ZhiBox/releases"),
+                openConnection = connectionFactory(server),
+                store = store,
+            )
+            val first = api.fetchLatest().getOrThrow()
+            assertEquals(10, first.rolloutPercent)
+            store.saveCached(first)
+
+            rollout = 80
+            val second = api.fetchLatest().getOrThrow()
+            assertEquals("0.1.7", second.versionName)
+            assertEquals(
+                "304 后仍应重新拉取 -update.json 并应用新灰度",
+                80,
+                second.rolloutPercent,
+            )
+            assertEquals(1, server.requests.count { it.headers["if-none-match"] == "\"v1\"" })
+            assertEquals(2, server.requests.count { it.path.startsWith("/meta/update.json") })
+        }
+    }
+
+    @Test
     fun api_withoutCachedInfoDoesNotSendConditionalRequestAndHandles304AsParseFailure() = runBlocking {
         MockHttpsServer { MockResponse(304, "") }.use { server ->
             val store = InMemoryUpdateStore().apply { saveCachedEtag(UpdateChannel.STABLE, "\"stale\"") }
@@ -1442,6 +1498,118 @@ class UpdateApiAndDownloaderTest {
                 val part = File(dir, "releasekite-0.1.7.apk.part")
                 assertTrue("取消后应保留 .part 供续传", part.isFile && part.length() > 0L)
                 assertFalse("取消后不得留下目标 APK", File(dir, "releasekite-0.1.7.apk").exists())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloader_cancellationDuringRedirectResponseHeadersDisconnectsPromptly() = runBlocking {
+        val dir = createTempDir("update-dl-cancel-headers-redirect")
+        try {
+            MockHttpsServer { request ->
+                when (request.path) {
+                    "/start" -> MockResponse(302, "", headers = mapOf("Location" to "/slow"))
+                    "/slow" -> MockResponse(
+                        200,
+                        "late-body",
+                        "application/octet-stream",
+                        headerDelayMs = 5_000L,
+                    )
+                    else -> MockResponse(404, "")
+                }
+            }.use { server ->
+                val captured = AtomicReference<Throwable?>()
+                val downloader = HttpUpdateDownloader(
+                    config = config,
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                val job = launch(Dispatchers.Default) {
+                    try {
+                        downloader.download(
+                            info = testInfo(
+                                apkUrl = server.baseUrl("/start"),
+                                size = "late-body".length.toLong(),
+                                sha = sha256("late-body".toByteArray()),
+                            ),
+                            targetDir = dir,
+                            filePrefix = "releasekite",
+                        )
+                    } catch (t: Throwable) {
+                        captured.set(t)
+                    }
+                }
+                try {
+                    // /slow 已被服务端读取并进入 headerDelay：客户端此时阻塞在重定向后的 responseCode。
+                    withTimeout(5_000L) {
+                        while (server.requests.none { it.path == "/slow" }) delay(5)
+                    }
+                    val cancelAt = System.nanoTime()
+                    job.cancel()
+                    withTimeout(2_000L) { job.join() }
+                    val elapsedMs = (System.nanoTime() - cancelAt) / 1_000_000
+                    assertTrue("等待响应头阶段取消应迅速断连，实际 ${elapsedMs}ms", elapsedMs < 1_500)
+                } finally {
+                    job.cancel()
+                }
+                assertTrue("取消应原样抛出：${captured.get()}", captured.get() is CancellationException)
+                assertFalse(File(dir, "releasekite-0.1.7.apk").exists())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloader_cancellationDuringSegmentResponseHeadersDisconnectsPromptly() = runBlocking {
+        val dir = createTempDir("update-dl-cancel-headers-segments")
+        try {
+            MockHttpsServer {
+                MockResponse(
+                    206,
+                    "late",
+                    "application/octet-stream",
+                    headers = mapOf("Content-Range" to "bytes 0-0/${largePayload.size}"),
+                    headerDelayMs = 5_000L,
+                )
+            }.use { server ->
+                val captured = AtomicReference<Throwable?>()
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(downloadSegments = 4),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                val job = launch(Dispatchers.Default) {
+                    try {
+                        downloader.download(
+                            info = testInfo(
+                                apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                                size = largePayload.size.toLong(),
+                                sha = sha256(largePayload),
+                            ),
+                            targetDir = dir,
+                            filePrefix = "releasekite",
+                        )
+                    } catch (t: Throwable) {
+                        captured.set(t)
+                    }
+                }
+                try {
+                    withTimeout(5_000L) {
+                        while (server.requests.isEmpty()) delay(5)
+                    }
+                    val cancelAt = System.nanoTime()
+                    job.cancel()
+                    withTimeout(2_000L) { job.join() }
+                    val elapsedMs = (System.nanoTime() - cancelAt) / 1_000_000
+                    assertTrue("分片等待响应头阶段取消应迅速断连，实际 ${elapsedMs}ms", elapsedMs < 1_500)
+                } finally {
+                    job.cancel()
+                }
+                assertTrue("取消应原样抛出：${captured.get()}", captured.get() is CancellationException)
+                assertFalse(File(dir, "releasekite-0.1.7.apk").exists())
             }
         } finally {
             dir.deleteRecursively()

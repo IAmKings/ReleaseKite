@@ -75,6 +75,9 @@ class UpdateManager(
 
     // 以下字段只允许在 transitionLock 内（即 dispatch/reduce）读写。
     private val transitionLock = Any()
+    // 串行化「事件状态迁移 + 该事件产生的副作用」，保证副作用按事件顺序执行；
+    // 副作用本身在 transitionLock 之外执行，不阻塞状态机。
+    private val eventLock = Any()
     private var taskId = 0L
     private var checkJob: Job? = null
     private var verifyCachedJob: Job? = null
@@ -141,6 +144,9 @@ class UpdateManager(
             val info: UpdateInfo?,
             val apkPath: String?,
             val workId: String?,
+            val pendingPath: String?,
+            val pendingFileExists: Boolean,
+            val candidateExists: Boolean,
         ) : Event
         data class DownloadVerificationFailed(
             val info: UpdateInfo,
@@ -152,7 +158,11 @@ class UpdateManager(
         data class InstallerLaunched(val info: UpdateInfo) : Event
         data class InstallerPermissionRequired(val info: UpdateInfo) : Event
         data class InstallerFailed(val info: UpdateInfo, val failure: UpdateFailure) : Event
-        data object PrepareInstallPending : Event
+        data class PrepareInstallPending(
+            val version: String,
+            val path: String,
+            val fileExists: Boolean,
+        ) : Event
         data class PendingVerificationFailed(val info: UpdateInfo, val failure: UpdateFailure) : Event
         data class PendingNeedsInstallPermission(val info: UpdateInfo) : Event
         data object Dismiss : Event
@@ -172,17 +182,44 @@ class UpdateManager(
         val workId: String?,
     )
 
+    private data class AppResumedAction(
+        val checkInstallPermission: Boolean,
+        val resolvePending: Boolean,
+    )
+
     private sealed interface InstallPendingPlan {
         data object None : InstallPendingPlan
         data class Verify(val info: UpdateInfo, val file: File) : InstallPendingPlan
     }
 
-    /** 单一串行状态入口：同一时刻只有一个线程执行 [reduce]；事件处理保持 reentrant。 */
-    private fun dispatch(event: Event): Any? = synchronized(transitionLock) {
-        reduce(event)
+    /** 单个事件产生的副作用（磁盘/存储/通知/调度器/日志），在状态锁之外执行。 */
+    private class Effects {
+        private val actions = mutableListOf<() -> Unit>()
+
+        fun add(action: () -> Unit) {
+            actions += action
+        }
+
+        fun run() {
+            actions.forEach { it() }
+        }
     }
 
-    private fun reduce(event: Event): Any? {
+    /**
+     * 单一串行事件入口：
+     * 1. `transitionLock` 内只执行 [reduce]（纯状态迁移并收集副作用）；
+     * 2. 释放状态锁后，在 `eventLock` 内按顺序执行副作用，保证事件及其副作用全局有序。
+     */
+    private fun dispatch(event: Event): Any? = synchronized(eventLock) {
+        val effects = Effects()
+        val result = synchronized(transitionLock) {
+            reduce(event, effects)
+        }
+        effects.run()
+        result
+    }
+
+    private fun reduce(event: Event, effects: Effects): Any? {
         when (event) {
         Event.Init -> {
             _state.update {
@@ -195,14 +232,14 @@ class UpdateManager(
             }
         }
 
-        Event.ResolveInstallerOutcome -> return reduceResolveInstallerOutcome()
+        Event.ResolveInstallerOutcome -> return reduceResolveInstallerOutcome(effects)
         Event.IsDownloadInProgress -> return isDownloadInProgressPhase(_state.value.phase)
 
         is Event.StartCheck -> startCheckInternal(event.trigger)
         Event.CheckNow -> checkNowInternal()
 
         is Event.SetAutoCheckEnabled -> {
-            store.autoCheckEnabled = event.enabled
+            effects.add { store.autoCheckEnabled = event.enabled }
             _state.update { it.copy(autoCheckEnabled = event.enabled) }
         }
 
@@ -211,18 +248,20 @@ class UpdateManager(
             // Beta 通道被配置关闭时忽略切换（配置是最终事实来源）。
             if (channel == UpdateChannel.BETA && !config.betaChannelEnabled) return null
             if (store.channel == channel) return null
-            store.channel = channel
-            store.clearCache()
-            store.lastSuccessAtMillis = 0L
-            store.lastAttemptAtMillis = 0L
-            store.dismissedVersion = null
+            effects.add {
+                store.channel = channel
+                store.clearCache()
+                store.lastSuccessAtMillis = 0L
+                store.lastAttemptAtMillis = 0L
+                store.dismissedVersion = null
+            }
             taskId++
             checkJob?.cancel()
             _state.update { it.copy(channel = channel, phase = UpdatePhase.Idle) }
         }
 
         Event.ResetRouteHealth -> {
-            store.updateRouteHealth(emptyMap())
+            effects.add { store.updateRouteHealth(emptyMap()) }
             _state.update { it.copy(routeHealth = emptyMap()) }
         }
 
@@ -274,9 +313,13 @@ class UpdateManager(
             if (event.id != taskId) return null
             event.result.fold(
                 onSuccess = { info ->
-                    store.lastSuccessAtMillis = clock()
-                    store.lastAttemptAtMillis = clock()
-                    store.saveCached(info)
+                    val nowSuccess = clock()
+                    val nowAttempt = clock()
+                    effects.add {
+                        store.lastSuccessAtMillis = nowSuccess
+                        store.lastAttemptAtMillis = nowAttempt
+                        store.saveCached(info)
+                    }
                     // 新检查结果代表新一轮更新：清空上一次强制更新的失败计数。
                     downloadFailureCount = 0
                     val newer = isNewerVersion(info.versionName, environment.currentVersionName)
@@ -284,7 +327,7 @@ class UpdateManager(
                     val eligible = UpdateRollout.isEligible(store.installId, info)
                     val phase = when {
                         !newer -> {
-                            store.clearCache()
+                            effects.add { store.clearCache() }
                             UpdatePhase.UpToDate(event.trigger, environment.currentVersionName)
                         }
                         // 强制更新优先于「用户取消过该版本」与灰度分桶。
@@ -309,9 +352,15 @@ class UpdateManager(
                 },
                 onFailure = { error ->
                     val failure = (error as? UpdateException)?.failure ?: UpdateFailure.Network
-                    store.lastAttemptAtMillis = clock()
-                    if (failure == UpdateFailure.NoRelease) store.clearCache()
-                    val fallbackCached = if (event.trigger == UpdateTrigger.AUTO) {
+                    val attemptNow = clock()
+                    effects.add {
+                        store.lastAttemptAtMillis = attemptNow
+                        if (failure == UpdateFailure.NoRelease) store.clearCache()
+                    }
+                    // NoRelease 的 clearCache 已在副作用中排队；本次 fallback 读取必须按清空后处理。
+                    val fallbackCached = if (event.trigger == UpdateTrigger.AUTO &&
+                        failure != UpdateFailure.NoRelease
+                    ) {
                         store.cachedInfo()?.takeIf {
                             isNewerVersion(it.versionName, environment.currentVersionName)
                         }
@@ -350,50 +399,59 @@ class UpdateManager(
             if (event.id != taskId) return null
             if (_state.value.phase !is UpdatePhase.Available) return null
             event.result.onSuccess { latest ->
-                store.lastSuccessAtMillis = clock()
-                store.lastAttemptAtMillis = clock()
+                val nowSuccess = clock()
+                val nowAttempt = clock()
+                effects.add {
+                    store.lastSuccessAtMillis = nowSuccess
+                    store.lastAttemptAtMillis = nowAttempt
+                }
                 val newer = isNewerVersion(latest.versionName, environment.currentVersionName)
                 val forced = UpdateRollout.isForced(latest, environment.currentVersionName)
                 val eligible = UpdateRollout.isEligible(store.installId, latest)
                 val phase = when {
                     !newer -> {
-                        store.clearCache()
+                        effects.add { store.clearCache() }
                         UpdatePhase.UpToDate(UpdateTrigger.AUTO, environment.currentVersionName)
                     }
 
                     forced -> {
-                        store.saveCached(latest)
+                        effects.add { store.saveCached(latest) }
                         UpdatePhase.Available(UpdateTrigger.AUTO, latest, forced = true)
                     }
 
                     !eligible -> {
-                        store.saveCached(latest)
+                        effects.add { store.saveCached(latest) }
                         UpdatePhase.RolloutPending(latest, latest.rolloutPercent)
                     }
 
                     else -> {
-                        store.saveCached(latest)
+                        effects.add { store.saveCached(latest) }
                         UpdatePhase.Available(UpdateTrigger.AUTO, latest)
                     }
                 }
                 _state.update { it.copy(phase = phase, lastCheckAtMillis = clock()) }
             }.onFailure { error ->
-                // 先持久化失败尝试时间（节流；与源 `store.lastAttemptAtMillis = clock()` 一致）。
-                store.lastAttemptAtMillis = clock()
+                // 先取失败尝试时间：clock 是宿主回调，必须在 phase 守卫之前求值（与 0.4.0 一致，
+                // 也覆盖“clock 期间用户切到下载态”的真实竞态窗口）。
+                val attemptNow = clock()
                 // 深审 P1：NoRelease（Release 已删除/回滚）应撤销缓存强制提示；
                 // 但 verify 在途期间用户可能已开始下载/进入待安装/校验，此时清缓存或置 Idle 会
                 // 覆盖真实下载态——只有仍停留在 Available（强制提示本身）才允许关闭。
-                if ((error as? UpdateException)?.failure == UpdateFailure.NoRelease &&
-                    _state.value.phase is UpdatePhase.Available
-                ) {
-                    store.clearCache()
+                val releaseUnavailable = (error as? UpdateException)?.failure == UpdateFailure.NoRelease
+                val shouldClear = releaseUnavailable && _state.value.phase is UpdatePhase.Available
+                effects.add {
+                    // 先持久化失败尝试时间（节流；与源 `store.lastAttemptAtMillis = clock()` 一致）。
+                    store.lastAttemptAtMillis = attemptNow
+                    if (shouldClear) store.clearCache()
+                }
+                if (shouldClear) {
                     _state.update { it.copy(phase = UpdatePhase.Idle) }
                 }
                 // 离线/其它网络异常：保留缓存强制，退避窗口内不再重复后台校验（手动检查不受限）。
             }
         }
 
-        Event.StartDownload -> startDownloadInternal()
+        Event.StartDownload -> startDownloadInternal(effects)
 
         is Event.BindWork -> return if (event.generation == downloadGeneration) {
             activeDownloadWorkId = event.workId
@@ -404,9 +462,9 @@ class UpdateManager(
 
         is Event.AfterEnqueue -> {
             if (event.generation != downloadGeneration) {
-                event.workId?.let { scheduler.cancel(it) }
+                event.workId?.let { id -> effects.add { scheduler.cancel(id) } }
             } else if (_state.value.phase !is UpdatePhase.Downloading) {
-                event.workId?.let { scheduler.cancel(it) }
+                event.workId?.let { id -> effects.add { scheduler.cancel(id) } }
                 activeDownloadWorkId = null
             }
         }
@@ -415,16 +473,16 @@ class UpdateManager(
 
         is Event.EnqueueFailed -> {
             if (event.generation != downloadGeneration) return null
-            environment.log("更新下载入队失败", event.error)
+            effects.add { environment.log("更新下载入队失败", event.error) }
             cancelDownloadWatchdog()
             activeDownloadWorkId = null
             downloadActiveInProcess = false
             if (_state.value.phase is UpdatePhase.Downloading) {
-                failDownloadInternal(event.info, UpdateFailure.Network)
+                failDownloadInternal(event.info, UpdateFailure.Network, effects)
             }
         }
 
-        is Event.WorkState -> return reduceWorkState(event.work)
+        is Event.WorkState -> return reduceWorkState(event.work, effects)
 
         is Event.WatchdogFired -> {
             if (event.generation != downloadGeneration) return null
@@ -433,11 +491,11 @@ class UpdateManager(
                 // 避免不可取消的「0%」界面卡死（4c2a56c）。先使代际失效，迟到的入队结果只能清理自己。
                 downloadGeneration++
                 val currentId = event.workId ?: activeDownloadWorkId
-                scheduler.cancel(currentId)
+                effects.add { scheduler.cancel(currentId) }
                 activeDownloadWorkId = null
                 downloadActiveInProcess = false
-                environment.log("更新下载启动看门狗超时：$currentId")
-                failDownloadInternal(event.info, UpdateFailure.Timeout)
+                effects.add { environment.log("更新下载启动看门狗超时：$currentId") }
+                failDownloadInternal(event.info, UpdateFailure.Timeout, effects)
             }
         }
 
@@ -445,45 +503,50 @@ class UpdateManager(
             event.info,
             event.apkPath,
             event.workId,
+            event.pendingPath,
+            event.pendingFileExists,
+            event.candidateExists,
+            effects,
         )
 
         is Event.DownloadVerificationFailed -> {
-            if (event.workId != null) store.consumedWorkId = event.workId
-            failDownloadInternal(event.info, event.failure)
+            if (event.workId != null) effects.add { store.consumedWorkId = event.workId }
+            failDownloadInternal(event.info, event.failure, effects)
         }
 
-        is Event.DownloadStoreFailed -> failDownloadInternal(event.info, UpdateFailure.FileUnavailable)
+        is Event.DownloadStoreFailed ->
+            failDownloadInternal(event.info, UpdateFailure.FileUnavailable, effects)
 
         is Event.DownloadCompletedInBackground -> {
-            notifier.notifyDownloadComplete(event.info)
+            effects.add { notifier.notifyDownloadComplete(event.info) }
             _state.update { it.copy(phase = UpdatePhase.Idle) }
         }
 
         is Event.InstallerLaunched -> {
-            clearPendingInstall()
+            clearPendingInstall(effects)
             _state.update { it.copy(phase = UpdatePhase.Idle) }
         }
 
         is Event.InstallerPermissionRequired ->
             _state.update { it.copy(phase = UpdatePhase.NeedInstallPermission(event.info)) }
 
-        is Event.InstallerFailed -> failDownloadInternal(event.info, event.failure)
+        is Event.InstallerFailed -> failDownloadInternal(event.info, event.failure, effects)
 
-        Event.PrepareInstallPending -> return prepareInstallPending()
+        is Event.PrepareInstallPending -> return prepareInstallPending(event, effects)
 
         is Event.PendingVerificationFailed -> {
-            clearPendingInstall()
-            failDownloadInternal(event.info, event.failure)
+            clearPendingInstall(effects)
+            failDownloadInternal(event.info, event.failure, effects)
         }
 
         is Event.PendingNeedsInstallPermission ->
             _state.update { it.copy(phase = UpdatePhase.NeedInstallPermission(event.info)) }
 
-        Event.Dismiss -> reduceDismiss()
+        Event.Dismiss -> reduceDismiss(effects)
 
-        Event.Retry -> reduceRetry()
+        Event.Retry -> reduceRetry(effects)
 
-            Event.OnAppResumed -> reduceAppResumed()
+            Event.OnAppResumed -> return reduceAppResumed()
         }
         return Unit
     }
@@ -596,15 +659,17 @@ class UpdateManager(
         dispatch(Event.StartDownload)
     }
 
-    /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
-    private fun startDownloadInternal() {
+    /** 仅允许在 reducer 内调用（已持有 transitionLock）；外部副作用写入 [effects]。 */
+    private fun startDownloadInternal(effects: Effects) {
         val available = _state.value.phase as? UpdatePhase.Available ?: return
         val info = available.info
-        notifier.prepare()
-        clearPendingInstall()
-        store.installerLaunchedVersion = null
-        store.installerLaunchedVersionCode = null
-        store.consumedWorkId = null
+        effects.add { notifier.prepare() }
+        clearPendingInstall(effects)
+        effects.add {
+            store.installerLaunchedVersion = null
+            store.installerLaunchedVersionCode = null
+            store.consumedWorkId = null
+        }
         activeForced = available.forced
         downloadActiveInProcess = true
         activeDownloadWorkId = null
@@ -618,36 +683,38 @@ class UpdateManager(
         val generation = ++downloadGeneration
         // 进入下载态立即武装启动看门狗（不能等 WAITING 回调，异步入队失败时也要能恢复）。
         armDownloadWatchdog(info, workId = null, generation = generation)
-        scope.launch {
-            var boundWorkId: String? = null
-            try {
-                scheduler.enqueue(
-                    DownloadRequest(
-                        info = info,
-                        repository = config.repository,
-                        filePrefix = config.sanitizedDownloadFilePrefix,
-                        userAgent = config.userAgent,
-                        mirrors = config.downloadMirrors,
-                        requireChecksum = config.requireChecksum,
-                        timeoutMs = config.downloadTimeoutMs,
-                        segments = config.downloadSegments,
-                    ),
-                ) { id ->
-                    boundWorkId = id
-                    if (dispatch(Event.BindWork(generation, id)) as Boolean) {
-                        // 已绑定当前代际；等待入队完成事件继续检查。
-                    } else {
-                        // 尚未提交的旧 id 无法被取消，必须在持久化目标和入队前终止。
-                        throw CancellationException("Superseded download generation")
+        effects.add {
+            scope.launch {
+                var boundWorkId: String? = null
+                try {
+                    scheduler.enqueue(
+                        DownloadRequest(
+                            info = info,
+                            repository = config.repository,
+                            filePrefix = config.sanitizedDownloadFilePrefix,
+                            userAgent = config.userAgent,
+                            mirrors = config.downloadMirrors,
+                            requireChecksum = config.requireChecksum,
+                            timeoutMs = config.downloadTimeoutMs,
+                            segments = config.downloadSegments,
+                        ),
+                    ) { id ->
+                        boundWorkId = id
+                        if (dispatch(Event.BindWork(generation, id)) as Boolean) {
+                            // 已绑定当前代际；等待入队完成事件继续检查。
+                        } else {
+                            // 尚未提交的旧 id 无法被取消，必须在持久化目标和入队前终止。
+                            throw CancellationException("Superseded download generation")
+                        }
                     }
+                    // 迟到入队结果/看门狗淘汰的旧任务只清理自己的任务。
+                    dispatch(Event.AfterEnqueue(generation, boundWorkId))
+                } catch (e: CancellationException) {
+                    val current = dispatch(Event.IsCurrentGeneration(generation)) as Boolean
+                    if (current) throw e
+                } catch (e: Exception) {
+                    dispatch(Event.EnqueueFailed(generation, info, e))
                 }
-                // 迟到入队结果/看门狗淘汰的旧任务只清理自己的任务。
-                dispatch(Event.AfterEnqueue(generation, boundWorkId))
-            } catch (e: CancellationException) {
-                val current = dispatch(Event.IsCurrentGeneration(generation)) as Boolean
-                if (current) throw e
-            } catch (e: Exception) {
-                dispatch(Event.EnqueueFailed(generation, info, e))
             }
         }
     }
@@ -658,7 +725,7 @@ class UpdateManager(
     }
 
     /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
-    private fun reduceWorkState(work: DownloadWorkState): SuccessTarget? {
+    private fun reduceWorkState(work: DownloadWorkState, effects: Effects): SuccessTarget? {
         if (!claimWorkEvent(work)) return null
         val target = work.info ?: currentActionInfo() ?: store.cachedInfo()
         if (target != null) {
@@ -700,7 +767,7 @@ class UpdateManager(
                 downloadActiveInProcess = false
                 activeDownloadWorkId = null
                 // 只取消当前任务；不要取消唯一任务队列，否则可能误伤刚重试的新任务。
-                scheduler.cancel(work.workId)
+                effects.add { scheduler.cancel(work.workId) }
                 // 安装/校验可能挂起，不能持锁执行；返回给 onWorkState 在锁外继续处理。
                 SuccessTarget(work.apkPath, work.workId, target)
             }
@@ -713,8 +780,8 @@ class UpdateManager(
                 if (!downloadActiveInProcess) {
                     // 历史会话的 FAILED/CANCELLED（进程重启后回放，4ff01e7）：
                     // 静默清理，不再用缓存信息弹「更新失败」。
-                    scheduler.cancel(work.workId)
-                    clearPendingInstall()
+                    effects.add { scheduler.cancel(work.workId) }
+                    clearPendingInstall(effects)
                     _state.update { current ->
                         if (current.phase is UpdatePhase.Downloading ||
                             current.phase is UpdatePhase.Verifying
@@ -731,11 +798,11 @@ class UpdateManager(
                 downloadActiveInProcess = false
                 activeDownloadWorkId = null
                 val info = target
-                clearPendingInstall()
+                clearPendingInstall(effects)
                 // 失败弹窗展示后同样取消该任务；重试会重新入队，不再回放旧 FAILED。
-                scheduler.cancel(work.workId)
+                effects.add { scheduler.cancel(work.workId) }
                 if (info != null) {
-                    failDownloadInternal(info, work.failure ?: UpdateFailure.Network)
+                    failDownloadInternal(info, work.failure ?: UpdateFailure.Network, effects)
                 } else {
                     _state.update { it.copy(phase = UpdatePhase.Idle) }
                 }
@@ -786,8 +853,20 @@ class UpdateManager(
         workId: String?,
         info: UpdateInfo?,
     ) {
-        val verify = dispatch(Event.AcceptDownloadSuccess(info, apkPath, workId)) as? VerifyDownload
-            ?: return
+        // 文件存在性检查是磁盘 I/O，放在 reducer 之外，把结果随事件传入。
+        val pendingPath = store.downloadedApkPath
+        val pendingFileExists = pendingPath?.let { File(it).isFile } == true
+        val candidateExists = apkPath?.let { File(it).isFile } == true
+        val verify = dispatch(
+            Event.AcceptDownloadSuccess(
+                info = info,
+                apkPath = apkPath,
+                workId = workId,
+                pendingPath = pendingPath,
+                pendingFileExists = pendingFileExists,
+                candidateExists = candidateExists,
+            ),
+        ) as? VerifyDownload ?: return
         val file = verify.file
         // 校验与落库在锁外进行（磁盘 I/O 不持状态锁；此时 phase=Verifying，UI 动作会被状态机忽略）。
         val invalid = validator.validate(file)
@@ -820,34 +899,38 @@ class UpdateManager(
         }
     }
 
-    /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
+    /** 仅允许在 reducer 内调用（已持有 transitionLock）；磁盘/存储/调度副作用写入 [effects]。 */
     private fun reduceAcceptDownloadSuccess(
         info: UpdateInfo?,
         apkPath: String?,
         workId: String?,
+        pendingPath: String?,
+        pendingFileExists: Boolean,
+        candidateExists: Boolean,
+        effects: Effects,
     ): VerifyDownload? {
         if (info == null) {
             // 无对应更新信息：旧任务残留，静默清理，不能弹失败。
-            cleanupStaleDownload(apkPath, workId)
+            cleanupStaleDownload(apkPath, workId, effects)
             return null
         }
-        val pendingPath = store.downloadedApkPath
+        val currentPendingPath = store.downloadedApkPath
         val pendingMatches = store.downloadedVersion == info.versionName &&
-            pendingPath != null && File(pendingPath).isFile
+            pendingPath != null && pendingPath == currentPendingPath && pendingFileExists
         if (store.installerLaunchedVersion == info.versionName) {
             // 已交给系统安装器但用户取消安装：不自动再次拉起。待安装记录若仍有效则保留。
-            if (!pendingMatches) finishConsumedSuccess(workId)
+            if (!pendingMatches) finishConsumedSuccess(workId, effects)
             return null
         }
         if (workId != null && store.consumedWorkId == workId) {
             // 同一个 SUCCEEDED 结果已处理过：若后台完成/待授权记录仍有效，不能清掉安装入口。
             if (pendingMatches) return null
-            finishConsumedSuccess(workId)
+            finishConsumedSuccess(workId, effects)
             return null
         }
         if (!isNewerVersion(info.versionName, environment.currentVersionName)) {
-            if (workId != null) store.consumedWorkId = workId
-            cleanupStaleDownload(apkPath, workId)
+            if (workId != null) effects.add { store.consumedWorkId = workId }
+            cleanupStaleDownload(apkPath, workId, effects)
             // 已装更新的迟到成功同样是终态：Worker 写回的线路健康要能反映到 state（#1）。
             refreshRouteHealthFromStore()
             return null
@@ -856,28 +939,30 @@ class UpdateManager(
         _state.update { it.copy(phase = UpdatePhase.Verifying(info)) }
         // Worker 在返回 SUCCEEDED 前已把成功线路写回 store，这里同步给 state（#1）。
         refreshRouteHealthFromStore()
-        if (candidate == null || !candidate.isFile) {
-            if (workId != null) store.consumedWorkId = workId
-            failDownloadInternal(info, UpdateFailure.FileUnavailable)
+        if (candidate == null || !candidateExists) {
+            if (workId != null) effects.add { store.consumedWorkId = workId }
+            failDownloadInternal(info, UpdateFailure.FileUnavailable, effects)
             return null
         }
         return VerifyDownload(info, candidate, workId)
     }
 
     /** 已消费的成功结果：只清待安装记录/取消旧任务，不删除安装器可能仍在读取的 APK。 */
-    private fun finishConsumedSuccess(workId: String?) {
-        if (workId != null) store.consumedWorkId = workId
-        clearPendingInstall()
-        scheduler.cancel(workId)
+    private fun finishConsumedSuccess(workId: String?, effects: Effects) {
+        effects.add { if (workId != null) store.consumedWorkId = workId }
+        clearPendingInstall(effects)
+        effects.add { scheduler.cancel(workId) }
         _state.update { if (it.phase is UpdatePhase.Idle) it else it.copy(phase = UpdatePhase.Idle) }
     }
 
     /** 清理“目标版本已安装/无更新信息”场景的残留下载与后台任务状态。 */
-    private fun cleanupStaleDownload(apkPath: String?, workId: String? = null) {
-        runCatching { apkPath?.let { File(it).delete() } }
-        runCatching { environment.workDir.listFiles()?.forEach { it.delete() } }
-        clearPendingInstall()
-        scheduler.cancel(workId)
+    private fun cleanupStaleDownload(apkPath: String?, workId: String? = null, effects: Effects) {
+        effects.add {
+            runCatching { apkPath?.let { File(it).delete() } }
+            runCatching { environment.workDir.listFiles()?.forEach { it.delete() } }
+        }
+        clearPendingInstall(effects)
+        effects.add { scheduler.cancel(workId) }
         _state.update { if (it.phase is UpdatePhase.Idle) it else it.copy(phase = UpdatePhase.Idle) }
     }
 
@@ -897,7 +982,10 @@ class UpdateManager(
     }
 
     private suspend fun installPendingIfAnyLocked(): Boolean {
-        val plan = dispatch(Event.PrepareInstallPending) as InstallPendingPlan
+        val version = store.downloadedVersion ?: return false
+        val path = store.downloadedApkPath ?: return false
+        val fileExists = File(path).isFile
+        val plan = dispatch(Event.PrepareInstallPending(version, path, fileExists)) as InstallPendingPlan
         return when (plan) {
             InstallPendingPlan.None -> false
             is InstallPendingPlan.Verify -> {
@@ -917,29 +1005,33 @@ class UpdateManager(
         }
     }
 
-    /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
-    private fun prepareInstallPending(): InstallPendingPlan {
-        val version = store.downloadedVersion ?: return InstallPendingPlan.None
-        val path = store.downloadedApkPath ?: return InstallPendingPlan.None
-        if (!isNewerVersion(version, environment.currentVersionName)) {
-            File(path).delete()
-            clearPendingInstall()
+    /** 仅允许在 reducer 内调用（已持有 transitionLock）；磁盘/存储副作用写入 [effects]。 */
+    private fun prepareInstallPending(
+        event: Event.PrepareInstallPending,
+        effects: Effects,
+    ): InstallPendingPlan {
+        // 读取与文件检查之间 store 可能被其它并发事件改写：不匹配时放弃本次安装尝试。
+        if (store.downloadedVersion != event.version || store.downloadedApkPath != event.path) {
             return InstallPendingPlan.None
         }
-        if (store.installerLaunchedVersion == version) {
+        if (!isNewerVersion(event.version, environment.currentVersionName)) {
+            effects.add { File(event.path).delete() }
+            clearPendingInstall(effects)
+            return InstallPendingPlan.None
+        }
+        if (store.installerLaunchedVersion == event.version) {
             // 已经拉起过安装器（用户取消/未完成）：不自动重复拉起。
-            clearPendingInstall()
+            clearPendingInstall(effects)
             return InstallPendingPlan.None
         }
-        val file = File(path)
-        if (!file.isFile) {
-            clearPendingInstall()
+        if (!event.fileExists) {
+            clearPendingInstall(effects)
             return InstallPendingPlan.None
         }
-        val info = store.cachedInfo()?.takeIf { it.versionName == version }
-            ?: syntheticInfo(version)
+        val info = store.cachedInfo()?.takeIf { it.versionName == event.version }
+            ?: syntheticInfo(event.version)
         _state.update { it.copy(phase = UpdatePhase.Verifying(info)) }
-        return InstallPendingPlan.Verify(info, file)
+        return InstallPendingPlan.Verify(info, File(event.path))
     }
 
     private suspend fun launchInstaller(info: UpdateInfo, file: File) {
@@ -1047,16 +1139,18 @@ class UpdateManager(
         _state.update { current -> current.copy(routeHealth = store.routeHealth()) }
     }
 
-    /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
-    private fun failDownloadInternal(info: UpdateInfo, failure: UpdateFailure) {
+    /** 仅允许在 reducer 内调用（已持有 transitionLock）；外部副作用写入 [effects]。 */
+    private fun failDownloadInternal(info: UpdateInfo, failure: UpdateFailure, effects: Effects) {
         if (failure == UpdateFailure.ReleaseUnavailable) {
             // Release/资产已下架（0ea927d + 5f598bb 重置节流）：清缓存与强制状态，弹可关闭的一次性失败提示，
             // 避免用同一缓存 URL 无限重试/重启后再次强制。
-            store.clearCache()
-            store.lastSuccessAtMillis = 0L
-            store.lastAttemptAtMillis = 0L
-            clearPendingInstall()
-            scheduler.cancel()
+            effects.add {
+                store.clearCache()
+                store.lastSuccessAtMillis = 0L
+                store.lastAttemptAtMillis = 0L
+            }
+            clearPendingInstall(effects)
+            effects.add { scheduler.cancel() }
             downloadActiveInProcess = false
             activeForced = false
             _state.update {
@@ -1075,7 +1169,7 @@ class UpdateManager(
         }
         if (!isNewerVersion(info.versionName, environment.currentVersionName)) {
             // 已安装完成后的迟到失败（旧任务/旧回调）不应再打扰用户。
-            cleanupStaleDownload(null)
+            cleanupStaleDownload(null, effects = effects)
             refreshRouteHealthFromStore()
             return
         }
@@ -1097,10 +1191,12 @@ class UpdateManager(
         refreshRouteHealthFromStore()
     }
 
-    private fun clearPendingInstall() {
-        store.downloadedVersion = null
-        store.downloadedApkPath = null
-        notifier.cancelDownloadComplete()
+    private fun clearPendingInstall(effects: Effects) {
+        effects.add {
+            store.downloadedVersion = null
+            store.downloadedApkPath = null
+            notifier.cancelDownloadComplete()
+        }
     }
 
     // ── 弹窗交互 ────────────────────────────────────────────────
@@ -1109,11 +1205,12 @@ class UpdateManager(
         dispatch(Event.Dismiss)
     }
 
-    private fun reduceDismiss() {
+    private fun reduceDismiss(effects: Effects) {
         when (val phase = _state.value.phase) {
             is UpdatePhase.Available -> {
                 if (phase.forced) return
-                store.dismissedVersion = phase.info.versionName
+                val version = phase.info.versionName
+                effects.add { store.dismissedVersion = version }
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
             }
 
@@ -1127,8 +1224,10 @@ class UpdateManager(
 
             is UpdatePhase.InstallNotCompleted -> {
                 // 用户已确认提示：清理标记，避免每次回前台重复弹出。
-                store.installerLaunchedVersion = null
-                store.installerLaunchedVersionCode = null
+                effects.add {
+                    store.installerLaunchedVersion = null
+                    store.installerLaunchedVersionCode = null
+                }
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
             }
 
@@ -1140,7 +1239,7 @@ class UpdateManager(
         dispatch(Event.Retry)
     }
 
-    private fun reduceRetry() {
+    private fun reduceRetry(effects: Effects) {
         when (val phase = _state.value.phase) {
             is UpdatePhase.CheckFailed -> checkNowInternal()
             is UpdatePhase.DownloadFailed -> {
@@ -1157,7 +1256,7 @@ class UpdateManager(
                         ),
                     )
                 }
-                startDownloadInternal()
+                startDownloadInternal(effects)
             }
 
             else -> Unit
@@ -1173,13 +1272,15 @@ class UpdateManager(
      *
      * @return true 表示已展示 [UpdatePhase.InstallNotCompleted]（调用方不应再覆盖该状态）。
      */
-    private fun reduceResolveInstallerOutcome(): Boolean {
+    private fun reduceResolveInstallerOutcome(effects: Effects): Boolean {
         val launchedVersion = store.installerLaunchedVersion ?: return false
         val launchedCode = store.installerLaunchedVersionCode ?: return false
         if (environment.currentVersionCode != launchedCode) {
-            store.installerLaunchedVersion = null
-            store.installerLaunchedVersionCode = null
-            store.lastSuccessAtMillis = clock()
+            effects.add {
+                store.installerLaunchedVersion = null
+                store.installerLaunchedVersionCode = null
+                store.lastSuccessAtMillis = clock()
+            }
             return false
         }
         val info = store.cachedInfo()?.takeIf { it.versionName == launchedVersion }
@@ -1207,21 +1308,25 @@ class UpdateManager(
      * 在这里自动继续安装（无需等进程重启）。
      */
     fun onAppResumed() {
-        dispatch(Event.OnAppResumed)
-    }
-
-    private fun reduceAppResumed() {
-        val phase = _state.value.phase
-        if (phase is UpdatePhase.NeedInstallPermission && installer.canInstallPackages()) {
+        val action = dispatch(Event.OnAppResumed) as AppResumedAction
+        if (action.checkInstallPermission && installer.canInstallPackages()) {
             scope.launch { installPendingIfAny() }
         }
-        if (phase is UpdatePhase.Idle || phase is UpdatePhase.UpToDate) {
+        if (action.resolvePending) {
             scope.launch {
                 if (!(dispatch(Event.ResolveInstallerOutcome) as Boolean)) {
                     installPendingIfAny()
                 }
             }
         }
+    }
+
+    private fun reduceAppResumed(): AppResumedAction {
+        val phase = _state.value.phase
+        return AppResumedAction(
+            checkInstallPermission = phase is UpdatePhase.NeedInstallPermission,
+            resolvePending = phase is UpdatePhase.Idle || phase is UpdatePhase.UpToDate,
+        )
     }
 
     fun openInstallPermissionSettings() {

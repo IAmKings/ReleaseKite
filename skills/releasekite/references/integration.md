@@ -80,9 +80,13 @@ class App : Application() {
 - 0.5.0 起可选注入更新源：`ReleaseKite.initialize(context, config, updateSource = customSource)` 或
   `ReleaseKite.initialize(context, config, releasesApiBase = "https://...")`（默认仍为匿名
   `api.github.com`；`releasesApiBase` 必须 HTTPS）。默认 `GitHubUpdateSource` 会自动使用 ETag
-  `If-None-Match`/304 复用缓存；仅覆盖 API base 时路径语义仍为 `<base>/latest` 与
-  `<base>?per_page=...`。自定义 `UpdateSource` 的鉴权与信任由宿主负责，`apkUrl` 仍受下载器
-  GitHub 白名单约束（非 GitHub 域需高级装配 `UpdateManager` + 自定义 `UpdateDownloader`）。
+  `If-None-Match`/304 复用缓存（304 仍会重新拉取 `-update.json`，保持 0.4.0 灰度/强制语义）；仅覆盖
+  API base 时路径语义仍为 `<base>/latest` 与 `<base>?per_page=...`。
+- 注意：`updateSource`/`releasesApiBase` 只改变版本发现，`ReleaseKite.initialize` 的下载仍走内置
+  GitHub 资产下载器（只允许 `https://github.com` 本仓库 release 路径与镜像前缀，不带鉴权）。Gitee、
+  企业内网或私有仓库资产需要高级装配 `UpdateManager` + 自定义 `UpdateDownloadScheduler`/Worker
+  与自定义 `UpdateDownloader`（`UpdateManager` 本身没有 downloader 参数），细节见
+  [INTEGRATION §2.1](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#21-自定义更新源--私有-api-base050)。
 
 ## 5. 挂载全局 UI（Compose）
 

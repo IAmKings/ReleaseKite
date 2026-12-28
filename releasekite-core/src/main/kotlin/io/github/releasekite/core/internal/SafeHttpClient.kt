@@ -6,6 +6,8 @@ import io.github.releasekite.core.UpdateFailure
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * 统一的安全 HTTP 客户端：手动跟随重定向（≤ [UpdateDefaults.MAX_REDIRECTS] 跳）、逐跳 HTTPS +
@@ -25,7 +27,7 @@ internal class SafeHttpClient(
     fun mirrorHosts(mirrorPrefixes: List<String>): Set<String> =
         mirrorPrefixes.mapNotNull { hostOf(it) }.toSet()
 
-    fun openFollowingRedirects(
+    suspend fun openFollowingRedirects(
         url: URL,
         initialAllowedHosts: Set<String>,
         redirectAllowedHosts: Set<String>,
@@ -37,6 +39,7 @@ internal class SafeHttpClient(
     ): HttpURLConnection {
         var current = url
         repeat(UpdateDefaults.MAX_REDIRECTS + 1) { hop ->
+            currentCoroutineContext().ensureActive()
             val initial = hop == 0
             validate(current, if (initial) initialAllowedHosts else redirectAllowedHosts)
             if (initial && initialValidator != null) initialValidator(current)
@@ -49,7 +52,13 @@ internal class SafeHttpClient(
                 if (rangeHeader != null) setRequestProperty("Range", rangeHeader)
                 configure(this)
             }
-            val code = connection.responseCode
+            // 建连/等响应头阶段同样监听取消；取消/超时会立即 disconnect，而不是等 readTimeout。
+            val code = try {
+                connection.responseCodeCancellable()
+            } catch (t: Throwable) {
+                runCatching { connection.disconnect() }
+                throw t
+            }
             if (isRedirect(code)) {
                 val location = connection.getHeaderField("Location")
                 connection.disconnect()
