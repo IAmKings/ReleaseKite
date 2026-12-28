@@ -40,6 +40,14 @@ data class ReleaseKiteConfig(
      * 镜像不能作为独立信任根（见 `docs/SECURITY.md`）。
      */
     val downloadMirrors: List<String> = UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS,
+    /**
+     * 单链接并行分片下载的并发分段数：1 = 关闭（默认，行为与旧版一致）。
+     *
+     * 大于 1 时对同一个 APK 链接按 HTTP Range 切成 N 段并行下载；仅当服务器返回
+     * 206 + 合法 Content-Range 时启用，忽略 Range 返回 200 会自动回退单流。
+     * 分段进度保存在 `.part.segments` 目录，支持断点续传。取值范围 1..16。
+     */
+    val downloadSegments: Int = 1,
     /** 请求 User-Agent。Android 侧默认会补成 `ReleaseKite/<version> (<package>)`。 */
     val userAgent: String = "ReleaseKite",
     /** 下载文件名前缀（只允许 `[A-Za-z0-9._-]`，非法字符替换为 `_`）。 */
@@ -68,6 +76,9 @@ data class ReleaseKiteConfig(
         }
         require(downloadMirrors.all { it.startsWith("https://") && it.endsWith("/") }) {
             "downloadMirrors 每项必须是 https:// 开头且以 / 结尾：$downloadMirrors"
+        }
+        require(downloadSegments in 1..UpdateDefaults.MAX_DOWNLOAD_SEGMENTS) {
+            "downloadSegments 必须在 1..${UpdateDefaults.MAX_DOWNLOAD_SEGMENTS} 之间：$downloadSegments"
         }
         require(apkAssetPattern.pattern.isNotEmpty()) { "apkAssetPattern 不能为空" }
         require(checksumAssetSuffix.startsWith(".") && checksumAssetSuffix.length > 1) {
@@ -121,6 +132,9 @@ object UpdateDefaults {
 
     /** 下载启动看门狗：入队 20s 未进入 RUNNING 即失败。 */
     const val DOWNLOAD_START_TIMEOUT_MS = 20_000L
+
+    /** 单链接并行分片下载的并发分段数上限（配置 [ReleaseKiteConfig.downloadSegments] 的合法范围）。 */
+    const val MAX_DOWNLOAD_SEGMENTS = 16
 
     /** 强制更新连续下载失败多少次后允许暂时退出。 */
     const val FORCED_ESCAPE_FAILURES = 3

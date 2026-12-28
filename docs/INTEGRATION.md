@@ -120,6 +120,8 @@ class App : Application() {
                 metadataAssetSuffix = "-update.json",
                 // 下载镜像：默认已内置大陆公共代理（直连失败才回退），通常无需配置；
                 // 想只走直连传 emptyList()，想用自己的镜像则整体替换（https:// 且以 / 结尾）
+                // 可选：单链接多分片并发下载（默认 1 关闭；服务器不支持 Range 会自动回退单流）
+                // downloadSegments = 4,
             ),
         )
     }
@@ -133,6 +135,8 @@ class App : Application() {
 - UA 默认由库生成（`ReleaseKite/<库版本> (<包名>)`），无需配置；
 - `downloadMirrors` 默认已包含大陆可用的公共代理（`ghfast.top` / `gh-proxy.com` / `ghproxy.net`），
   直连失败才回退；传 `emptyList()` 关闭，注意镜像不覆盖 `api.github.com` 的版本检查；
+- `downloadSegments` 默认 1（单流）；设为 2..16 可对同一 APK 链接按 Range 并发分片，分段进度
+  落盘支持断点续传（详见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1）；
 - 其余节流/超时/缓存参数都有默认值，见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1。
 
 ## 3. 挂载全局 UI（约 1 分钟）

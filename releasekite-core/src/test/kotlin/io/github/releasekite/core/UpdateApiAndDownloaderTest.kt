@@ -622,6 +622,202 @@ class UpdateApiAndDownloaderTest {
         }
     }
 
+    private val largePayload = ByteArray(1_100_000) { (97 + (it % 26)).toByte() }
+
+    /** Range 服务器：解析 `bytes=start-end` 返回 206 切片；无 Range 返回 200 整包。 */
+    private fun rangeAwareServer(payload: ByteArray): MockHttpsServer = MockHttpsServer { request ->
+        val range = request.headers["range"]
+        if (range == null) {
+            MockResponse(200, String(payload, Charsets.ISO_8859_1), "application/octet-stream")
+        } else {
+            val match = Regex("""bytes=(\d+)-(\d+)""").matchEntire(range)
+                ?: error("unexpected Range header: $range")
+            val start = match.groupValues[1].toInt()
+            val end = match.groupValues[2].toInt()
+            MockResponse(
+                206,
+                String(payload.copyOfRange(start, end + 1), Charsets.ISO_8859_1),
+                "application/octet-stream",
+                headers = mapOf("Content-Range" to "bytes $start-$end/${payload.size}"),
+            )
+        }
+    }
+
+    @Test
+    fun downloader_splitsLargeFileIntoSegmentsAndAssembles() = runBlocking {
+        val dir = createTempDir("update-dl-segments")
+        try {
+            rangeAwareServer(largePayload).use { server ->
+                val recorded = mutableListOf<RouteHealth>()
+                val progress = mutableListOf<Pair<Long, Long>>()
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(downloadSegments = 4),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                val file = downloader.download(
+                    info = testInfo(
+                        apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                        size = largePayload.size.toLong(),
+                        sha = sha256(largePayload),
+                    ),
+                    targetDir = dir,
+                    filePrefix = "releasekite",
+                    onRouteResult = { recorded += it },
+                    onProgress = { downloaded, total -> progress += downloaded to total },
+                )
+
+                assertArrayEquals(largePayload, file.readBytes())
+                assertEquals("应发出 4 个分片请求", 4, server.requests.size)
+                assertEquals(4, server.requests.mapNotNull { it.headers["range"] }.size)
+                val parsed = server.requests
+                    .mapNotNull { it.headers["range"] }
+                    .map { r ->
+                        val m = Regex("""bytes=(\d+)-(\d+)""").matchEntire(r)!!
+                        m.groupValues[1].toLong() to m.groupValues[2].toLong()
+                    }
+                    .sortedBy { it.first }
+                assertEquals(0L, parsed.first().first)
+                assertEquals(largePayload.size - 1L, parsed.last().second)
+                for (i in 1 until parsed.size) {
+                    assertEquals("分段应连续不重叠", parsed[i - 1].second + 1, parsed[i].first)
+                }
+                assertEquals(1, recorded.size)
+                assertTrue(progress.isNotEmpty())
+                assertEquals(largePayload.size.toLong(), progress.last().first)
+                assertTrue(progress.all { it.second == largePayload.size.toLong() })
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloader_resumesPartialSegmentsAfterFailure() = runBlocking {
+        val dir = createTempDir("update-dl-segments-resume")
+        try {
+            // 第一轮：每片只返回 100 字节（Content-Range 声称完整区间），触发失败但保留分片进度。
+            MockHttpsServer { request ->
+                val range = request.headers["range"] ?: error("expected range request")
+                val m = Regex("""bytes=(\d+)-(\d+)""").matchEntire(range)!!
+                val start = m.groupValues[1].toInt()
+                val end = m.groupValues[2].toInt()
+                val take = minOf(100, end - start + 1)
+                MockResponse(
+                    206,
+                    String(largePayload.copyOfRange(start, start + take), Charsets.ISO_8859_1),
+                    "application/octet-stream",
+                    headers = mapOf("Content-Range" to "bytes $start-$end/${largePayload.size}"),
+                )
+            }.use { server ->
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(downloadSegments = 4),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                val first = runCatching {
+                    downloader.download(
+                        info = testInfo(
+                            apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                            size = largePayload.size.toLong(),
+                            sha = sha256(largePayload),
+                        ),
+                        targetDir = dir,
+                        filePrefix = "releasekite",
+                    )
+                }.exceptionOrNull()
+                assertTrue("首轮应因分片不完整失败：$first", first is UpdateException)
+            }
+
+            rangeAwareServer(largePayload).use { server ->
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(downloadSegments = 4),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                val file = downloader.download(
+                    info = testInfo(
+                        apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                        size = largePayload.size.toLong(),
+                        sha = sha256(largePayload),
+                    ),
+                    targetDir = dir,
+                    filePrefix = "releasekite",
+                )
+                assertArrayEquals(largePayload, file.readBytes())
+                // 续传验证：第二轮发出的 Range 请求总长度必须小于整包（已有分片被复用）。
+                val requestedBytes = server.requests
+                    .mapNotNull { it.headers["range"] }
+                    .sumOf { r ->
+                        val m = Regex("""bytes=(\d+)-(\d+)""").matchEntire(r)!!
+                        m.groupValues[2].toLong() - m.groupValues[1].toLong() + 1
+                    }
+                assertTrue(
+                    "第二轮应续传而不是重下全部（实际请求 $requestedBytes / ${largePayload.size}）",
+                    requestedBytes < largePayload.size.toLong(),
+                )
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloader_fallsBackToSingleStreamWhenServerIgnoresRange() = runBlocking {
+        val dir = createTempDir("update-dl-segments-fallback")
+        try {
+            MockHttpsServer {
+                MockResponse(200, String(largePayload, Charsets.ISO_8859_1), "application/octet-stream")
+            }.use { server ->
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(downloadSegments = 4),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                val file = downloader.download(
+                    info = testInfo(
+                        apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                        size = largePayload.size.toLong(),
+                        sha = sha256(largePayload),
+                    ),
+                    targetDir = dir,
+                    filePrefix = "releasekite",
+                )
+                assertArrayEquals(largePayload, file.readBytes())
+                assertTrue("应先尝试分片", server.requests.any { it.headers["range"] != null })
+                assertTrue("回退后应走无 Range 的单流", server.requests.any { it.headers["range"] == null })
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloader_keepsSingleStreamWhenFileTooSmallForSegments() = runBlocking {
+        val dir = createTempDir("update-dl-segments-small")
+        try {
+            MockHttpsServer {
+                MockResponse(200, String(payload, Charsets.ISO_8859_1), "application/octet-stream")
+            }.use { server ->
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(downloadSegments = 4),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                val file = downloader.download(
+                    info = testInfo(apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk")),
+                    targetDir = dir,
+                    filePrefix = "releasekite",
+                )
+                assertArrayEquals(payload, file.readBytes())
+                assertEquals(1, server.requests.size)
+                assertTrue(server.requests.single().headers["range"] == null)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     private fun createTempDir(prefix: String): File =
         java.nio.file.Files.createTempDirectory(prefix).toFile()
 }

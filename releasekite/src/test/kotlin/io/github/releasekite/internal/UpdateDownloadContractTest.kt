@@ -49,6 +49,7 @@ class UpdateDownloadContractTest {
         mirrors = listOf("https://mirror.example.com/", "https://mirror2.example.com/"),
         requireChecksum = true,
         timeoutMs = 300_000L,
+        segments = 4,
     )
 
     @Test
@@ -69,6 +70,7 @@ class UpdateDownloadContractTest {
         assertEquals("https://mirror.example.com/\nhttps://mirror2.example.com/", data.getString("mirrors"))
         assertEquals(true, data.getBoolean("require_checksum", false))
         assertEquals(300_000L, data.getLong("timeout_ms", 0L))
+        assertEquals(4, data.getInt("segments", 0))
 
         assertEquals(request, UpdateDownloadContract.parseRequest(data))
     }

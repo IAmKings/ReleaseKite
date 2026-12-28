@@ -29,7 +29,7 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **零后端**：公开 GitHub Release 就是版本源，没有更新 API、数据库或额外运维。
 - **安全闭环**：HTTPS + host 白名单 → SHA-256 → 包名/versionCode/签名校验 → 系统安装器，
   不做静默安装。
-- **后台与弱网**：WorkManager 唯一任务、通知、跨进程 `.part` 续传、镜像/线路回退。
+- **后台与弱网**：WorkManager 唯一任务、通知、跨进程 `.part` 续传、可选单链接多分片并发下载（`downloadSegments`）、镜像/线路回退。
 - **策略完整**：Beta 通道、灰度分桶、强制更新、缓存与失败逃生阈值。
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
@@ -68,6 +68,7 @@ class App : Application() {
                 metadataAssetSuffix = "-update.json", // 启用灰度/强制；不需要可置 null
                 // 下载镜像默认已内置大陆公共代理（直连失败才回退），此处无需填写
                 // downloadMirrors = emptyList(), // 只走直连时显式关闭
+                // downloadSegments = 4, // 可选：单链接 Range 多分片并行下载（默认 1 关闭）
             ),
         )
     }

@@ -36,6 +36,7 @@ data class ReleaseKiteConfig(
     val metadataAssetSuffix: String? = "-update.json",
     val requireChecksum: Boolean = true,
     val downloadMirrors: List<String> = UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS,
+    val downloadSegments: Int = 1,
     val userAgent: String = "ReleaseKite",
     val downloadFilePrefix: String = "releasekite",
     val betaChannelEnabled: Boolean = true,
@@ -50,7 +51,7 @@ data class ReleaseKiteConfig(
 ```
 构造时 `require(...)` 校验：
 - `repository` 匹配 `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`；
-- `downloadMirrors` 每项 `https://` 且以 `/` 结尾；
+- `downloadMirrors` 每项 `https://` 且以 `/` 结尾；`downloadSegments` 在 `1..MAX_DOWNLOAD_SEGMENTS`（默认 1）；
 - `apkAssetPattern` 非空；`checksumAssetSuffix` 非空且以 `.` 开头；
 - 所有 `*Ms >= 0`，`forcedEscapeFailures >= 1`；
 - `downloadFilePrefix` 仅允许 `[A-Za-z0-9._-]`（非法字符替换为 `_`，不抛异常）。
@@ -60,6 +61,13 @@ data class ReleaseKiteConfig(
 （APK / `.sha256` / `-update.json`），**更新检查仍直连 `api.github.com`**；直连未冷却时优先直连，
 直连连续失败 `FAILURE_THRESHOLD=2` 次进入 `COOLDOWN_MS=6h` 冷却，冷却期内优先镜像
 （见 §1.7 线路调度）。传 `emptyList()` 可完全关闭镜像。
+
+`downloadSegments`（默认 `1` 关闭；范围 `1..UpdateDefaults.MAX_DOWNLOAD_SEGMENTS`）启用**单链接多分片并行下载**：
+同一线路的 APK 链接按 HTTP Range 切成 N 段（每片至少 `256 KiB`）并发拉取，仅当服务器返回
+`206` + 合法 `Content-Range` 时启用；服务器忽略 Range 返回 `200` 或文件过小时自动回退现有单流。
+分片进度保存在 `<part>.segments` 目录（每片一个 `segment-<i>` 文件，文件长度即该片已下载进度），
+支持失败后断点续传；全部分片完成后按序重组为 `.part`，再做整文件大小/SHA-256 校验与原子改名。
+镜像与直连共用该引擎（每个分片仍走逐跳 HTTPS + host 白名单校验）。
 
 派生属性：`val sanitizedDownloadFilePrefix: String`
 - 构造期由 `downloadFilePrefix` 清洗得到（非法字符替换为 `_`，清洗后为空回退 `"releasekite"`）；
@@ -76,6 +84,7 @@ object UpdateDefaults {
     const val DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1_000L
     const val DOWNLOAD_START_TIMEOUT_MS = 20_000L
     const val FORCED_ESCAPE_FAILURES = 3
+    const val MAX_DOWNLOAD_SEGMENTS = 16
     val DEFAULT_DOWNLOAD_MIRRORS: List<String> = listOf(
         "https://ghfast.top/",
         "https://gh-proxy.com/",
@@ -261,6 +270,8 @@ class HttpUpdateDownloader(
 - `expectedSha` 可为 null（`config.requireChecksum=false` 且无校验值）→ 跳过 SHA，仅做大小/安装校验；
 - `UpdateConfig.repoOwner/repoName` → `config.repository` 拆分；
 - 其余超时/镜像/白名单/续传/404 判定不变。
+- `config.downloadSegments > 1` 且文件 ≥ `2 × 256 KiB` 时走多分片路径：固定分段计划
+  `256 KiB 起`、`segment-<i>` 分片文件即进度、失败线路/重试可从各片长度续传；不支持 Range 时自动回退单流。
 
 ### 1.7 存储 / 策略 / 灰度 / 线路
 
@@ -343,6 +354,7 @@ data class DownloadRequest(
     val mirrors: List<String>,
     val requireChecksum: Boolean,
     val timeoutMs: Long,
+    val segments: Int = 1,
 )
 
 data class DownloadWorkState(
@@ -499,7 +511,7 @@ object ReleaseKite {
 - 通知：channel `releasekite_update`，进度 ID 4201，完成 ID 4202，PendingIntent requestCode 4203；小图标 `R.drawable.releasekite_ic_notification`。
 - FileProvider authority：`"${context.packageName}.releasekite.updates"`。
 - Worker：`io.github.releasekite.internal.ReleaseKiteDownloadWorker`；唯一工作名 `releasekite-update-download`，tag `releasekite-update`；无 Network/Storage 约束。
-- Worker input keys：`version`、`apk_url`、`apk_size`、`sha256`、`sha256_url`、`html_url`、`repository`、`file_prefix`、`user_agent`、`mirrors`（`\n` 分隔）、`require_checksum`、`timeout_ms`；output：`apk_path`、`failure`（**固定字符串编码**，见下）。不保留 `installed_already`：目标版本已安装时 Worker 返回 `Result.success()` 且无 `apk_path`，Manager 按 SUCCEEDED + 无 apkPath 清理。
+- Worker input keys：`version`、`apk_url`、`apk_size`、`sha256`、`sha256_url`、`html_url`、`repository`、`file_prefix`、`user_agent`、`mirrors`（`\n` 分隔）、`require_checksum`、`timeout_ms`、`segments`（默认 1，范围 1..16）；output：`apk_path`、`failure`（**固定字符串编码**，见下）。不保留 `installed_already`：目标版本已安装时 Worker 返回 `Result.success()` 且无 `apk_path`，Manager 按 SUCCEEDED + 无 apkPath 清理。
 - 进度通知（前台服务/通知栏）是 Android 实现细节：`AndroidUpdateNotifier` 可提供 `progressNotification()/notifyProgress()/cancelProgress()` 等 public 方法供 Worker 使用，**不要求** core 的 `UpdateNotifier` 接口包含它们。
 - `UpdateDownloadContract.encodeUpdateFailure/decodeUpdateFailure` 使用**固定字符串**（不受 R8/
   混淆影响）：Http 为 `Http:<code>:<rateLimited>`，其余为与失败名一致的稳定字符串

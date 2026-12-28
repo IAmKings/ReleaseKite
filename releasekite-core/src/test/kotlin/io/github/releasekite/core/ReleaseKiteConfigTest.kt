@@ -27,6 +27,7 @@ class ReleaseKiteConfigTest {
         assertEquals("-update.json", config.metadataAssetSuffix)
         assertTrue(config.requireChecksum)
         assertEquals(UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS, config.downloadMirrors)
+        assertEquals(1, config.downloadSegments)
         assertTrue("默认镜像非空（大陆直连兜底）", config.downloadMirrors.isNotEmpty())
         assertTrue(
             "默认镜像必须满足构造期约束（https + 结尾 /）",
@@ -141,5 +142,15 @@ class ReleaseKiteConfigTest {
     @Test
     fun defaultFilePrefixConstantMatchesSanitizerFallback() {
         assertEquals("releasekite", ReleaseKiteConfig(repository = "a/b").sanitizedDownloadFilePrefix)
+    }
+
+    @Test
+    fun rejectsInvalidDownloadSegments() {
+        listOf(0, -1, 17).forEach { segments ->
+            assertThrows("应拒绝 downloadSegments=$segments", IllegalArgumentException::class.java) {
+                ReleaseKiteConfig(repository = "a/b", downloadSegments = segments)
+            }
+        }
+        ReleaseKiteConfig(repository = "a/b", downloadSegments = 16)
     }
 }

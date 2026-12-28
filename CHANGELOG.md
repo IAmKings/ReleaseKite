@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- 单链接多分片并行下载（可选）：`ReleaseKiteConfig.downloadSegments`（默认 `1` 关闭，范围
+  `1..16`）。同一线路内按 HTTP Range 将 APK 切成多段并发下载，每片至少 256 KiB；分段进度
+  存放在 `.part.segments` 目录（`segment-<i>` 文件长度即已下载进度），支持失败重试/跨进程
+  断点续传；全部分片完成后重组为 `.part` 并做整文件 SHA-256 与大小校验。服务器忽略 Range
+  返回 200 或文件过小时自动回退现有单流。`DownloadRequest` 新增 `segments`，Worker 输入
+  契约新增 `segments` 键。
+
 ## [0.3.0] - 2026-12-07
 
 ### Added

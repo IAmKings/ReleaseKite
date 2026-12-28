@@ -2,6 +2,7 @@ package io.github.releasekite.core
 
 import io.github.releasekite.core.internal.GITHUB_HOSTS
 import io.github.releasekite.core.internal.contentRangeStart
+import io.github.releasekite.core.internal.parseContentRange
 import io.github.releasekite.core.internal.readLimited
 import io.github.releasekite.core.internal.sanitizeFileComponent
 import io.github.releasekite.core.internal.sanitizeFilePrefix
@@ -13,8 +14,12 @@ import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -92,12 +97,13 @@ class HttpUpdateDownloader(
         // requireChecksum=false 且 Release 未提供 digest/.sha256 时允许无校验值下载。
         val expectedSha = resolveExpectedSha(info)
 
-        // 旧版本残留清理（不同版本的同名文件/半包不能复用）。
+        // 旧版本残留清理（不同版本的同名文件/半包不能复用）；保留当前版本的分段目录（断点续传）。
+        val segmentsDir = segmentDirFor(part)
         targetDir.listFiles()?.forEach { file ->
             if (file.name.startsWith("$prefix-") && file.absolutePath != part.absolutePath &&
-                file.absolutePath != target.absolutePath
+                file.absolutePath != target.absolutePath && file.absolutePath != segmentsDir.absolutePath
             ) {
-                file.delete()
+                if (file.isDirectory) file.deleteRecursively() else file.delete()
             }
         }
 
@@ -218,7 +224,45 @@ class HttpUpdateDownloader(
 
     private data class Attempt(val id: String, val url: String, val mirror: Boolean)
 
+    /**
+     * 单线路的一次完整下载尝试。
+     *
+     * 配置了多分片（且文件足够大）时走 [attemptSegmentedDownload]：同一链接按 Range 分片并发；
+     * 若服务器不支持 Range（对 Range 请求返回 200）或多段响应异常，自动回退旧的单流路径。
+     */
     private suspend fun attemptDownload(
+        attempt: Attempt,
+        info: UpdateInfo,
+        part: File,
+        target: File,
+        expectedSha: String?,
+        allowResume: Boolean,
+        onProgress: (Long, Long) -> Unit,
+    ): File {
+        val segments = segmentPlanFor(info.apkSizeBytes)
+        if (segments.isNotEmpty()) {
+            return try {
+                attemptSegmentedDownload(
+                    attempt = attempt,
+                    info = info,
+                    part = part,
+                    target = target,
+                    expectedSha = expectedSha,
+                    allowResume = allowResume,
+                    onProgress = onProgress,
+                    segments = segments,
+                )
+            } catch (e: RangeUnsupportedException) {
+                // 服务器忽略 Range（回 200 整包）或分段协议不可用：清理分段状态后回退单流。
+                segmentDirFor(part).deleteRecursively()
+                part.delete()
+                attemptSingleStreamDownload(attempt, info, part, target, expectedSha, allowResume, onProgress)
+            }
+        }
+        return attemptSingleStreamDownload(attempt, info, part, target, expectedSha, allowResume, onProgress)
+    }
+
+    private suspend fun attemptSingleStreamDownload(
         attempt: Attempt,
         info: UpdateInfo,
         part: File,
@@ -286,6 +330,205 @@ class HttpUpdateDownloader(
             runCatching { connection?.disconnect() }
         }
 
+        finalizeDownloadedPart(part, target, info, expectedSha)
+        return target
+    }
+
+    /**
+     * 单链接多分片下载：按 [SegmentRange] 并发请求同一 URL 的 `bytes=start-end` 区间。
+     *
+     * 每片独立写入 `segment-<i>` 文件（长度即该片已下载进度，天然支持断点续传）；
+     * 全部分片完成后按序重组为 `.part`，再做整文件大小/SHA-256 校验与原子改名。
+     */
+    private suspend fun attemptSegmentedDownload(
+        attempt: Attempt,
+        info: UpdateInfo,
+        part: File,
+        target: File,
+        expectedSha: String?,
+        allowResume: Boolean,
+        onProgress: (Long, Long) -> Unit,
+        segments: List<SegmentRange>,
+    ): File = coroutineScope {
+        val total = info.apkSizeBytes
+        val dir = segmentDirFor(part)
+        val planText = "$total:${segments.size}"
+        val planFile = File(dir, "plan")
+        val usable = allowResume &&
+            dir.isDirectory &&
+            planFile.isFile &&
+            runCatching { planFile.readText() }.getOrNull() == planText &&
+            segments.all { segment ->
+                val segmentFile = File(dir, "segment-${segment.index}")
+                !segmentFile.isFile || segmentFile.length() <= segment.length
+            }
+        if (!usable) {
+            dir.deleteRecursively()
+            dir.mkdirs()
+            planFile.writeText(planText)
+        }
+        // 单流遗留的半包不参与分片；分段完成后会重新组装成 .part。
+        part.delete()
+
+        val progressLock = Any()
+        val initial = segments.sumOf { segment ->
+            File(dir, "segment-${segment.index}").takeIf { it.isFile }?.length() ?: 0L
+        }
+        val downloaded = AtomicLong(initial)
+        if (initial > 0L) {
+            // 续传时先把已有进度上报一次，避免 UI 从 0 跳变。
+            synchronized(progressLock) { onProgress(initial, total) }
+        }
+
+        segments.map { segment ->
+            async(Dispatchers.IO) {
+                downloadSegment(
+                    attempt = attempt,
+                    segment = segment,
+                    total = total,
+                    dir = dir,
+                    downloaded = downloaded,
+                    progressLock = progressLock,
+                    onProgress = onProgress,
+                )
+            }
+        }.awaitAll()
+
+        assembleSegments(dir, segments, part, total)
+        try {
+            finalizeDownloadedPart(part, target, info, expectedSha)
+        } catch (e: UpdateException) {
+            if (e.failure == UpdateFailure.ChecksumMismatch) dir.deleteRecursively()
+            throw e
+        }
+        dir.deleteRecursively()
+        target
+    }
+
+    /** 下载单个分片；支持从 `segment-<i>` 现有长度继续（Range 起点 = 分段起点 + 已下载字节）。 */
+    private suspend fun downloadSegment(
+        attempt: Attempt,
+        segment: SegmentRange,
+        total: Long,
+        dir: File,
+        downloaded: AtomicLong,
+        progressLock: Any,
+        onProgress: (Long, Long) -> Unit,
+    ) {
+        val file = File(dir, "segment-${segment.index}")
+        var offset = if (file.isFile) file.length() else 0L
+        if (offset > segment.length) {
+            file.delete()
+            offset = 0L
+        }
+        val connectTimeout = if (attempt.mirror) MIRROR_CONNECT_TIMEOUT_MS else CONNECT_TIMEOUT_MS
+        val readTimeout = if (attempt.mirror) MIRROR_READ_TIMEOUT_MS else READ_TIMEOUT_MS
+        while (offset < segment.length) {
+            currentCoroutineContext().ensureActive()
+            val requestStart = segment.start + offset
+            var connection: HttpURLConnection? = null
+            try {
+                connection = openFollowingRedirectsRange(
+                    url = URL(attempt.url),
+                    mirror = attempt.mirror,
+                    rangeStart = requestStart,
+                    rangeEndInclusive = segment.endInclusive,
+                    connectTimeoutMs = connectTimeout,
+                    readTimeoutMs = readTimeout,
+                )
+                val code = connection.responseCode
+                when {
+                    code == HttpURLConnection.HTTP_PARTIAL -> {
+                        val range = parseContentRange(connection.getHeaderField("Content-Range"))
+                            ?: throw UpdateException(UpdateFailure.ChecksumMismatch, "缺少 Content-Range")
+                        if (range.start != requestStart ||
+                            range.end > segment.endInclusive ||
+                            range.total != total
+                        ) {
+                            throw UpdateException(
+                                UpdateFailure.ChecksumMismatch,
+                                "分片范围非法：$range",
+                            )
+                        }
+                        val expectedBytes = range.end - range.start + 1L
+                        var readBytes = 0L
+                        FileOutputStream(file, true).use { output ->
+                            connection.inputStream.use { input ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    currentCoroutineContext().ensureActive()
+                                    val read = input.read(buffer)
+                                    if (read < 0) break
+                                    if (offset + read > segment.length) {
+                                        throw UpdateException(
+                                            UpdateFailure.ChecksumMismatch,
+                                            "分片越界",
+                                        )
+                                    }
+                                    output.write(buffer, 0, read)
+                                    offset += read
+                                    readBytes += read
+                                    val progress = downloaded.addAndGet(read.toLong())
+                                    synchronized(progressLock) { onProgress(progress, total) }
+                                }
+                            }
+                        }
+                        if (readBytes != expectedBytes) {
+                            throw UpdateException(UpdateFailure.Network, "分片读取不完整")
+                        }
+                    }
+
+                    code == HttpURLConnection.HTTP_OK -> throw RangeUnsupportedException()
+                    else -> throw UpdateException(UpdateFailure.Http(code))
+                }
+            } catch (e: UpdateException) {
+                throw e
+            } catch (e: SocketTimeoutException) {
+                throw UpdateException(UpdateFailure.Timeout)
+            } catch (e: IOException) {
+                throw UpdateException(UpdateFailure.Network)
+            } finally {
+                runCatching { connection?.disconnect() }
+            }
+        }
+    }
+
+    private suspend fun assembleSegments(
+        dir: File,
+        segments: List<SegmentRange>,
+        part: File,
+        total: Long,
+    ) {
+        part.delete()
+        FileOutputStream(part).use { output ->
+            val buffer = ByteArray(64 * 1024)
+            segments.forEach { segment ->
+                val segmentFile = File(dir, "segment-${segment.index}")
+                if (!segmentFile.isFile || segmentFile.length() != segment.length) {
+                    throw UpdateException(UpdateFailure.Network, "分片缺失：${segment.index}")
+                }
+                segmentFile.inputStream().use { input ->
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                    }
+                }
+            }
+        }
+        if (part.length() != total) {
+            part.delete()
+            throw UpdateException(UpdateFailure.ChecksumMismatch, "APK 大小不符")
+        }
+    }
+
+    private fun finalizeDownloadedPart(
+        part: File,
+        target: File,
+        info: UpdateInfo,
+        expectedSha: String?,
+    ) {
         if (!part.isFile || part.length() == 0L) {
             part.delete()
             throw UpdateException(UpdateFailure.Network, "下载内容为空")
@@ -306,8 +549,30 @@ class HttpUpdateDownloader(
             part.delete()
             throw UpdateException(UpdateFailure.FileUnavailable, "APK 落盘失败")
         }
-        return target
     }
+
+    /** 分片计划：每片至少 [MIN_SEGMENT_BYTES]；配置 ≤1 / 大小未知 / 不足两片时返回空列表（走单流）。 */
+    private fun segmentPlanFor(totalBytes: Long): List<SegmentRange> {
+        val requested = config.downloadSegments
+        if (requested <= 1 || totalBytes <= 0L) return emptyList()
+        val count = minOf(requested, (totalBytes / MIN_SEGMENT_BYTES).toInt().coerceAtLeast(1))
+        if (count <= 1) return emptyList()
+        val base = totalBytes / count
+        val remainder = totalBytes % count
+        var next = 0L
+        return List(count) { index ->
+            val length = base + if (index < remainder) 1L else 0L
+            val segment = SegmentRange(index, next, next + length - 1L)
+            next += length
+            segment
+        }
+    }
+
+    private data class SegmentRange(val index: Int, val start: Long, val endInclusive: Long) {
+        val length: Long get() = endInclusive - start + 1L
+    }
+
+    private class RangeUnsupportedException : Exception()
 
     /** 期望的 SHA-256：优先 API digest；否则下载 `.sha256` 资产解析；必要时（配置放宽）返回 null。 */
     private suspend fun resolveExpectedSha(info: UpdateInfo): String? {
@@ -384,6 +649,35 @@ class HttpUpdateDownloader(
         rangeFrom: Long,
         connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
         readTimeoutMs: Int = READ_TIMEOUT_MS,
+    ): HttpURLConnection = openFollowingRedirectsWithRange(
+        url = url,
+        mirror = mirror,
+        rangeHeader = if (rangeFrom > 0) "bytes=$rangeFrom-" else null,
+        connectTimeoutMs = connectTimeoutMs,
+        readTimeoutMs = readTimeoutMs,
+    )
+
+    private fun openFollowingRedirectsRange(
+        url: URL,
+        mirror: Boolean,
+        rangeStart: Long,
+        rangeEndInclusive: Long,
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = READ_TIMEOUT_MS,
+    ): HttpURLConnection = openFollowingRedirectsWithRange(
+        url = url,
+        mirror = mirror,
+        rangeHeader = "bytes=$rangeStart-$rangeEndInclusive",
+        connectTimeoutMs = connectTimeoutMs,
+        readTimeoutMs = readTimeoutMs,
+    )
+
+    private fun openFollowingRedirectsWithRange(
+        url: URL,
+        mirror: Boolean,
+        rangeHeader: String?,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
     ): HttpURLConnection {
         var current = url
         repeat(UpdateDefaults.MAX_REDIRECTS + 1) { hop ->
@@ -395,7 +689,7 @@ class HttpUpdateDownloader(
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", userAgent)
                 setRequestProperty("Accept", "application/octet-stream")
-                if (rangeFrom > 0) setRequestProperty("Range", "bytes=$rangeFrom-")
+                if (rangeHeader != null) setRequestProperty("Range", rangeHeader)
             }
             val code = connection.responseCode
             if (code in 300..399) {
@@ -468,6 +762,13 @@ class HttpUpdateDownloader(
         const val MIRROR_READ_TIMEOUT_MS = 30_000
         const val MIN_SPARE_BYTES = 50L * 1024 * 1024
         const val DEFAULT_APK_BYTES = 80L * 1024 * 1024
+        /** 分片下载时每片的最小字节数；过小的包自动走单流。 */
+        const val MIN_SEGMENT_BYTES = 256L * 1024L
+        /** 分段进度目录后缀（与 `.part` 同目录：`<part>.segments`）。 */
+        const val SEGMENT_DIR_SUFFIX = ".segments"
+
+        /** 分段状态目录（测试可见）：`<目标目录>/<part 文件名>.segments`。 */
+        internal fun segmentDirFor(part: File): File = File(part.parentFile, part.name + SEGMENT_DIR_SUFFIX)
 
         /** 解析 `Content-Range: bytes START-END/TOTAL` 的 START（测试可见）。 */
         internal fun contentRangeStart(header: String?): Long? =

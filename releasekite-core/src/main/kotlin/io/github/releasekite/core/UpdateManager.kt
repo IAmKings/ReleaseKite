@@ -377,6 +377,7 @@ class UpdateManager(
                         mirrors = config.downloadMirrors,
                         requireChecksum = config.requireChecksum,
                         timeoutMs = config.downloadTimeoutMs,
+                        segments = config.downloadSegments,
                     ),
                 ) { id ->
                     boundWorkId = id
@@ -784,12 +785,15 @@ class UpdateManager(
             val name = file.name
             val version = name
                 .removePrefix(prefix)
+                .removeSuffix(".segments")
                 .removeSuffix(".part")
                 .removeSuffix(".apk")
             val keepForUpdate = version.isNotBlank() &&
                 isNewerVersion(version, environment.currentVersionName)
             val tooOld = now - file.lastModified() >= 7L * 24 * 60 * 60 * 1_000L
-            if (!keepForUpdate || tooOld) file.delete()
+            if (!keepForUpdate || tooOld) {
+                if (file.isDirectory) file.deleteRecursively() else file.delete()
+            }
         }
     }
 

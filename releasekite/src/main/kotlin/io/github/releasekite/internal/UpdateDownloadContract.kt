@@ -36,6 +36,7 @@ object UpdateDownloadContract {
     const val KEY_MIRRORS = "mirrors"
     const val KEY_REQUIRE_CHECKSUM = "require_checksum"
     const val KEY_TIMEOUT_MS = "timeout_ms"
+    const val KEY_SEGMENTS = "segments"
 
     /** WorkManager 进度 Data（仅供 observe() 映射 RUNNING 进度，非持久化输出）。 */
     const val KEY_DOWNLOADED = "downloaded"
@@ -110,6 +111,7 @@ object UpdateDownloadContract {
         .putString(KEY_MIRRORS, request.mirrors.joinToString(MIRROR_SEPARATOR))
         .putBoolean(KEY_REQUIRE_CHECKSUM, request.requireChecksum)
         .putLong(KEY_TIMEOUT_MS, request.timeoutMs)
+        .putInt(KEY_SEGMENTS, request.segments)
         .build()
 
     /** WorkManager 输入 Data → [DownloadRequest]；`version` 缺失视为非法任务数据返回 null。 */
@@ -142,6 +144,7 @@ object UpdateDownloadContract {
                 .orEmpty(),
             requireChecksum = input.getBoolean(KEY_REQUIRE_CHECKSUM, true),
             timeoutMs = input.getLong(KEY_TIMEOUT_MS, UpdateDefaults.DOWNLOAD_TIMEOUT_MS),
+            segments = input.getInt(KEY_SEGMENTS, 1).coerceIn(1, UpdateDefaults.MAX_DOWNLOAD_SEGMENTS),
         )
     }
 

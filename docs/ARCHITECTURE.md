@@ -48,7 +48,7 @@ UI 模块不持有业务状态（只消费 `StateFlow` 并回调 manager 方法�
 | `UpdateMeta.kt` | `UpdateMeta` / `UpdateMetaParser`（`-update.json` schema 1：灰度比例、强制下限） |
 | `GitHubReleaseParser.kt` | GitHub Release JSON → `UpdateInfo`；`plainTextFromMarkdown`；`.sha256` 文本解析 |
 | `UpdateSource.kt` | `UpdateSource` 接口 + `GitHubUpdateSource`（stable/beta 查询、元数据拉取与镜像回退） |
-| `UpdateDownloader.kt` | `UpdateDownloader` 接口 + `HttpUpdateDownloader`（白名单/重定向/镜像/续传/SHA-256） |
+| `UpdateDownloader.kt` | `UpdateDownloader` 接口 + `HttpUpdateDownloader`（白名单/重定向/镜像/续传/可选单链接多分片/SHA-256） |
 | `UpdateStore.kt` | `UpdateStore` 接口 + `InMemoryUpdateStore`（节流、缓存、dismiss、通道、安装记录） |
 | `UpdatePolicy.kt` | 冷启动决策纯函数（节流、缓存、强制优先、自动检查开关） |
 | `UpdateRollout.kt` | 灰度分桶 `cohort` / `isEligible`、强制判定 `isForced` |
@@ -121,6 +121,7 @@ Available → 用户「立即更新」→ UpdateManager.startDownload()
             └─ HttpUpdateDownloader.download(...)（WorkManager 线程）
                  ├─ 线路计划（直连优先/镜像回退）→ 手动跟随重定向（每跳 HTTPS+host 白名单）
                  ├─ .part 续传（206 + Content-Range 起点一致）
+                 ├─ downloadSegments>1：Range 分段并发，segment-<i> 落盘续传，完成后重组
                  ├─ 流式 SHA-256 → 原子 rename → cacheDir/releasekite/updates/releasekite-<ver>.apk
                  └─ 结果写入 Worker output（apk_path / failure）
        └─ DownloadWorkState Flow → UpdateManager 状态机
@@ -206,9 +207,9 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 144 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 149 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
-   Host 生命周期等），当前总计 **238**（core 125 / Android 36 / Compose 77）。
+   Host 生命周期/多分片下载等），当前总计 **243**（core 130 / Android 36 / Compose 77）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/

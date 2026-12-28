@@ -65,6 +65,22 @@ internal fun contentRangeStart(header: String?): Long? {
     return match.groupValues[1].toLongOrNull()
 }
 
+/** 解析后的 `Content-Range: bytes START-END/TOTAL`（TOTAL 可为 `*` → null）。 */
+internal data class ContentRange(val start: Long, val end: Long, val total: Long?)
+
+/** 解析完整 `Content-Range`（分片下载校验起止与总长）；非法/缺失返回 null。 */
+internal fun parseContentRange(header: String?): ContentRange? {
+    if (header.isNullOrBlank()) return null
+    val match = Regex("""^\s*bytes\s+(\d+)-(\d+)/(\d+|\*)\s*$""", RegexOption.IGNORE_CASE)
+        .find(header) ?: return null
+    val start = match.groupValues[1].toLongOrNull() ?: return null
+    val end = match.groupValues[2].toLongOrNull() ?: return null
+    if (end < start) return null
+    val totalRaw = match.groupValues[3]
+    val total = if (totalRaw == "*") null else (totalRaw.toLongOrNull() ?: return null)
+    return ContentRange(start, end, total)
+}
+
 /** 文件名中不允许出现的字符（保留 `A-Za-z0-9._-`，其余替换为 `_`）。 */
 private val ILLEGAL_FILE_CHARS = Regex("""[^A-Za-z0-9._-]""")
 

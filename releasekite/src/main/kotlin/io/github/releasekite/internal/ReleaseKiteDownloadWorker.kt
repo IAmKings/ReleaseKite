@@ -164,6 +164,7 @@ class ReleaseKiteDownloadWorker(
             downloadMirrors = emptyList(),
             requireChecksum = request.requireChecksum,
             userAgent = request.userAgent,
+            downloadSegments = request.segments,
         )
         return HttpUpdateDownloader(
             config = config,
