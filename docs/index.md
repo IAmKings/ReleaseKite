@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.7.1 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.7.2 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -61,6 +61,11 @@
     `releasekite-core`（纯 JVM）、`releasekite`（Android）、`releasekite-compose`（UI）按需引入。
 
 </div>
+
+## 0.7.2 亮点
+
+- 安装结果事件顺序与接收器后台落盘加固，外部自更新不再误报成功，同步安装失败事件补齐。
+- 共享 ETA/安装原因文案映射，测试增至 342 例；Android 14 真机验证基础保持通过。
 
 ## 0.7.1 亮点
 
@@ -113,7 +118,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.2")
 ```
 
 ```kotlin

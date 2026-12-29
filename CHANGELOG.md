@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-29
+
 ### Fixed
 
 - 0.7.0/0.7.1 复审修复：`DownloadCompleted` 改为经 `dispatch`/`Effects` 发送，事件与状态迁移顺序一致；
