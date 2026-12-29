@@ -2,6 +2,7 @@ package io.github.releasekite.internal
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import io.github.releasekite.core.PausedDownload
 import io.github.releasekite.core.UpdateChannel
 import io.github.releasekite.core.UpdateInfo
 import io.github.releasekite.core.UpdateRollout
@@ -105,6 +106,40 @@ class SharedPrefsUpdateStoreTest {
         assertEquals(UpdateChannel.BETA, cached.channel)
         // forced 由 minSupportedVersion 推导：0.1.15 > 0.1.14。
         assertTrue(UpdateRollout.isForced(cached, "0.1.14"))
+    }
+
+    @Test
+    fun pausedDownloadRoundTripsAcrossStoreInstancesAndClears() {
+        val info = UpdateInfo(
+            versionName = "0.8.0",
+            tagName = "v0.8.0",
+            title = "Paused update",
+            notes = "notes",
+            publishedAt = "2026-12-29T00:00:00Z",
+            htmlUrl = "https://github.com/releasekite/ReleaseKite/releases/tag/v0.8.0",
+            apkUrl = "https://github.com/releasekite/ReleaseKite/releases/download/v0.8.0/app.apk",
+            apkSizeBytes = 2_000L,
+            sha256 = "f".repeat(64),
+            sha256Url = "https://github.com/releasekite/ReleaseKite/releases/download/v0.8.0/app.apk.sha256",
+            channel = UpdateChannel.BETA,
+            rolloutPercent = 60,
+            minSupportedVersion = "0.7.0",
+            metaUrl = "https://example.invalid/meta.json",
+        )
+        val paused = PausedDownload(
+            info = info,
+            downloadedBytes = 750L,
+            totalBytes = 2_000L,
+            pausedAtMillis = 1_700_000_000_000L,
+        )
+        val store = SharedPrefsUpdateStore(context)
+        store.savePausedDownload(paused)
+
+        val reopened = SharedPrefsUpdateStore(context)
+        assertEquals(paused, reopened.pausedDownload())
+
+        reopened.savePausedDownload(null)
+        assertNull(SharedPrefsUpdateStore(context).pausedDownload())
     }
 
     @Test

@@ -163,7 +163,8 @@ class ReleaseKiteDownloadWorker(
             notifier.cancelProgress()
             Result.failure(failureData(e.failure))
         } catch (e: CancellationException) {
-            // 用户取消/系统终止：保留取消语义，Manager 走 CANCELLED 分支清理。
+            // 0.8.0：用户暂停/系统取消时清理常驻进度通知；保留取消语义，Manager 走暂停/取消分支。
+            notifier.cancelProgress()
             throw e
         } catch (e: Exception) {
             notifier.cancelProgress()

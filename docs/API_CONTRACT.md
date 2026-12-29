@@ -175,6 +175,7 @@ sealed interface UpdatePhase {
         val totalBytes: Long,
         val bytesPerSecond: Long = 0L,
         val etaSeconds: Long = -1L,
+        val paused: Boolean = false, // 0.8.0：暂停态；不新增 sealed 子类
     ) : UpdatePhase
     data class Verifying(val info: UpdateInfo) : UpdatePhase
     data class NeedInstallPermission(val info: UpdateInfo) : UpdatePhase
@@ -203,6 +204,12 @@ data class UpdateUiState(
     val forcedEscapeAllowed: Boolean = false,
 )
 ```
+- **0.8.0 暂停/恢复**：`UpdatePhase.Downloading.paused=true` 表示用户暂停态（速度/ETA 归零，进度保留）；
+  `pauseDownload()` 取消当前 Work 并保留 `.part`/分片，`resumeDownload()` 按当前配置重新入队续传；
+  `PausedDownload(info, downloadedBytes, totalBytes, pausedAtMillis)` 通过 `UpdateStore.pausedDownload()`/
+  `savePausedDownload()` 持久化，冷启动只恢复暂停态、不自动续传；旧自定义 Store 默认不持久化但仍可
+  进程内暂停/恢复。暂停会递增下载代际并忽略迟到的旧 Work 状态；`startDownload()`/切通道/`dismiss()`
+  清理暂停快照，暂停态不产生 `DownloadFailed` 事件。
 - `routeHealth` 是本地线路健康的只读快照：初始化时从 `UpdateStore` 读一次，并在每次下载终态
   （成功进入校验、失败弹窗、历史任务静默清理）后重新同步——后台 Worker 跨进程写入的冷却/
   失败计数会随状态一起可见，接入方无需自行轮询 store。
@@ -359,6 +366,9 @@ interface UpdateStore {
     // 0.7.0 安装结果持久化（默认实现不持久化，旧自定义 Store 无需改动）：
     fun pendingInstallOutcome(): InstallOutcome? = null
     fun savePendingInstallOutcome(outcome: InstallOutcome?) {}
+    // 0.8.0 暂停快照（默认实现不持久化，旧自定义 Store 无需改动）：
+    fun pausedDownload(): PausedDownload? = null
+    fun savePausedDownload(paused: PausedDownload?) {}
 }
 
 class InMemoryUpdateStore : UpdateStore   // 测试/preview 用，全部字段可初始化
@@ -531,6 +541,8 @@ class UpdateManager(
     fun onAppResumed()
     fun checkNow()
     fun startDownload()
+    fun pauseDownload() // 0.8.0：仅非暂停下载态生效
+    fun resumeDownload() // 0.8.0：仅暂停态生效
     fun retry()
     fun dismiss()
     fun setAutoCheckEnabled(enabled: Boolean)
@@ -557,6 +569,17 @@ notifier、scheduler.cancel、日志、文件删除/清理等）；释放 `trans
 - `installer.installPermissionIntent()` → `installer.openInstallPermissionSettings()`；
 - 删除 `companion get(Context)` 与 `debugInjectMockState`；
 - 删除 `UpdateConfig.ensureChannel` 调用，改为 `notifier.prepare()`。
+
+0.8.0 下载控制约束：
+- `pauseDownload()` 仅对 `Downloading(paused=false)` 生效；重复暂停/非下载态 no-op。暂停更新
+  `.part`/分片文件不删除，状态变为 `Downloading(paused=true, bytesPerSecond=0, etaSeconds=-1)`，
+  不弹出失败；迟到的旧 Work RUNNING/WAITING/SUCCEEDED/FAILED/CANCELLED 按暂停态与代际隔离忽略。
+- `resumeDownload()` 仅对 `Downloading(paused=true)` 生效；使用当前 `ReleaseKiteConfig` 与暂停快照
+  `UpdateInfo` 重新入队（恢复新 Work 的首个 WAITING/RUNNING/终态后清理快照），重复调用 no-op；
+  目标版本已不高于当前版本时清除快照并回到 `Idle`。
+- 冷启动 `Init` 从 `UpdateStore.pausedDownload()` 恢复暂停态，`onAppEntered()` 不会自动续传或自动检查；
+  暂停快照通过 Manager scope 异步串行写入（不在主线程调用同步 `commit()`）。
+- `UpdateManager.events` 不新增 sealed 子类型；暂停/恢复通过 `state` 的 `Downloading.paused` 观测。
 
 手动检查的并发/状态约束（发布前深审加固）：
 - `checkNow()` 在 `Downloading` / `Verifying` / `NeedInstallPermission` 期间被忽略，

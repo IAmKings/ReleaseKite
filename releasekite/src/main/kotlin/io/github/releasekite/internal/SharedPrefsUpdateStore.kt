@@ -3,6 +3,7 @@ package io.github.releasekite.internal
 import android.content.Context
 import android.content.SharedPreferences
 import io.github.releasekite.core.InstallOutcome
+import io.github.releasekite.core.PausedDownload
 import io.github.releasekite.core.InstallOutcomeKind
 import io.github.releasekite.core.RouteHealth
 import io.github.releasekite.core.UpdateChannel
@@ -10,6 +11,7 @@ import io.github.releasekite.core.UpdateInfo
 import io.github.releasekite.core.UpdateStore
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -195,6 +197,68 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
         )
     }
 
+    override fun pausedDownload(): PausedDownload? {
+        val raw = prefs.getString(KEY_PAUSED_DOWNLOAD, null) ?: return null
+        return runCatching {
+            val obj = json.parseToJsonElement(raw).jsonObject
+            val version = obj["versionName"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: return null
+            val info = UpdateInfo(
+                versionName = version,
+                tagName = obj["tagName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                notes = obj["notes"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                publishedAt = obj["publishedAt"]?.jsonPrimitive?.contentOrNull,
+                htmlUrl = obj["htmlUrl"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                apkUrl = obj["apkUrl"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                apkSizeBytes = obj["apkSizeBytes"]?.jsonPrimitive?.longOrNull ?: 0L,
+                sha256 = obj["sha256"]?.jsonPrimitive?.contentOrNull,
+                sha256Url = obj["sha256Url"]?.jsonPrimitive?.contentOrNull,
+                channel = when (obj["channel"]?.jsonPrimitive?.contentOrNull) {
+                    UpdateChannel.BETA.name -> UpdateChannel.BETA
+                    else -> UpdateChannel.STABLE
+                },
+                rolloutPercent = (obj["rolloutPercent"]?.jsonPrimitive?.intOrNull ?: 100).coerceIn(0, 100),
+                minSupportedVersion = obj["minSupportedVersion"]?.jsonPrimitive?.contentOrNull,
+                metaUrl = obj["metaUrl"]?.jsonPrimitive?.contentOrNull,
+            )
+            PausedDownload(
+                info = info,
+                downloadedBytes = obj["downloadedBytes"]?.jsonPrimitive?.longOrNull ?: 0L,
+                totalBytes = obj["totalBytes"]?.jsonPrimitive?.longOrNull ?: info.apkSizeBytes,
+                pausedAtMillis = obj["pausedAtMillis"]?.jsonPrimitive?.longOrNull ?: 0L,
+            )
+        }.getOrNull()
+    }
+
+    override fun savePausedDownload(paused: PausedDownload?) {
+        if (paused == null) {
+            prefs.edit().remove(KEY_PAUSED_DOWNLOAD).apply()
+            return
+        }
+        val info = paused.info
+        val payload = buildJsonObject {
+            put("versionName", info.versionName)
+            put("tagName", info.tagName)
+            put("title", info.title)
+            put("notes", info.notes)
+            put("publishedAt", info.publishedAt)
+            put("htmlUrl", info.htmlUrl)
+            put("apkUrl", info.apkUrl)
+            put("apkSizeBytes", info.apkSizeBytes)
+            put("sha256", info.sha256)
+            put("sha256Url", info.sha256Url)
+            put("channel", info.channel.name)
+            put("rolloutPercent", info.rolloutPercent.coerceIn(0, 100))
+            put("minSupportedVersion", info.minSupportedVersion)
+            put("metaUrl", info.metaUrl)
+            put("downloadedBytes", paused.downloadedBytes)
+            put("totalBytes", paused.totalBytes)
+            put("pausedAtMillis", paused.pausedAtMillis)
+        }
+        commitOrThrow(prefs.edit().putString(KEY_PAUSED_DOWNLOAD, payload.toString()), "paused_download")
+    }
+
     override fun savePendingInstallOutcome(outcome: InstallOutcome?) {
         if (outcome == null) {
             prefs.edit()
@@ -343,6 +407,7 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
         const val KEY_INSTALLER_LAUNCHED_VERSION = "installer_launched_version"
         const val KEY_INSTALLER_LAUNCHED_VERSION_CODE = "installer_launched_version_code"
         const val KEY_CONSUMED_WORK_ID = "consumed_work_id"
+        const val KEY_PAUSED_DOWNLOAD = "paused_download"
         const val KEY_INSTALL_OUTCOME_VERSION = "install_outcome_version"
         const val KEY_INSTALL_OUTCOME_KIND = "install_outcome_kind"
         const val KEY_INSTALL_OUTCOME_MESSAGE = "install_outcome_message"

@@ -9,7 +9,7 @@
 
 ## 0.8.0 当前迭代：下载控制与限速
 
-**状态：M0 基线与设计评审完成（2026-12-29，HEAD `3982324`，342 例基线）；M1 待开始；0.8.0 版本号/tag/Release 尚未开始。**
+**状态：M0 基线/设计完成；M1 暂停/恢复状态机与持久化完成（2026-12-29，351 例）；M2 全局限速待开始；0.8.0 版本号/tag/Release 尚未开始。**
 
 ### 目标
 
@@ -22,7 +22,7 @@
 
 | 编号 | 内容 | 状态 |
 |---|---|---|
-| D1 | **暂停/恢复状态机与持久化**：`UpdateManager` 新增 `pauseDownload()` / `resumeDownload()`；暂停时及时取消当前 Work 并保留 `.part`/`.segments`，以持久化暂停快照跨进程恢复；继续时重建下载任务并从已下载字节续传。`UpdatePhase.Downloading` 以可选 `paused` 字段表达暂停态（不新增 sealed 子类、不破坏既有构造器/when）；`UpdateStore` 增带默认实现的暂停快照读写，旧自定义 Store 无需改动；并发暂停/恢复/开始新下载/看门狗/迟到 WorkState 必须幂等且不误判为失败。 | [ ] |
+| D1 | **暂停/恢复状态机与持久化**：`UpdateManager` 新增 `pauseDownload()` / `resumeDownload()`；暂停时及时取消当前 Work 并保留 `.part`/`.segments`，以持久化暂停快照跨进程恢复；继续时重建下载任务并从已下载字节续传。`UpdatePhase.Downloading` 以可选 `paused` 字段表达暂停态（不新增 sealed 子类、不破坏既有构造器/when）；`UpdateStore` 增带默认实现的暂停快照读写，旧自定义 Store 无需改动；并发暂停/恢复/开始新下载/看门狗/迟到 WorkState 必须幂等且不误判为失败。 | [x] |
 | D2 | **全局下载限速**：`ReleaseKiteConfig` 末尾新增 `downloadMaxBytesPerSecond: Long = 0L`（0=不限速，负数构造时拒绝）；`DownloadRequest`/Worker input 契约透传 `max_bytes_per_second`（缺省 0）；core 实现单流/分片共享的令牌桶限速器（单调时钟、取消可中断、空闲无额外开销），`HttpUpdateDownloader` 对 APK 响应体按上限读取，多分片合计不超过配置上限；不限速时走原路径不增加延迟/分配。 | [ ] |
 | D3 | **Compose 控制入口与文案**：暂停态弹窗/设置行展示「已暂停」与已下载字节/总大小；`ReleaseKiteActions` 末尾新增可选 `onPause`/`onResume`（默认 no-op，保持旧构造调用兼容），`ReleaseKiteHost` 接线 `manager.pauseDownload()/resumeDownload()`；中英文资源与可访问性文案同步；暂停状态不可被误当作错误/可取消关闭。 | [ ] |
 | D4 | **文档、全门禁、真机验收与发布收尾**：CHANGELOG/API_CONTRACT/ARCHITECTURE/INTEGRATION/TESTING/README/网站/skill 坐标同步；完整门禁与 CI；真机验证暂停/恢复（保留 `.part`/分片进度）与限速行为；tag `v0.8.0`、GitHub Release、GitHub Packages 与 JitPack 制品验证。 | [ ] |
@@ -69,7 +69,7 @@
 - [x] **M0 基线固化与设计评审**：确认 0.7.2 发布状态与干净工作树；记录 342 例基线（core 192 / Android 62 /
   Compose 88）；完整本地门禁通过；在 `ARCHITECTURE.md` §14 记录暂停/恢复状态机、暂停快照持久化、
   WorkManager 取消/重建时序、令牌桶限速与 API 兼容边界。
-- **M1 Core 暂停/恢复状态机与持久化**：D1 模型、Manager 动作、暂停快照存储、续传/并发回归测试。
+- [x] **M1 Core 暂停/恢复状态机与持久化**：D1 模型、Manager 动作、暂停快照存储、续传/并发回归测试。
 - **M2 全局限速与 Worker/契约**：D2 限速器、单流/分片接入、Config/Request/Worker 契约与确定性测试。
 - **M3 Compose 控制入口与文案**：D3 暂停态 UI、Actions/Host 接线、中英文与交互回归测试。
 - **M4 文档、全门禁、真机验收与发布收尾**：D4 文档同步、完整门禁、真机冒烟、tag `v0.8.0` 与发布验证。
@@ -85,6 +85,18 @@
   `docs/ARCHITECTURE.md` §14：`Downloading.paused` 无新 sealed 子类；暂停快照持久化契约与跨进程恢复；
   代际隔离迟到 Work/不自动恢复；单次 `download()` 共享令牌桶限速、0 值快速路径与可注入时钟；旧 API
   源码兼容边界。M1 待开始。
+- **2026-12-29（M1 完成）**：实现 D1 暂停/恢复核心：
+  `UpdatePhase.Downloading.paused`（默认 false）、`PausedDownload` 与 `UpdateStore.pausedDownload()`/
+  `savePausedDownload()`（InMemory + SharedPrefs 持久化，旧 Store 默认实现兼容）；
+  `UpdateManager.pauseDownload()` 取消当前 Work/清理看门狗/递增代际/保留快照，`resumeDownload()` 按当前
+  配置重新入队并续传；`Init` 从快照恢复暂停态且不自动续传；`dismiss`/切通道/新检查/失败清理快照；
+  `claimWorkEvent` 暂停态隔离迟到 Work；Worker 取消路径清理进度通知。新增 9 例测试：
+  `AppUpdateManagerTest` 8 例（暂停保进度与迟到 Work、恢复入队/快照清理、重复暂停与 dismiss、
+  冷启动恢复不自动续传、已安装丢弃快照、暂停拦截未绑定入队、旧 Store 进程内暂停恢复、setChannel
+  清理快照）+ `SharedPrefsUpdateStoreTest` 暂停快照跨实例往返/清理；单流 `.part` 与分片保留由既有
+  取消/续传测试覆盖。三模块测试 351 例（core 200 / Android 63 / Compose 88）；本地完整门禁通过
+  （三模块 351 例、sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、
+  4 个 python 校验）。M2 待开始。
 
 ## 0.7.2 复审修复（已发布）
 

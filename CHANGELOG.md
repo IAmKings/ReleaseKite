@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- 0.8.0 M1 下载暂停/恢复：`UpdatePhase.Downloading` 末尾新增 `paused: Boolean = false`；
+  `UpdateManager.pauseDownload()`/`resumeDownload()` 支持暂停保留 `.part`/分片进度、跨进程恢复暂停快照
+  与重新入队续传；`UpdateStore` 新增带默认实现的 `pausedDownload()`/`savePausedDownload()`；
+  `PausedDownload` 持久化目标版本与进度；`claimWorkEvent` 隔离迟到旧 Work。Worker 取消路径清理进度通知。
+
 ## [0.7.2] - 2026-12-29
 
 ### Fixed

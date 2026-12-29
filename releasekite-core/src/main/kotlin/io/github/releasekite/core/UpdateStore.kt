@@ -87,6 +87,15 @@ interface UpdateStore {
 
     /** 保存/清除待消费安装结果；`null` 表示清除。 */
     fun savePendingInstallOutcome(outcome: InstallOutcome?) {}
+
+    /**
+     * 0.8.0 暂停快照（目标版本 + 进度）；默认实现不持久化，旧自定义 Store 无需改动，
+     * Manager 仍保留进程内快照。
+     */
+    fun pausedDownload(): PausedDownload? = null
+
+    /** 保存/清除暂停快照；`null` 表示清除。 */
+    fun savePausedDownload(paused: PausedDownload?) {}
 }
 
 /**
@@ -148,6 +157,12 @@ class InMemoryUpdateStore(
     override fun pendingInstallOutcome(): InstallOutcome? = installOutcome
     override fun savePendingInstallOutcome(outcome: InstallOutcome?) {
         installOutcome = outcome
+    }
+
+    private var paused: PausedDownload? = null
+    override fun pausedDownload(): PausedDownload? = paused
+    override fun savePausedDownload(paused: PausedDownload?) {
+        this.paused = paused
     }
 
     override fun cachedInfo(): UpdateInfo? = cached

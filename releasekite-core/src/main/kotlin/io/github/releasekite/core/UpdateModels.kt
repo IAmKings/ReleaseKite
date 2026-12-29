@@ -92,6 +92,8 @@ sealed interface UpdatePhase {
         val bytesPerSecond: Long = 0L,
         /** 预计剩余秒数；-1 表示总大小/速度未知。 */
         val etaSeconds: Long = -1L,
+        /** 0.8.0：用户暂停态；进度/字节保留，速度/ETA 归零，不触发失败弹窗。 */
+        val paused: Boolean = false,
     ) : UpdatePhase
 
     data class Verifying(val info: UpdateInfo) : UpdatePhase
@@ -170,3 +172,14 @@ sealed interface UpdateEvent {
         val outcome: InstallOutcome,
     ) : UpdateEvent
 }
+
+/**
+ * 0.8.0 暂停快照：跨进程恢复暂停态所需的最小状态（目标版本 + 进度）。
+ * 下载文件本身的 `.part`/分片进度由下载器保留，本快照只用于 UI 与重建任务。
+ */
+data class PausedDownload(
+    val info: UpdateInfo,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = info.apkSizeBytes,
+    val pausedAtMillis: Long = 0L,
+)

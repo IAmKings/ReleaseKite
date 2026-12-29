@@ -64,7 +64,7 @@ class AppUpdateManagerTest {
 
     // ── Fakes ────────────────────────────────────────────────────
 
-    private class FakeStore : UpdateStore {
+    private class FakeStore(private val persistPause: Boolean = true) : UpdateStore {
         override var lastSuccessAtMillis: Long = 0L
         override var lastAttemptAtMillis: Long = 0L
         override var dismissedVersion: String? = null
@@ -94,6 +94,11 @@ class AppUpdateManagerTest {
         override var installerLaunchedVersion: String? = null
         override var installerLaunchedVersionCode: Long? = null
         override var consumedWorkId: String? = null
+        var paused: PausedDownload? = null
+        override fun pausedDownload(): PausedDownload? = if (persistPause) paused else null
+        override fun savePausedDownload(paused: PausedDownload?) {
+            if (persistPause) this.paused = paused
+        }
         private var outcome: InstallOutcome? = null
         override fun pendingInstallOutcome(): InstallOutcome? = outcome
         override fun savePendingInstallOutcome(outcome: InstallOutcome?) {
@@ -2150,5 +2155,292 @@ class AppUpdateManagerTest {
                     it.outcome.kind == InstallOutcomeKind.FAILED
             },
         )
+    }
+
+    // ── 0.8.0 M1 暂停/恢复 ─────────────────────────────────────
+
+    private suspend fun waitForDownloading(manager: UpdateManager) {
+        if (manager.state.value.phase !is UpdatePhase.Downloading) {
+            error("expected Downloading, actual ${manager.state.value.phase}")
+        }
+    }
+
+    @Test
+    fun pauseDownloadPreservesProgressAndCancelsWork() = runTest {
+        val store = FakeStore()
+        val scheduler = FakeScheduler()
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            scheduler = scheduler,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "work-1",
+                status = DownloadWorkState.Status.RUNNING,
+                downloadedBytes = 100L,
+                totalBytes = 1_000L,
+                bytesPerSecond = 50L,
+                etaSeconds = 18L,
+            ),
+        )
+        runCurrent()
+        waitForDownloading(manager)
+        manager.pauseDownload()
+        advanceUntilIdle()
+
+        val phase = manager.state.value.phase as UpdatePhase.Downloading
+        assertTrue("暂停态应保留 paused=true", phase.paused)
+        assertEquals(100L, phase.downloadedBytes)
+        assertEquals(1_000L, phase.totalBytes)
+        assertEquals(0L, phase.bytesPerSecond)
+        assertEquals(-1L, phase.etaSeconds)
+        assertEquals(listOf("work-1"), scheduler.cancelledWorkIds)
+        val snapshot = store.paused
+        assertNotNull("暂停应写入快照", snapshot)
+        assertEquals("0.1.7", snapshot?.info?.versionName)
+        assertEquals(100L, snapshot?.downloadedBytes)
+        assertEquals(1_000L, snapshot?.totalBytes)
+
+        // 迟到旧 Work 的 RUNNING/FAILED/CANCELLED/SUCCEEDED 都不得覆盖暂停态或触发失败。
+        scheduler.emit(DownloadWorkState(workId = "work-1", status = DownloadWorkState.Status.RUNNING, downloadedBytes = 500, totalBytes = 1_000))
+        scheduler.emit(DownloadWorkState(workId = "work-1", status = DownloadWorkState.Status.FAILED, failure = UpdateFailure.Network))
+        scheduler.emit(DownloadWorkState(workId = "work-1", status = DownloadWorkState.Status.CANCELLED))
+        scheduler.emit(DownloadWorkState(workId = "work-1", status = DownloadWorkState.Status.SUCCEEDED, apkPath = "/tmp/ignored.apk"))
+        advanceUntilIdle()
+        val still = manager.state.value.phase as UpdatePhase.Downloading
+        assertTrue(still.paused)
+        assertEquals(100L, still.downloadedBytes)
+    }
+
+    @Test
+    fun resumeDownloadReenqueuesAndClearsSnapshotWhenRunning() = runTest {
+        val store = FakeStore()
+        val scheduler = FakeScheduler()
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            scheduler = scheduler,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "work-1",
+                status = DownloadWorkState.Status.RUNNING,
+                downloadedBytes = 100L,
+                totalBytes = 1_000L,
+            ),
+        )
+        runCurrent()
+        manager.pauseDownload()
+        advanceUntilIdle()
+        scheduler.nextWorkId = "work-2"
+        manager.resumeDownload()
+        runCurrent()
+
+        val resumed = manager.state.value.phase as UpdatePhase.Downloading
+        assertFalse("恢复后应回到非暂停下载态", resumed.paused)
+        assertEquals(100L, resumed.downloadedBytes)
+        assertEquals(1_000L, resumed.totalBytes)
+        assertEquals("0.1.7", scheduler.request?.info?.versionName)
+        assertEquals(listOf("work-1", "work-2"), scheduler.submittedWorkIds)
+        assertNotNull("新任务运行前仍保留暂停快照", store.paused)
+
+        // 重复恢复不重复入队。
+        manager.resumeDownload()
+        runCurrent()
+        assertEquals(2, scheduler.submittedWorkIds.size)
+
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "work-2",
+                status = DownloadWorkState.Status.RUNNING,
+                downloadedBytes = 250L,
+                totalBytes = 1_000L,
+                bytesPerSecond = 75L,
+                etaSeconds = 10L,
+            ),
+        )
+        runCurrent()
+        val running = manager.state.value.phase as UpdatePhase.Downloading
+        assertFalse(running.paused)
+        assertEquals(250L, running.downloadedBytes)
+        assertNull("首个 RUNNING 后清除暂停快照", store.paused)
+    }
+
+    @Test
+    fun repeatedPauseIsIdempotentAndDismissClearsPausedDownload() = runTest {
+        val store = FakeStore()
+        val scheduler = FakeScheduler()
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            scheduler = scheduler,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "work-1",
+                status = DownloadWorkState.Status.RUNNING,
+                downloadedBytes = 100L,
+                totalBytes = 1_000L,
+            ),
+        )
+        runCurrent()
+        manager.pauseDownload()
+        advanceUntilIdle()
+        assertEquals(1, scheduler.cancelledWorkIds.size)
+        manager.pauseDownload()
+        advanceUntilIdle()
+        assertEquals("重复暂停不应重复取消任务", 1, scheduler.cancelledWorkIds.size)
+        assertEquals("重复暂停不应改变暂停快照", 100L, store.paused?.downloadedBytes)
+
+        manager.dismiss()
+        advanceUntilIdle()
+        assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+        assertNull("dismiss 暂停态应清除暂停快照", store.paused)
+    }
+
+    @Test
+    fun pausedSnapshotRestoresOnInitWithoutAutoResumeOrAutoCheck() = runTest {
+        val store = FakeStore().apply {
+            paused = PausedDownload(info("0.1.7"), downloadedBytes = 100L, totalBytes = 1_000L, pausedAtMillis = 123L)
+        }
+        val source = FakeSource(mutableListOf(Result.success(info("0.1.8"))))
+        val scheduler = FakeScheduler()
+        val manager = manager(scope = testScope(this), store = store, source = source, scheduler = scheduler)
+        runCurrent()
+
+        val restored = manager.state.value.phase as UpdatePhase.Downloading
+        assertTrue(restored.paused)
+        assertEquals("0.1.7", restored.info.versionName)
+        assertEquals(100L, restored.downloadedBytes)
+        assertEquals(1_000L, restored.totalBytes)
+
+        manager.onAppEntered()
+        advanceUntilIdle()
+        val still = manager.state.value.phase as UpdatePhase.Downloading
+        assertTrue("冷启动只恢复暂停态，不自动恢复下载", still.paused)
+        assertEquals(0, source.calls)
+        assertTrue(scheduler.submittedWorkIds.isEmpty())
+        assertNotNull(store.paused)
+    }
+
+    @Test
+    fun initDropsPausedSnapshotWhenTargetAlreadyInstalled() = runTest {
+        val store = FakeStore().apply {
+            paused = PausedDownload(info("0.1.7"), downloadedBytes = 100L, totalBytes = 1_000L)
+        }
+        val manager = manager(scope = testScope(this), store = store, currentVersionName = "0.1.7")
+        runCurrent()
+        advanceUntilIdle()
+        assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+        assertNull(store.paused)
+    }
+
+    @Test
+    fun pauseBeforeEnqueueBindingRejectsLateSubmission() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val store = FakeStore()
+        val scheduler = FakeScheduler().apply { beforeBindingGate = gate }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            scheduler = scheduler,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+        assertTrue(manager.state.value.phase is UpdatePhase.Downloading)
+        manager.pauseDownload()
+        runCurrent()
+        assertTrue((manager.state.value.phase as UpdatePhase.Downloading).paused)
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertTrue("暂停后尚未提交的旧入队不得落库", scheduler.submittedWorkIds.isEmpty())
+        assertTrue((manager.state.value.phase as UpdatePhase.Downloading).paused)
+        assertNotNull(store.paused)
+    }
+
+    @Test
+    fun legacyStoreWithoutPausePersistenceStillSupportsInProcessPauseResume() = runTest {
+        val store = FakeStore(persistPause = false)
+        val scheduler = FakeScheduler()
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            scheduler = scheduler,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "work-1",
+                status = DownloadWorkState.Status.RUNNING,
+                downloadedBytes = 50L,
+                totalBytes = 1_000L,
+            ),
+        )
+        runCurrent()
+        manager.pauseDownload()
+        advanceUntilIdle()
+        assertTrue((manager.state.value.phase as UpdatePhase.Downloading).paused)
+        assertNull(store.paused)
+        scheduler.nextWorkId = "work-2"
+        manager.resumeDownload()
+        runCurrent()
+        assertFalse((manager.state.value.phase as UpdatePhase.Downloading).paused)
+        assertEquals(listOf("work-1", "work-2"), scheduler.submittedWorkIds)
+    }
+
+    @Test
+    fun setChannelClearsPausedSnapshotAndCancelsDownload() = runTest {
+        val store = FakeStore()
+        val scheduler = FakeScheduler()
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            scheduler = scheduler,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "work-1",
+                status = DownloadWorkState.Status.RUNNING,
+                downloadedBytes = 100L,
+                totalBytes = 1_000L,
+            ),
+        )
+        runCurrent()
+        manager.pauseDownload()
+        advanceUntilIdle()
+        manager.setChannel(UpdateChannel.BETA)
+        advanceUntilIdle()
+        assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+        assertEquals(UpdateChannel.BETA, manager.state.value.channel)
+        assertNull(store.paused)
     }
 }

@@ -115,6 +115,11 @@ class UpdateManager(
     private var downloadActiveInProcess = false
     private var lastForcedVerifyAtMillis = 0L
 
+    /** 0.8.0 暂停快照：内存快照用于进程内恢复，异步串行写回 store 负责跨进程。 */
+    @Volatile
+    private var pausedDownload: PausedDownload? = null
+    private val pausedPersistLock = Any()
+
     /** 下载结果交付守卫（0.5.1，参考 Sonlet SessionGenerationGuard）：迟到 workId 与旧交付 token 隔离。 */
     private val deliveryGuard = UpdateDeliveryGuard()
 
@@ -194,6 +199,8 @@ class UpdateManager(
             val deliveryToken: DeliveryToken,
         ) : Event
         data class EmitUpdateEvent(val updateEvent: UpdateEvent) : Event
+        data object PauseDownload : Event
+        data object ResumeDownload : Event
         data class PrepareInstallPending(
             val version: String,
             val path: String,
@@ -248,6 +255,7 @@ class UpdateManager(
         val installerLaunchedVersionCode: Long?,
         val consumedWorkId: String?,
         val pendingInstallOutcome: InstallOutcome?,
+        val pausedDownload: PausedDownload?,
     )
 
     private sealed interface InstallPendingPlan {
@@ -308,6 +316,7 @@ class UpdateManager(
             } else {
                 null
             },
+            pausedDownload = if (event is Event.Init) store.pausedDownload() else null,
         )
     }
 
@@ -325,13 +334,39 @@ class UpdateManager(
     private fun reduce(event: Event, effects: Effects, snapshot: StoreSnapshot): Any? {
         when (event) {
         Event.Init -> {
-            _state.update {
-                it.copy(
-                    autoCheckEnabled = snapshot.autoCheckEnabled,
-                    channel = snapshot.channel,
-                    betaChannelEnabled = config.betaChannelEnabled,
-                    routeHealth = snapshot.routeHealth,
-                )
+            val restored = snapshot.pausedDownload
+            if (restored != null && isNewerVersion(restored.info.versionName, environment.currentVersionName)) {
+                pausedDownload = restored
+                val total = restored.totalBytes.takeIf { it > 0L } ?: restored.info.apkSizeBytes
+                _state.update {
+                    it.copy(
+                        autoCheckEnabled = snapshot.autoCheckEnabled,
+                        channel = snapshot.channel,
+                        betaChannelEnabled = config.betaChannelEnabled,
+                        routeHealth = snapshot.routeHealth,
+                        phase = UpdatePhase.Downloading(
+                            info = restored.info,
+                            downloadedBytes = restored.downloadedBytes.coerceAtLeast(0L),
+                            totalBytes = total,
+                            bytesPerSecond = 0L,
+                            etaSeconds = -1L,
+                            paused = true,
+                        ),
+                    )
+                }
+            } else {
+                if (restored != null) {
+                    pausedDownload = null
+                    persistPausedSnapshot(effects)
+                }
+                _state.update {
+                    it.copy(
+                        autoCheckEnabled = snapshot.autoCheckEnabled,
+                        channel = snapshot.channel,
+                        betaChannelEnabled = config.betaChannelEnabled,
+                        routeHealth = snapshot.routeHealth,
+                    )
+                }
             }
         }
 
@@ -362,6 +397,15 @@ class UpdateManager(
             taskId++
             checkJob?.cancel()
             deliveryGuard.revokeDelivery()
+            val wasDownloading = _state.value.phase is UpdatePhase.Downloading
+            clearPausedSnapshot(effects)
+            if (wasDownloading) {
+                cancelDownloadWatchdog()
+                downloadGeneration++
+                downloadActiveInProcess = false
+                activeDownloadWorkId = null
+                effects.add { scheduler.cancel() }
+            }
             _state.update { it.copy(channel = channel, phase = UpdatePhase.Idle) }
         }
 
@@ -559,6 +603,8 @@ class UpdateManager(
         }
 
         Event.StartDownload -> startDownloadInternal(effects)
+        Event.PauseDownload -> pauseDownloadInternal(effects)
+        Event.ResumeDownload -> resumeDownloadInternal(effects)
 
         is Event.BindWork -> return if (event.generation == downloadGeneration) {
             activeDownloadWorkId = event.workId
@@ -782,6 +828,7 @@ class UpdateManager(
         // 用 store 快照通道而不是尚未被 Init 事件同步的 UI state（冷启动立即 checkNow）。
         val channel = snapshot.channel
         effects.add { store.savePendingInstallOutcome(null) }
+        clearPausedSnapshot(effects)
         checkJob?.cancel()
         _state.update { it.copy(phase = UpdatePhase.Checking(trigger)) }
         checkJob = scope.launch {
@@ -812,6 +859,16 @@ class UpdateManager(
         dispatch(Event.StartDownload)
     }
 
+    /** 0.8.0：暂停当前下载（保留 .part/分片进度，不视为失败）。 */
+    fun pauseDownload() {
+        dispatch(Event.PauseDownload)
+    }
+
+    /** 0.8.0：从暂停态恢复下载（按当前配置重新入队并续传）。 */
+    fun resumeDownload() {
+        dispatch(Event.ResumeDownload)
+    }
+
     /** 仅允许在 reducer 内调用（已持有 transitionLock）；外部副作用写入 [effects]。 */
     private fun startDownloadInternal(effects: Effects) {
         val available = _state.value.phase as? UpdatePhase.Available ?: return
@@ -820,6 +877,7 @@ class UpdateManager(
         deliveryGuard.revokeDelivery()
         effects.add { notifier.prepare() }
         effects.add { store.savePendingInstallOutcome(null) }
+        clearPausedSnapshot(effects)
         clearPendingInstall(effects)
         effects.add {
             store.installerLaunchedVersion = null
@@ -840,6 +898,11 @@ class UpdateManager(
         val generation = ++downloadGeneration
         // 进入下载态立即武装启动看门狗（不能等 WAITING 回调，异步入队失败时也要能恢复）。
         armDownloadWatchdog(info, workId = null, generation = generation)
+        enqueueDownload(info, generation, effects)
+    }
+
+    /** 启动/恢复下载共用的入队流程（代际校验与迟到任务清理）。 */
+    private fun enqueueDownload(info: UpdateInfo, generation: Long, effects: Effects) {
         effects.add {
             scope.launch {
                 var boundWorkId: String? = null
@@ -877,6 +940,95 @@ class UpdateManager(
         }
     }
 
+    /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
+    private fun pauseDownloadInternal(effects: Effects) {
+        val phase = _state.value.phase as? UpdatePhase.Downloading ?: return
+        if (phase.paused) return
+        val snapshot = PausedDownload(
+            info = phase.info,
+            downloadedBytes = phase.downloadedBytes.coerceAtLeast(0L),
+            totalBytes = phase.totalBytes.takeIf { it > 0L } ?: phase.info.apkSizeBytes,
+            pausedAtMillis = clock(),
+        )
+        pausedDownload = snapshot
+        cancelDownloadWatchdog()
+        downloadGeneration++
+        downloadActiveInProcess = false
+        val workId = activeDownloadWorkId
+        activeDownloadWorkId = null
+        deliveryGuard.revokeDelivery()
+        deliveryGuard.retireWorkId(workId)
+        _state.update { current ->
+            val p = current.phase as? UpdatePhase.Downloading ?: return@update current
+            if (p.paused) {
+                current
+            } else {
+                current.copy(
+                    phase = p.copy(paused = true, bytesPerSecond = 0L, etaSeconds = -1L),
+                )
+            }
+        }
+        effects.add { scheduler.cancel(workId) }
+        persistPausedSnapshot(effects)
+    }
+
+    /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
+    private fun resumeDownloadInternal(effects: Effects) {
+        val phase = _state.value.phase as? UpdatePhase.Downloading ?: return
+        if (!phase.paused) return
+        val snapshot = pausedDownload ?: PausedDownload(
+            info = phase.info,
+            downloadedBytes = phase.downloadedBytes.coerceAtLeast(0L),
+            totalBytes = phase.totalBytes.takeIf { it > 0L } ?: phase.info.apkSizeBytes,
+            pausedAtMillis = clock(),
+        ).also { pausedDownload = it }
+        if (!isNewerVersion(snapshot.info.versionName, environment.currentVersionName)) {
+            pausedDownload = null
+            persistPausedSnapshot(effects)
+            _state.update { it.copy(phase = UpdatePhase.Idle) }
+            return
+        }
+        val total = snapshot.totalBytes.takeIf { it > 0L } ?: snapshot.info.apkSizeBytes
+        downloadActiveInProcess = true
+        activeDownloadWorkId = null
+        cancelDownloadWatchdog()
+        activeForced = activeForced ||
+            UpdateRollout.isForced(snapshot.info, environment.currentVersionName)
+        _state.update {
+            it.copy(
+                phase = UpdatePhase.Downloading(
+                    info = snapshot.info,
+                    downloadedBytes = snapshot.downloadedBytes.coerceAtLeast(0L),
+                    totalBytes = total,
+                    bytesPerSecond = 0L,
+                    etaSeconds = -1L,
+                    paused = false,
+                ),
+                forcedEscapeAllowed = false,
+            )
+        }
+        val generation = ++downloadGeneration
+        armDownloadWatchdog(snapshot.info, workId = null, generation = generation)
+        enqueueDownload(snapshot.info, generation, effects)
+    }
+
+    private fun persistPausedSnapshot(effects: Effects) {
+        effects.add {
+            scope.launch {
+                synchronized(pausedPersistLock) {
+                    runCatching { store.savePausedDownload(pausedDownload) }
+                        .onFailure { environment.log("保存暂停下载快照失败", it) }
+                }
+            }
+        }
+    }
+
+    private fun clearPausedSnapshot(effects: Effects) {
+        if (pausedDownload == null) return
+        pausedDownload = null
+        persistPausedSnapshot(effects)
+    }
+
     private suspend fun onWorkState(work: DownloadWorkState) {
         val success = dispatch(Event.WorkState(work)) as? SuccessTarget ?: return
         handleDownloadSucceeded(success.apkPath, success.workId, success.info)
@@ -907,6 +1059,7 @@ class UpdateManager(
             DownloadWorkState.Status.WAITING -> {
                 val info = target ?: return null
                 downloadActiveInProcess = true
+                clearPausedSnapshot(effects)
                 _state.update { current ->
                     if (current.phase is UpdatePhase.Downloading) {
                         current
@@ -922,6 +1075,7 @@ class UpdateManager(
                 cancelDownloadWatchdog()
                 val info = target ?: return null
                 downloadActiveInProcess = true
+                clearPausedSnapshot(effects)
                 _state.update { current ->
                     // 下载任务已在运行：即使冷启动检查尚在 Checking，也以真实下载态为准。
                     current.copy(
@@ -939,6 +1093,7 @@ class UpdateManager(
 
             DownloadWorkState.Status.SUCCEEDED -> {
                 cancelDownloadWatchdog()
+                clearPausedSnapshot(effects)
                 downloadGeneration++
                 downloadActiveInProcess = false
                 activeDownloadWorkId = null
@@ -974,6 +1129,7 @@ class UpdateManager(
                 }
                 downloadActiveInProcess = false
                 activeDownloadWorkId = null
+                clearPausedSnapshot(effects)
                 val info = target
                 clearPendingInstall(effects)
                 // 失败弹窗展示后同样取消该任务；重试会重新入队，不再回放旧 FAILED。
@@ -995,6 +1151,7 @@ class UpdateManager(
      * 仅允许在 reducer 内调用（已持有 transitionLock）。
      */
     private fun claimWorkEvent(work: DownloadWorkState): Boolean {
+        if ((_state.value.phase as? UpdatePhase.Downloading)?.paused == true) return false
         val id = work.workId ?: return true
         if (deliveryGuard.isRetired(id)) return false
         val active = activeDownloadWorkId
@@ -1358,6 +1515,7 @@ class UpdateManager(
     /** 仅允许在 reducer 内调用（已持有 transitionLock）；外部副作用写入 [effects]。 */
     private fun failDownloadInternal(info: UpdateInfo, failure: UpdateFailure, effects: Effects) {
         deliveryGuard.revokeDelivery()
+        clearPausedSnapshot(effects)
         if (failure == UpdateFailure.ReleaseUnavailable) {
             // Release/资产已下架（0ea927d + 5f598bb 重置节流）：清缓存与强制状态，弹可关闭的一次性失败提示，
             // 避免用同一缓存 URL 无限重试/重启后再次强制。
@@ -1439,6 +1597,20 @@ class UpdateManager(
 
             is UpdatePhase.NeedInstallPermission ->
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
+
+            is UpdatePhase.Downloading -> {
+                if (!phase.paused) return
+                clearPausedSnapshot(effects)
+                cancelDownloadWatchdog()
+                downloadGeneration++
+                downloadActiveInProcess = false
+                val workId = activeDownloadWorkId
+                activeDownloadWorkId = null
+                deliveryGuard.revokeDelivery()
+                deliveryGuard.retireWorkId(workId)
+                effects.add { scheduler.cancel(workId) }
+                _state.update { it.copy(phase = UpdatePhase.Idle) }
+            }
 
             is UpdatePhase.InstallNotCompleted -> {
                 // 用户已确认提示：清理标记、待消费结果与待安装记录，避免每次回前台重复弹出。
