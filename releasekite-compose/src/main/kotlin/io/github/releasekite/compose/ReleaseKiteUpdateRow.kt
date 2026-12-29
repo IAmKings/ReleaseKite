@@ -177,6 +177,12 @@ private fun rowStatusText(phase: UpdatePhase, currentVersionName: String): Strin
     is UpdatePhase.Verifying -> stringResource(R.string.releasekite_row_verifying)
     is UpdatePhase.NeedInstallPermission -> stringResource(R.string.releasekite_row_permission)
     is UpdatePhase.CheckFailed -> stringResource(R.string.releasekite_row_check_failed)
-    is UpdatePhase.DownloadFailed -> stringResource(R.string.releasekite_row_download_failed)
+    is UpdatePhase.DownloadFailed -> stringResource(
+        if (phase.networkPolicyBlocked) {
+            R.string.releasekite_row_download_blocked_metered
+        } else {
+            R.string.releasekite_row_download_failed
+        },
+    )
     else -> stringResource(R.string.releasekite_row_current, currentVersionName)
 }

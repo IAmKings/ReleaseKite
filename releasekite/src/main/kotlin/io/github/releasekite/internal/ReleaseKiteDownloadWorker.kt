@@ -11,6 +11,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import io.github.releasekite.core.DownloadNetworkPolicy
 import io.github.releasekite.core.DownloadRequest
 import io.github.releasekite.core.HttpUpdateDownloader
 import io.github.releasekite.core.ReleaseKiteConfig
@@ -67,6 +68,10 @@ class ReleaseKiteDownloadWorker(
             // 目标版本已安装（用户可能在下载期间完成升级）：契约 §2 规定返回 success 且
             // 无 apk_path，Manager 按「SUCCEEDED + 无路径」清理（回归 746b297）。
             return Result.success()
+        }
+        // 0.9.0 下载网络策略：计量网络直接拦截，不启动 FGS/不写任何下载字节。
+        if (request.networkPolicy == DownloadNetworkPolicy.UNMETERED_ONLY && !network.isUnmetered) {
+            return Result.failure(failureData(UpdateFailure.Network, networkPolicyBlocked = true))
         }
 
         val context = applicationContext
@@ -186,6 +191,8 @@ class ReleaseKiteDownloadWorker(
             downloadSegments = request.segments,
             adaptiveSegmentsUnmeteredOnly = request.adaptiveSegmentsUnmeteredOnly,
             downloadMaxBytesPerSecond = request.maxBytesPerSecond,
+            downloadNetworkPolicy = request.networkPolicy,
+            downloadHostAllowlist = request.downloadHostAllowlist,
         )
         return HttpUpdateDownloader(
             config = config,
@@ -193,6 +200,7 @@ class ReleaseKiteDownloadWorker(
             mirrorPrefixes = request.mirrors,
             isUnmeteredNetwork = network.isUnmetered,
             throughputHintBytesPerSecond = network.downstreamBandwidthBytesPerSecond,
+            allowedDownloadHosts = request.downloadHostAllowlist,
         )
     }
 
@@ -235,8 +243,9 @@ class ReleaseKiteDownloadWorker(
             ForegroundInfo(AndroidUpdateNotifier.PROGRESS_NOTIFICATION_ID, notification)
         }
 
-    private fun failureData(failure: UpdateFailure) = workDataOf(
+    private fun failureData(failure: UpdateFailure, networkPolicyBlocked: Boolean = false) = workDataOf(
         UpdateDownloadContract.OUT_FAILURE to UpdateDownloadContract.encodeUpdateFailure(failure),
+        UpdateDownloadContract.OUT_NETWORK_POLICY_BLOCKED to networkPolicyBlocked,
     )
 
     private companion object {

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Data
 import androidx.work.testing.TestListenableWorkerBuilder
+import io.github.releasekite.core.DownloadNetworkPolicy
 import io.github.releasekite.core.DownloadRequest
 import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.UpdateInfo
@@ -99,6 +100,28 @@ class UpdateDownloadContractTest {
 
         val negative = UpdateDownloadContract.inputData(sampleRequest().copy(maxBytesPerSecond = -5L))
         assertEquals(0L, UpdateDownloadContract.parseRequest(negative)?.maxBytesPerSecond)
+    }
+
+    @Test
+    fun networkPolicyAndCustomHostAllowlistRoundTripWithSafeDefaults() {
+        val request = sampleRequest().copy(
+            networkPolicy = DownloadNetworkPolicy.UNMETERED_ONLY,
+            downloadHostAllowlist = setOf("Files.Example.com", "cdn.example.org"),
+        )
+        val data = UpdateDownloadContract.inputData(request)
+        assertEquals("UNMETERED_ONLY", data.getString("network_policy"))
+        assertEquals("Files.Example.com\ncdn.example.org", data.getString("download_host_allowlist"))
+
+        val parsed = UpdateDownloadContract.parseRequest(data)
+        assertEquals(DownloadNetworkPolicy.UNMETERED_ONLY, parsed?.networkPolicy)
+        assertEquals(setOf("files.example.com", "cdn.example.org"), parsed?.downloadHostAllowlist)
+
+        val legacy = Data.Builder()
+            .putString(UpdateDownloadContract.KEY_VERSION, "1.2.3")
+            .build()
+        val parsedLegacy = UpdateDownloadContract.parseRequest(legacy)
+        assertEquals(DownloadNetworkPolicy.ANY, parsedLegacy?.networkPolicy)
+        assertTrue(parsedLegacy?.downloadHostAllowlist.isNullOrEmpty())
     }
 
     @Test

@@ -29,6 +29,8 @@
 ### 1.1 配置与常量
 
 ```kotlin
+enum class DownloadNetworkPolicy { ANY, UNMETERED_ONLY }
+
 data class ReleaseKiteConfig(
     val repository: String,
     val apkAssetPattern: Regex = Regex(""".*\.apk$""", RegexOption.IGNORE_CASE),
@@ -50,6 +52,8 @@ data class ReleaseKiteConfig(
     val adaptiveSegmentsUnmeteredOnly: Boolean = true, // downloadSegments=0 时仅非计量网络启用
     val installMode: UpdateInstallMode = UpdateInstallMode.LEGACY_INTENT, // 0.7.0：PACKAGE_INSTALLER 可细分安装结果
     val downloadMaxBytesPerSecond: Long = 0L, // 0.8.0：0=不限速；>0 单流/分片/线路重试共享令牌桶
+    val downloadNetworkPolicy: DownloadNetworkPolicy = DownloadNetworkPolicy.ANY, // 0.9.0：ANY/UNMETERED_ONLY
+    val downloadHostAllowlist: Set<String> = emptySet(), // 0.9.0：非空 = 自定义源下载 host 白名单
 )
 ```
 构造时 `require(...)` 校验：
@@ -57,6 +61,9 @@ data class ReleaseKiteConfig(
 - `downloadMirrors` 每项 `https://` 且以 `/` 结尾；`downloadSegments` 在 `0..MAX_DOWNLOAD_SEGMENTS`（0=自适应，1=关闭，2..16=固定，默认 1）；
 - `apkAssetPattern` 非空；`checksumAssetSuffix` 非空且以 `.` 开头；
 - 所有 `*Ms >= 0`，`forcedEscapeFailures >= 1`；`downloadMaxBytesPerSecond >= 0`（0=不限速，负数拒绝）；
+- 0.9.0：`downloadHostAllowlist` 仅接受纯 host（不含 scheme/路径/空格）；默认空集合 = GitHub Release 模式，
+  非空进入自定义源下载模式（仅允许这些 HTTPS host，路径不限定 GitHub release 布局，不自动尝试 GitHub 镜像）；
+  `downloadNetworkPolicy` 默认 `ANY`，`UNMETERED_ONLY` 在 Worker 预检阶段拦截计量网络；
 - `downloadFilePrefix` 仅允许 `[A-Za-z0-9._-]`（非法字符替换为 `_`，不抛异常）。
 
 默认镜像 `UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS`（面向中国大陆的公共 GitHub 代理，按顺序回退）：
@@ -191,6 +198,7 @@ sealed interface UpdatePhase {
         val failure: UpdateFailure,
         val forced: Boolean = false,
         val escapeAllowed: Boolean = false,
+        val networkPolicyBlocked: Boolean = false, // 0.9.0：计量网络策略拦截（failure 仍为 Network 兼容载体）
     ) : UpdatePhase
 }
 
@@ -213,6 +221,10 @@ data class UpdateUiState(
   冷启动只恢复暂停态、不自动续传；暂停态对应版本的 `.part`/分片不被 7 天缓存清理删除；旧自定义
   Store 默认不持久化但仍可进程内暂停/恢复。暂停会递增下载代际并忽略迟到的旧 Work 状态；
   `startDownload()`/切通道/`dismiss()` 清理暂停快照，暂停态不产生 `DownloadFailed` 事件。
+- **0.9.0 网络策略**：`ReleaseKiteConfig.downloadNetworkPolicy = UNMETERED_ONLY` 时，Worker 在网络预检后
+  若当前为计量网络，直接返回 `DownloadFailed(info, UpdateFailure.Network, networkPolicyBlocked=true)`
+  （不启动 FGS、不写下载字节、不计入强制更新失败逃生次数）；默认 `ANY` 保持既有行为。自定义
+  `UpdateDownloadScheduler` 应读取 `DownloadRequest.networkPolicy` 并遵守同一契约。
 - `routeHealth` 是本地线路健康的只读快照：初始化时从 `UpdateStore` 读一次，并在每次下载终态
   （成功进入校验、失败弹窗、历史任务静默清理）后重新同步——后台 Worker 跨进程写入的冷却/
   失败计数会随状态一起可见，接入方无需自行轮询 store。
@@ -320,6 +332,8 @@ class HttpUpdateDownloader(
     private val nowMillis: () -> Long = System::currentTimeMillis,
     private val isUnmeteredNetwork: Boolean = true,
     private val throughputHintBytesPerSecond: Long = 0L,
+    private val allowedDownloadHosts: Set<String> = emptySet(), // 0.9.0：非空进入自定义源模式
+    private val requestHeadersProvider: (URL) -> Map<String, String> = { emptyMap() }, // 仅首跳发送
 ) : UpdateDownloader
 ```
 行为与源 `HttpUpdateDownloader` 一致，差异：
@@ -327,6 +341,9 @@ class HttpUpdateDownloader(
 - `expectedSha` 可为 null（`config.requireChecksum=false` 且无校验值）→ 跳过 SHA，仅做大小/安装校验；
 - `UpdateConfig.repoOwner/repoName` → `config.repository` 拆分；
 - 其余超时/镜像/白名单/续传/404 判定不变。
+- 0.9.0 自定义源模式：`allowedDownloadHosts` 非空时只允许这些 HTTPS host（及同集合重定向），路径不再限定
+  `/<repository>/releases/download/`；内置 GitHub 镜像不自动尝试；`requestHeadersProvider(URL)` 返回的头
+  仅在每次尝试的首跳发送，重定向（含同 host）一律剥离，避免凭证泄漏；空集合保持原 GitHub 安全边界。
 - `config.downloadSegments > 1`（固定）或 `config.downloadSegments == 0`（自适应策略命中）且文件 ≥ `2 × 256 KiB` 时走多分片路径：固定分段计划
   `256 KiB 起`、`segment-<i>` 分片文件即进度、失败线路/重试可从各片长度续传；服务端忽略 Range
   返回 `200`、对 Range 返回 `416`，或 `206` 响应缺失/携带非法 `Content-Range` 时，清理分段状态并
@@ -434,6 +451,8 @@ data class DownloadRequest(
     val segments: Int = 1,
     val adaptiveSegmentsUnmeteredOnly: Boolean = true,
     val maxBytesPerSecond: Long = 0L, // 0.8.0：0=不限速
+    val networkPolicy: DownloadNetworkPolicy = DownloadNetworkPolicy.ANY, // 0.9.0
+    val downloadHostAllowlist: Set<String> = emptySet(), // 0.9.0
 )
 
 data class DownloadWorkState(
@@ -448,6 +467,7 @@ data class DownloadWorkState(
     val apkPath: String? = null,
     val failure: UpdateFailure? = null,
     val info: UpdateInfo? = null,   // 与 workId 绑定的持久化下载目标；旧调度实现可不提供
+    val networkPolicyBlocked: Boolean = false, // 0.9.0：FAILED 是否由计量网络策略拦截
 ) {
     enum class Status { IDLE, WAITING, RUNNING, SUCCEEDED, FAILED, CANCELLED }
 }
@@ -467,6 +487,14 @@ interface UpdateDownloadScheduler {
 与 Worker input `segments` 允许 0，缺省仍为 1；`adaptiveSegmentsUnmeteredOnly` 经 Worker input
 `adaptive_segments_unmetered_only`（默认 true）透传。网络状态（互联网/非计量/带宽估计）在 Worker 任务
 开始时取一次快照，下载中途切换网络不会重新规划分片，仅下一次任务生效。
+
+0.9.0 自定义源与网络策略：`ReleaseKiteConfig.downloadHostAllowlist` 非空时内置 Worker 重建
+`DownloadRequest.downloadHostAllowlist` 并传给 `HttpUpdateDownloader.allowedDownloadHosts`；公共/签名 URL 的
+自定义源（Gitee、企业内网、自建 OTA/CDN）可直接通过 `ReleaseKite.initialize(..., updateSource = ...)` 使用
+内置 WorkManager 下载链路。需要鉴权头/特殊传输时通过 `ReleaseKite.initialize(..., downloadScheduler = ...)`
+注入自定义 `UpdateDownloadScheduler`/Worker（Worker 内使用 `HttpUpdateDownloader` 的 `requestHeadersProvider`）。
+`downloadNetworkPolicy`、`networkPolicy`、`downloadHostAllowlist` 经 Worker input `network_policy`（缺省 ANY）、
+`download_host_allowlist`（`\n` 分隔，缺省空集合）透传；Worker 输出 `network_policy_blocked`（布尔，默认 false）。
 
 0.8.0 全局限速：`ReleaseKiteConfig.downloadMaxBytesPerSecond` 默认 `0` 不限速（构造拒绝负数），经
 `DownloadRequest.maxBytesPerSecond` 与 Worker input `max_bytes_per_second`（缺省 0，负值安全回退 0）
@@ -632,6 +660,7 @@ object ReleaseKite {
         updateSource: UpdateSource? = null,
         releasesApiBase: String? = null,
         installer: UpdateInstaller? = null, // 0.7.0 可注入自定义安装器（Play In-App Updates 等）
+        downloadScheduler: UpdateDownloadScheduler? = null, // 0.9.0：自定义/私有源下载调度器/Worker
     ): UpdateManager
     val manager: UpdateManager
     fun isInitialized(): Boolean
@@ -641,7 +670,7 @@ object ReleaseKite {
 ```
 - `initialize` 读取 `packageManager.getPackageInfo(packageName, 0).versionName` 与 `PackageInfoCompat.getLongVersionCode`；默认 UA `"ReleaseKite/${BuildConfig.RELEASEKITE_VERSION} (${packageName})"`（若 config.userAgent 仍为默认 `"ReleaseKite"`）。
 - 默认实现：`GitHubUpdateSource`、`HttpUpdateDownloader`、`WorkManagerUpdateDownloadScheduler`、`SharedPrefsUpdateStore`、`AndroidApkValidator`、`AndroidUpdateInstaller`、`AndroidUpdateNotifier`、`AndroidUpdateEnvironment`；`CoroutineScope(SupervisorJob() + Dispatchers.IO)`。0.5.0 起同一个 `SharedPrefsUpdateStore` 同时注入 `GitHubUpdateSource`（ETag/304）与 `UpdateManager`。
-- `initialize(..., updateSource = ...)`：注入自定义 `UpdateSource`（企业内网/Gitee/自建 JSON 等），此时不创建默认 GitHub 源；`initialize(..., releasesApiBase = ...)`：使用默认 GitHub 源但覆盖 API base，要求非空且以 `https://` 开头（尾部 `/` 会归一化）；两者都为 null 时保持匿名 `api.github.com`。0.7.0 起 `initialize(..., installer = ...)` 可注入自定义 `UpdateInstaller`（如 Play In-App Updates/企业分发适配器）；省略时使用 `AndroidUpdateInstaller(context, config.installMode)`。重复调用仍幂等，首次创建后忽略后续参数。
+- `initialize(..., updateSource = ...)`：注入自定义 `UpdateSource`（企业内网/Gitee/自建 JSON 等），此时不创建默认 GitHub 源；`initialize(..., releasesApiBase = ...)`：使用默认 GitHub 源但覆盖 API base，要求非空且以 `https://` 开头（尾部 `/` 会归一化）；两者都为 null 时保持匿名 `api.github.com`。0.7.0 起 `initialize(..., installer = ...)` 可注入自定义 `UpdateInstaller`（如 Play In-App Updates/企业分发适配器）；省略时使用 `AndroidUpdateInstaller(context, config.installMode)`。0.9.0 起 `initialize(..., downloadScheduler = ...)` 可注入自定义下载调度器/Worker（私有/鉴权源）；省略时使用 `WorkManagerUpdateDownloadScheduler`。自定义源公共/签名 URL 优先使用 `config.downloadHostAllowlist` + 内置 Worker；重复调用仍幂等，首次创建后忽略后续参数。
 - `config.installMode` 默认 `LEGACY_INTENT`（旧 `ACTION_VIEW` 路径不变）；设为 `PACKAGE_INSTALLER` 时 Android 实现通过 `PackageInstaller` 会话提交并通过 `InstallResultReceiver` 映射 `STATUS_SUCCESS/FAILURE_ABORTED/FAILURE_BLOCKED/其它失败`；`STATUS_PENDING_USER_ACTION` 会拉起系统确认界面。`PackageReplacedReceiver` 监听 `MY_PACKAGE_REPLACED` 记录成功。结果保存在 `releasekite_update` 的 `install_outcome_*` key，由 Manager 在回前台/冷启动时消费。
 
 内部契约：
@@ -653,7 +682,7 @@ object ReleaseKite {
 - FileProvider authority：`"${context.packageName}.releasekite.updates"`。
 - 0.7.0 安装结果接收器（均 `exported=false`，由库清单声明）：`io.github.releasekite.internal.InstallResultReceiver`（action `io.github.releasekite.action.INSTALL_STATUS`，PackageInstaller 状态回调）与 `io.github.releasekite.internal.PackageReplacedReceiver`（action `android.intent.action.MY_PACKAGE_REPLACED`）。0.7.2 起接收器在 `onReceive` 用 `goAsync()` 把持久化/通知工作切到后台线程并捕获异常；`PackageReplacedReceiver` 仅在存在 `installerLaunchedVersion`/`downloadedVersion` 标记时记录 `SUCCESS`。
 - Worker：`io.github.releasekite.internal.ReleaseKiteDownloadWorker`；唯一工作名 `releasekite-update-download`，tag `releasekite-update`；无 Network/Storage 约束。
-- Worker input keys：`version`、`apk_url`、`apk_size`、`sha256`、`sha256_url`、`html_url`、`repository`、`file_prefix`、`user_agent`、`mirrors`（`\n` 分隔）、`require_checksum`、`timeout_ms`、`segments`（默认 1；`0`=自适应，`1`=关闭，`2..16`=固定；负值等非法值安全回退 `1`）、`adaptive_segments_unmetered_only`（默认 `true`，仅 `segments=0` 生效）、`max_bytes_per_second`（默认 `0`，0=不限速，负值安全回退 `0`）；output：`apk_path`、`failure`（**固定字符串编码**，见下）。不保留 `installed_already`：目标版本已安装时 Worker 返回 `Result.success()` 且无 `apk_path`，Manager 按 SUCCEEDED + 无 apkPath 清理。
+- Worker input keys：`version`、`apk_url`、`apk_size`、`sha256`、`sha256_url`、`html_url`、`repository`、`file_prefix`、`user_agent`、`mirrors`（`\n` 分隔）、`require_checksum`、`timeout_ms`、`segments`（默认 1；`0`=自适应，`1`=关闭，`2..16`=固定；负值等非法值安全回退 `1`）、`adaptive_segments_unmetered_only`（默认 `true`，仅 `segments=0` 生效）、`max_bytes_per_second`（默认 `0`，0=不限速，负值安全回退 `0`）、`network_policy`（0.9.0，默认 `ANY`，支持 `UNMETERED_ONLY`）、`download_host_allowlist`（0.9.0，`\n` 分隔 host，缺省空集合）；output：`apk_path`、`failure`（**固定字符串编码**，见下）、`network_policy_blocked`（0.9.0，布尔，默认 false）。不保留 `installed_already`：目标版本已安装时 Worker 返回 `Result.success()` 且无 `apk_path`，Manager 按 SUCCEEDED + 无 apkPath 清理。
 - 进度通知（前台服务/通知栏）是 Android 实现细节：`AndroidUpdateNotifier` 可提供 `progressNotification()/notifyProgress()/cancelProgress()` 等 public 方法供 Worker 使用，**不要求** core 的 `UpdateNotifier` 接口包含它们。0.6.1 起 `progressNotification()/notifyProgress()` 追加可选 `bytesPerSecond: Long = 0L`、`etaSeconds: Long = -1L` 参数（旧调用兼容）；通知文案展示速度与 ETA（未知 ETA 只显示速度，无速度样本保持百分比文案）。
 - `UpdateDownloadContract.encodeUpdateFailure/decodeUpdateFailure` 使用**固定字符串**（不受 R8/
   混淆影响）：Http 为 `Http:<code>:<rateLimited>`，其余为与失败名一致的稳定字符串
@@ -706,7 +735,9 @@ data class ReleaseKiteDialogStyle(
 @Composable fun ReleaseKiteSettingsSection(manager: UpdateManager, modifier: Modifier = Modifier)
 ```
 - 可见 phase 与取消规则、按钮、进度、失败文案、设置行状态与 ZhiBox `AppUpdateDialog.kt` 完全一致。
-- `ReleaseKiteHost` 负责 `onAppEntered`（每进程一次）、`onAppResumed`、前后台、通知权限请求；UI 只用 `stringResource`，资源前缀 `releasekite_`；0.6.1 起设置行下载态展示速度/ETA，弹窗下载态在无速度样本时展示准备提示、校验态展示完整性与签名说明；0.7.0 起 `InstallNotCompleted` 按 `reason`（取消/拦截/失败/未知）展示对应中英文文案，并在有 `detail` 时展示系统诊断文本；0.8.0 起暂停态展示标题「Download paused / 下载已暂停」、暂停提示、进度与「Resume download / 继续下载」按钮，非暂停下载态提供「Pause / 暂停」按钮（`onPause`/`onResume` 默认 no-op，Host 自动接 Manager）；暂停态不可通过返回键/点外部关闭，设置行显示「Download paused · N% · downloaded / total / 下载已暂停 · N% · downloaded / total」。
+- `ReleaseKiteHost` 负责 `onAppEntered`（每进程一次）、`onAppResumed`、前后台、通知权限请求；UI 只用 `stringResource`，资源前缀 `releasekite_`；0.6.1 起设置行下载态展示速度/ETA，弹窗下载态在无速度样本时展示准备提示、校验态展示完整性与签名说明；0.7.0 起 `InstallNotCompleted` 按 `reason`（取消/拦截/失败/未知）展示对应中英文文案，并在有 `detail` 时展示系统诊断文本；0.8.0 起暂停态展示标题「Download paused / 下载已暂停」、暂停提示、进度与「Resume download / 继续下载」按钮，非暂停下载态提供「Pause / 暂停」按钮（`onPause`/`onResume` 默认 no-op，Host 自动接 Manager）；暂停态不可通过返回键/点外部关闭，设置行显示「Download paused · N% · downloaded / total / 下载已暂停 · N% · downloaded / total」；0.9.0 起
+`DownloadFailed(networkPolicyBlocked=true)` 弹窗显示「Wi‑Fi required / 需要 Wi‑Fi」与重试按钮，设置行显示
+「Wi‑Fi required, tap to retry / 需要 Wi‑Fi，点击重试」。
 - 默认英文，`values-zh-rCN` 中文；失败原因全覆盖；`testTag` 字符串：
   `releasekite_update_dialog`、`releasekite_update_now`、`releasekite_update_later`、
   `releasekite_update_retry`、`releasekite_update_settings`、`releasekite_update_row`；

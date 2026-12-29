@@ -193,6 +193,18 @@ class ReleaseKiteUpdateRowTest {
     }
 
     @Test
+    fun meteredPolicyBlockedShowsWifiRetryHint() {
+        render(
+            UpdatePhase.DownloadFailed(
+                ReleaseKiteTestData.info(),
+                UpdateFailure.Network,
+                networkPolicyBlocked = true,
+            ),
+        )
+        composeRule.onNodeWithText("Wi‑Fi required, tap to retry").assertExists()
+    }
+
+    @Test
     fun clickInvokesCheckWhenIdle() {
         var clicks = 0
         render(UpdatePhase.Idle) { clicks++ }

@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.8.2 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.9.0 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -61,6 +61,11 @@
     `releasekite-core`（纯 JVM）、`releasekite`（Android）、`releasekite-compose`（UI）按需引入。
 
 </div>
+
+## 0.9.0 亮点
+
+- 自定义/私有更新源：`downloadHostAllowlist` 让内置下载器支持公共/预签名 HTTPS 资产，`HttpUpdateDownloader` 支持首跳鉴权头，`downloadScheduler` 注入支持私有鉴权源。
+- 下载网络策略：`downloadNetworkPolicy` 可限制仅 Wi‑Fi/非计量网络下载，计量网络预检拦截并展示中英文提示。
 
 ## 0.8.2 亮点
 
@@ -134,7 +139,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.2")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.0")
 ```
 
 ```kotlin

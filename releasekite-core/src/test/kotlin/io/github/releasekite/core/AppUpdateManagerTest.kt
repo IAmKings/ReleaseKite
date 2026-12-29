@@ -605,6 +605,59 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun downloadRequestCarriesNetworkPolicyAndCustomHostAllowlist() = runTest {
+        val scheduler = FakeScheduler()
+        val manager = manager(
+            scope = testScope(this),
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            scheduler = scheduler,
+            config = ReleaseKiteConfig(
+                repository = "IAmKings/ZhiBox",
+                downloadNetworkPolicy = DownloadNetworkPolicy.UNMETERED_ONLY,
+                downloadHostAllowlist = setOf("Files.Example.COM"),
+            ),
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+
+        assertEquals(DownloadNetworkPolicy.UNMETERED_ONLY, scheduler.request?.networkPolicy)
+        assertEquals(setOf("files.example.com"), scheduler.request?.downloadHostAllowlist)
+    }
+
+    @Test
+    fun networkPolicyBlockedFailureIsMarkedAndDoesNotCountTowardForcedEscape() = runTest {
+        val scheduler = FakeScheduler()
+        val store = FakeStore().apply { cached = info("0.1.7", minSupportedVersion = "0.1.7") }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7", minSupportedVersion = "0.1.7")))),
+            scheduler = scheduler,
+            config = testConfig.copy(forcedEscapeFailures = 1),
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "work-1",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                networkPolicyBlocked = true,
+            ),
+        )
+        advanceUntilIdle()
+
+        val phase = manager.state.value.phase as UpdatePhase.DownloadFailed
+        assertTrue("应透传网络策略拦截标记", phase.networkPolicyBlocked)
+        assertTrue("强制更新仍应保持 forced", phase.forced)
+        assertFalse("策略拦截不是下载失败，不应计入逃生失败次数", phase.escapeAllowed)
+    }
+
+    @Test
     fun downloadTerminalStateRefreshesRouteHealthFromStore() = runTest {
         val store = FakeStore()
         val scheduler = FakeScheduler()

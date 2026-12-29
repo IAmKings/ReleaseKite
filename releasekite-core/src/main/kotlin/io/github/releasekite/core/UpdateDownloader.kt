@@ -77,6 +77,17 @@ class HttpUpdateDownloader(
     private val isUnmeteredNetwork: Boolean = true,
     /** 仅自适应分片使用：网络下行带宽估计（bytes/s）；0=未知，由 [AdaptiveSegmentPolicy] 用文件大小兜底。 */
     private val throughputHintBytesPerSecond: Long = 0L,
+    /**
+     * 0.9.0 自定义/私有源下载 host 白名单（仅 host，大小写不敏感）。
+     * 非空时进入自定义源模式：只允许这些 HTTPS host，路径不再限定 GitHub release 布局，
+     * 且不会自动尝试 GitHub 镜像前缀；空集合保持原 GitHub release 安全边界。
+     */
+    private val allowedDownloadHosts: Set<String> = emptySet(),
+    /**
+     * 0.9.0 自定义源请求头提供器（如 `Authorization`）。请求头只随每次尝试的首跳发送，
+     * 重定向（即使同 host）不会转发，避免凭据泄漏到 CDN/第三方；默认不附加任何头。
+     */
+    private val requestHeadersProvider: (URL) -> Map<String, String> = { emptyMap() },
 ) : UpdateDownloader {
 
     /** 仅测试用：注入限速器工厂，验证单流/分片共享与限速接入；生产走 [TokenBucketRateLimiter]。 */
@@ -87,6 +98,10 @@ class HttpUpdateDownloader(
     private val mirrorHosts: Set<String> = mirrorPrefixes.mapNotNull { prefix ->
         runCatching { URL(prefix).host?.lowercase(Locale.ROOT) }.getOrNull()
     }.toSet()
+
+    private val customHosts: Set<String> = allowedDownloadHosts.map { it.trim().lowercase(Locale.ROOT) }
+        .filter { it.isNotEmpty() }
+        .toSet()
 
     private val partVerifier = PartVerifier()
 
@@ -136,7 +151,11 @@ class HttpUpdateDownloader(
             }
 
         // 线路健康驱动的尝试顺序：直连未冷却时优先直连，否则优先健康镜像。
-        val effectiveMirrors = if (testAllowedHosts.isNotEmpty()) emptyList() else mirrorPrefixes
+        val effectiveMirrors = if (testAllowedHosts.isNotEmpty() || customHosts.isNotEmpty()) {
+            emptyList()
+        } else {
+            mirrorPrefixes
+        }
         val mirrorAttempts = effectiveMirrors.mapNotNull { prefixValue ->
             val host = runCatching { URL(prefixValue).host?.lowercase(Locale.ROOT) }.getOrNull()
             if (host == null) {
@@ -426,7 +445,11 @@ class HttpUpdateDownloader(
         }
         return withContext(Dispatchers.IO) {
             // `.sha256` 也支持镜像回退（5f598bb）。
-            val effectiveMirrors = if (testAllowedHosts.isNotEmpty()) emptyList() else mirrorPrefixes
+            val effectiveMirrors = if (testAllowedHosts.isNotEmpty() || customHosts.isNotEmpty()) {
+                emptyList()
+            } else {
+                mirrorPrefixes
+            }
             val candidates = buildList {
                 add(shaUrl to false)
                 effectiveMirrors.forEach { add(it + shaUrl to true) }
@@ -524,8 +547,10 @@ class HttpUpdateDownloader(
         readTimeoutMs: Int,
     ): HttpURLConnection {
         val releasePath = "/${config.repository}/releases/download/"
+        val customMode = customHosts.isNotEmpty()
         val (initialHosts, redirectHosts, initialValidator) = when {
             testAllowedHosts.isNotEmpty() -> Triple(testAllowedHosts, testAllowedHosts, null)
+            customMode -> Triple(customHosts, customHosts, null)
             attempt.mirror -> Triple(
                 mirrorHosts,
                 mirrorHosts + GITHUB_HOSTS,
@@ -545,6 +570,11 @@ class HttpUpdateDownloader(
                 },
             )
         }
+        val initialHeaders = if (customMode) {
+            requestHeadersProvider(URL(attempt.url))
+        } else {
+            emptyMap()
+        }
         return httpClient.openFollowingRedirects(
             url = URL(attempt.url),
             initialAllowedHosts = initialHosts,
@@ -553,6 +583,7 @@ class HttpUpdateDownloader(
             connectTimeoutMs = connectTimeoutMs,
             readTimeoutMs = readTimeoutMs,
             initialValidator = initialValidator,
+            initialRequestHeaders = initialHeaders,
             configure = { it.setRequestProperty("Accept", "application/octet-stream") },
         )
     }

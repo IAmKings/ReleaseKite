@@ -911,6 +911,10 @@ class UpdateManager(
                             segments = config.downloadSegments,
                             adaptiveSegmentsUnmeteredOnly = config.adaptiveSegmentsUnmeteredOnly,
                             maxBytesPerSecond = config.downloadMaxBytesPerSecond,
+                            networkPolicy = config.downloadNetworkPolicy,
+                            downloadHostAllowlist = config.downloadHostAllowlist
+                                .map { it.trim().lowercase() }
+                                .toSet(),
                         ),
                     ) { id ->
                         boundWorkId = id
@@ -1134,7 +1138,12 @@ class UpdateManager(
                 // 失败弹窗展示后同样取消该任务；重试会重新入队，不再回放旧 FAILED。
                 effects.add { scheduler.cancel(work.workId) }
                 if (info != null) {
-                    failDownloadInternal(info, work.failure ?: UpdateFailure.Network, effects)
+                    failDownloadInternal(
+                        info,
+                        work.failure ?: UpdateFailure.Network,
+                        effects,
+                        networkPolicyBlocked = work.networkPolicyBlocked,
+                    )
                 } else {
                     _state.update { it.copy(phase = UpdatePhase.Idle) }
                 }
@@ -1516,7 +1525,12 @@ class UpdateManager(
     }
 
     /** 仅允许在 reducer 内调用（已持有 transitionLock）；外部副作用写入 [effects]。 */
-    private fun failDownloadInternal(info: UpdateInfo, failure: UpdateFailure, effects: Effects) {
+    private fun failDownloadInternal(
+        info: UpdateInfo,
+        failure: UpdateFailure,
+        effects: Effects,
+        networkPolicyBlocked: Boolean = false,
+    ) {
         deliveryGuard.revokeDelivery()
         clearPausedSnapshot(effects)
         if (failure == UpdateFailure.ReleaseUnavailable) {
@@ -1554,7 +1568,8 @@ class UpdateManager(
         effects.add { _events.tryEmit(UpdateEvent.DownloadFailed(info, failure)) }
         val forced = activeForced ||
             (_state.value.phase as? UpdatePhase.DownloadFailed)?.forced == true
-        val failures = ++downloadFailureCount
+        // 计量网络策略拦截不是下载失败，不计入强制更新的失败逃生阈值。
+        val failures = if (networkPolicyBlocked) downloadFailureCount else ++downloadFailureCount
         val escapeAllowed = forced && failures >= config.forcedEscapeFailures
         _state.update {
             it.copy(
@@ -1563,6 +1578,7 @@ class UpdateManager(
                     failure = failure,
                     forced = forced,
                     escapeAllowed = escapeAllowed,
+                    networkPolicyBlocked = networkPolicyBlocked,
                 ),
                 forcedEscapeAllowed = escapeAllowed,
             )

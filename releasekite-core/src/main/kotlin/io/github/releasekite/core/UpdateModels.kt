@@ -123,6 +123,8 @@ sealed interface UpdatePhase {
         val forced: Boolean = false,
         /** 强制更新连续失败后允许暂时退出，避免永久锁死。 */
         val escapeAllowed: Boolean = false,
+        /** 0.9.0：由计量网络策略拦截（非真实网络/下载错误），UI 应提示连接 Wi‑Fi 后重试。 */
+        val networkPolicyBlocked: Boolean = false,
     ) : UpdatePhase
 }
 

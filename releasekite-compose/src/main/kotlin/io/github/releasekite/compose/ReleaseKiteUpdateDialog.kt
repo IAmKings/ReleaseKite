@@ -85,7 +85,11 @@ fun ReleaseKiteUpdateDialog(
                     is UpdatePhase.Downloading -> DownloadingContent(phase)
                     is UpdatePhase.Verifying -> VerifyingContent()
                     is UpdatePhase.DownloadFailed -> Text(
-                        failureText(phase.failure),
+                        if (phase.networkPolicyBlocked) {
+                            stringResource(R.string.releasekite_error_network_policy)
+                        } else {
+                            failureText(phase.failure)
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -244,7 +248,11 @@ private fun dialogTitleRes(phase: UpdatePhase): Int = when (phase) {
         R.string.releasekite_dialog_title_downloading
     }
     is UpdatePhase.Verifying -> R.string.releasekite_dialog_title_verifying
-    is UpdatePhase.DownloadFailed -> R.string.releasekite_dialog_title_failed
+    is UpdatePhase.DownloadFailed -> if (phase.networkPolicyBlocked) {
+        R.string.releasekite_dialog_title_wifi_required
+    } else {
+        R.string.releasekite_dialog_title_failed
+    }
     is UpdatePhase.NeedInstallPermission -> R.string.releasekite_dialog_title_permission
     is UpdatePhase.InstallNotCompleted -> R.string.releasekite_dialog_title_install_not_completed
     else -> R.string.releasekite_dialog_title_available

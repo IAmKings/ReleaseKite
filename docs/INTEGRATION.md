@@ -32,7 +32,7 @@ dependencyResolutionManagement {
 dependencies {
     // JitPack 多模块坐标：com.github.IAmKings.ReleaseKite:<module>:<tag>
     // Compose UI + Android 适配层 + core（api 传递依赖，一步到位）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.2")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.0")
 
     // 宿主自己的 Compose 栈（库仅 api 暴露 compose-ui/ui-graphics；
     // BOM/material3/activity-compose 等由宿主按自己的 Compose 版本声明）
@@ -44,20 +44,20 @@ dependencies {
 ```
 
 > **坐标说明**：本仓库 JitPack 坐标为 `com.github.IAmKings.ReleaseKite:<module>:<tag>`
-> （tag 如 `v0.8.2`）；根工程本身不发布制品，不要依赖
+> （tag 如 `v0.9.0`）；根工程本身不发布制品，不要依赖
 > `com.github.IAmKings:ReleaseKite`。
 >
 > 只需要部分模块时使用同样的坐标格式：
 >
 > ```kotlin
 > // Android 适配层（无 Compose UI）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.8.2")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.9.0")
 > // 纯 JVM 引擎（自建平台适配/工具）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.8.2")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.9.0")
 > ```
 >
 > 本地验证/离线场景用 `./gradlew publishToMavenLocal` 发布后走 `mavenLocal()`，
-> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.8.2`（见 §1.2）。
+> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.9.0`（见 §1.2）。
 
 ### 1.2 本地 Maven 仓库 / GitHub Packages
 
@@ -73,8 +73,8 @@ repositories { mavenLocal() }
 
 // app/build.gradle.kts
 dependencies {
-    // mavenLocal artifact 版本为 0.8.2（不带 v；JitPack tag 为 v0.8.2）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.8.2")
+    // mavenLocal artifact 版本为 0.9.0（不带 v；JitPack tag 为 v0.9.0）
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.9.0")
 }
 ```
 
@@ -96,8 +96,8 @@ repositories {
     }
 }
 
-// app/build.gradle.kts（GitHub Packages artifact 版本 0.8.2）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.8.2")
+// app/build.gradle.kts（GitHub Packages artifact 版本 0.9.0）
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.9.0")
 ```
 
 若依赖解析报 `401 Unauthorized`，先确认 token 带 `read:packages`（组织包还需检查包的可见性）；
@@ -144,6 +144,10 @@ class App : Application() {
   落盘支持断点续传（详见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1）；
 - `downloadMaxBytesPerSecond` 默认 0（不限速）；>0 时对 APK 响应体启用令牌桶限速，单流、线路重试与
   所有并行分片共享同一上限（长期平均不超过上限，桶容量 1 秒配额允许首秒突发）；负数在构造配置时拒绝；
+- `downloadNetworkPolicy` 默认 `DownloadNetworkPolicy.ANY`；设为 `UNMETERED_ONLY` 时仅 Wi‑Fi/以太网下载，
+  计量网络在 Worker 预检阶段拦截并进入 `DownloadFailed(networkPolicyBlocked=true)`，UI 提示连接 Wi‑Fi 后重试；
+- `downloadHostAllowlist` 默认空（GitHub 模式）；非空启用自定义源下载模式（仅允许列出的 HTTPS host，
+  路径不限 GitHub release 布局，且不使用内置 GitHub 镜像）；详见 §2.1；
 - 下载暂停/恢复通过 `ReleaseKite.manager.pauseDownload()` / `resumeDownload()` 或 Compose 弹窗的
   暂停/继续按钮触发；暂停保留 `.part`/分片进度并把暂停快照（公开 Release 元数据与本地进度）
   持久化到 `releasekite_update` 的 `paused_download`，跨进程恢复后不会自动续传，切通道、开始新下载、
@@ -160,9 +164,9 @@ class App : Application() {
 国内镜像只回退 APK/元数据资产，不会代理 `api.github.com` 的版本检查。
 
 **只替换 API base**（GitHub Enterprise / 自建兼容 API，必须 `https://`）：
-> 注意：这只改变版本检查的 API 端点，不会放宽下载器的 host 白名单。GitHub Enterprise 的
-> Release 资产若不在 `github.com` 上，内置下载器仍会拒绝，需要配置 `downloadMirrors` 前缀或按
-> 下方说明做高级装配（自定义 `UpdateDownloadScheduler`/Worker/下载器）。
+> 注意：这只改变版本检查的 API 端点，不会自动放宽下载器的 host 白名单。GitHub Enterprise 的
+> Release 资产若不在 `github.com` 上，请配置 `downloadHostAllowlist`（公共/预签名 URL）或注入
+> 自定义 `downloadScheduler`（私有鉴权源）。
 
 ```kotlin
 ReleaseKite.initialize(
@@ -183,27 +187,39 @@ val mySource = object : UpdateSource {
     }
 }
 
+// 0.9.0：公共/预签名 HTTPS 资产可直接走内置 WorkManager
 ReleaseKite.initialize(
     context = this,
-    config = ReleaseKiteConfig(repository = "your-name/your-app"),
+    config = ReleaseKiteConfig(
+        repository = "your-name/your-app",
+        // 非空 = 自定义源下载模式：仅允许这些 HTTPS host，路径不限 GitHub release 布局
+        downloadHostAllowlist = setOf("files.example.com", "cdn.example.com"),
+    ),
     updateSource = mySource,
 )
 ```
 
 - `updateSource` 与 `releasesApiBase` 都是可选参数，首次 `initialize` 生效；重复初始化保持幂等返回首次实例；
-- `updateSource` / `releasesApiBase` **只改变版本发现（Check）路径**；`ReleaseKite.initialize` 仍使用内置的
-  `WorkManagerUpdateDownloadScheduler` + `HttpUpdateDownloader`。下载器只接受 `https://github.com` 上
-  本仓库的 release 资产路径（以及 `config.downloadMirrors` 的镜像前缀），且不附带鉴权头，因此：
-  - 自定义源若返回 GitHub 托管的 `apkUrl`，可直接使用；
-  - **Gitee / 企业内网 / 私有仓库等非 GitHub 资产地址不会通过内置下载器**，会得到
-    `IncompleteRelease`（路径/host 校验失败），私有仓库也没有内置 token 支持；
-  - 需要自定义下载/鉴权时，必须**高级装配**：自行构造 `UpdateManager`（传入自定义 `UpdateSource`、
-    `UpdateStore`、`UpdateEnvironment`），并使用自定义 `UpdateDownloadScheduler`（其 WorkRequest
-    指向宿主自己的 Worker，Worker 内调用自定义 `UpdateDownloader` 或直接实现下载/校验/落盘），
-    而不是调用 `ReleaseKite.initialize`。`UpdateManager` 构造器没有 `downloader` 参数；下载由
-    `UpdateDownloadScheduler`/Worker 负责。默认 `HttpUpdateDownloader` 可作为 GitHub 兼容资产实现的参考；
-- 自定义 `UpdateSource` 的请求安全、鉴权与缓存策略由宿主负责；签名/包名/versionCode 校验仍应在
-  安装前由宿主 `ApkValidator`（默认 `AndroidApkValidator`）执行；
+- `downloadHostAllowlist` 非空时进入自定义源下载模式：
+  - 内置 `HttpUpdateDownloader` 只允许白名单内 HTTPS host（含重定向目标），不再要求 `github.com` 的
+    `/<repository>/releases/download/` 路径；不会自动尝试 GitHub 镜像前缀；
+  - 默认空集合 = GitHub Release 模式，原有 host/path 安全边界与默认镜像策略保持不变；
+  - 支持公共 URL / 预签名 URL；不要把凭据写进 URL（会进入日志/历史记录）；
+- **私有/需要鉴权头或特殊传输的自定义源**（GitHub private、企业内网带 token 等）：
+  - 在 `ReleaseKite.initialize(..., downloadScheduler = myScheduler)` 注入自定义 `UpdateDownloadScheduler`
+    （自定义 WorkManager Worker/调度器，实现 `DownloadRequest` → `DownloadWorkState` 契约），
+    不需要再自行构造 `UpdateManager`；
+  - Worker 内可用 `HttpUpdateDownloader(...)` 并传入
+    `allowedDownloadHosts = setOf("files.example.com")` 与
+    `requestHeadersProvider = { url -> if (url.host == "files.example.com") mapOf("Authorization" to "Bearer ${token()}") else emptyMap() }`，
+    复用原有续传/分片/限速/SHA 校验；请求头只在每次尝试的首跳发送，重定向（含同 host）剥离；
+  - token 只在宿主 Worker 的内存/安全存储读取，**不要**写入 `DownloadRequest`、WorkManager InputData、
+    `ReleaseKiteConfig` 或日志；自定义 Worker 成功下载后应照内置 `ReleaseKiteDownloadWorker` 写入
+    `SharedPrefsUpdateStore` 的 `downloadedVersion/downloadedApkPath`、更新进度通知，并返回
+    `OUT_APK_PATH`（或由调度器映射为 `DownloadWorkState`）；
+  - 自定义调度器必须读取并遵守 `DownloadRequest.networkPolicy`（`UNMETERED_ONLY` 时计量网络不应开始下载）；
+- 版本发现请求（`UpdateSource`）的安全、鉴权与缓存策略由宿主负责；安装前默认 `AndroidApkValidator`
+  仍校验包名/versionCode/签名证书连续性；
 - 自定义 `UpdateStore` 如需跨进程 ETag，可实现新增的 `cachedEtag(channel)` /
   `saveCachedEtag(channel, etag)`；接口提供默认实现，旧自定义 Store 不改也能编译（仅不做条件请求）。
 

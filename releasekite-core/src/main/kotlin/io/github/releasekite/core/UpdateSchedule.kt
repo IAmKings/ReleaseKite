@@ -33,6 +33,10 @@ data class DownloadRequest(
     val adaptiveSegmentsUnmeteredOnly: Boolean = true,
     /** 0.8.0 全局限速（bytes/s）；0 = 不限速（缺省，兼容旧任务数据）。 */
     val maxBytesPerSecond: Long = 0L,
+    /** 0.9.0 下载网络策略；缺省 ANY 保持既有行为。 */
+    val networkPolicy: DownloadNetworkPolicy = DownloadNetworkPolicy.ANY,
+    /** 0.9.0 自定义源下载 host 白名单；空集合 = GitHub release 路径模式。 */
+    val downloadHostAllowlist: Set<String> = emptySet(),
 )
 
 /** 下载工作状态（manager 订阅后映射为 [UpdatePhase]）。 */
@@ -50,6 +54,8 @@ data class DownloadWorkState(
     val bytesPerSecond: Long = 0L,
     /** 预计剩余秒数；-1 表示总大小/速度未知。 */
     val etaSeconds: Long = -1L,
+    /** 0.9.0：失败由计量网络策略拦截（`UpdateFailure.Network` 仅作为兼容载体）。 */
+    val networkPolicyBlocked: Boolean = false,
 ) {
     enum class Status { IDLE, WAITING, RUNNING, SUCCEEDED, FAILED, CANCELLED }
 }

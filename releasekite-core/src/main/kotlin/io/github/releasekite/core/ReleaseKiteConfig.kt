@@ -4,6 +4,13 @@ import io.github.releasekite.core.internal.DEFAULT_FILE_PREFIX
 import io.github.releasekite.core.internal.sanitizeFilePrefix
 
 /**
+ * 0.9.0 下载网络策略：
+ * - [ANY]：任意有网网络均可下载（默认，兼容 0.8.x 行为）；
+ * - [UNMETERED_ONLY]：仅 Wi‑Fi/以太网等非计量网络允许下载，计量网络在 Worker 预检阶段拦截。
+ */
+enum class DownloadNetworkPolicy { ANY, UNMETERED_ONLY }
+
+/**
  * ReleaseKite 的全局配置（宿主 App 在初始化时提供一次）。
  *
  * 相对 ZhiBox `UpdateConfig`（编译期常量 + `BuildConfig`）的泛化点：
@@ -89,6 +96,22 @@ data class ReleaseKiteConfig(
      * 放在末尾以保持既有位置参数构造调用源码兼容。
      */
     val downloadMaxBytesPerSecond: Long = 0L,
+    /**
+     * 0.9.0 下载网络策略；默认 [DownloadNetworkPolicy.ANY]（保持既有行为）。
+     * 设为 [DownloadNetworkPolicy.UNMETERED_ONLY] 时，Worker 在计量网络直接拦截并返回
+     * `DownloadFailed(networkPolicyBlocked=true)`，不会启动下载或消耗流量。
+     */
+    val downloadNetworkPolicy: DownloadNetworkPolicy = DownloadNetworkPolicy.ANY,
+    /**
+     * 0.9.0 自定义/私有下载源 host 白名单（仅 host，不含 scheme/路径，如 `files.example.com`）。
+     *
+     * 默认空集合 = GitHub Release 模式：内置下载器只接受本仓库 GitHub release 资产路径。
+     * 非空 = 自定义源模式：内置下载器仅允许这些 HTTPS host，路径不再限定 GitHub release 布局；
+     * 用于 Gitee、企业内网、自建 OTA/CDN 等公共/签名 URL 源。需要鉴权头或特殊传输时，通过
+     * `ReleaseKite.initialize(..., downloadScheduler = ...)` 注入自定义调度器/Worker，并配合
+     * `HttpUpdateDownloader` 的 `requestHeadersProvider`（仅首跳发送）。
+     */
+    val downloadHostAllowlist: Set<String> = emptySet(),
 ) {
 
     init {
@@ -116,6 +139,11 @@ data class ReleaseKiteConfig(
         require(downloadStartTimeoutMs >= 0L) { "downloadStartTimeoutMs 必须 >= 0" }
         require(forcedEscapeFailures >= 1) { "forcedEscapeFailures 必须 >= 1" }
         require(downloadMaxBytesPerSecond >= 0L) { "downloadMaxBytesPerSecond 必须 >= 0（0=不限速）" }
+        require(
+            downloadHostAllowlist.all { host ->
+                host.isNotBlank() && host.none { it.isWhitespace() || it == '/' || it == ':' }
+            },
+        ) { "downloadHostAllowlist 每项必须是纯 host（不含 scheme/路径/空格）：$downloadHostAllowlist" }
     }
 
     /**

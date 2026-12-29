@@ -195,6 +195,40 @@ class ReleaseKiteUpdateDialogZhTest {
     }
 
     @Test
+    fun meteredPolicyBlockedShowsChineseWifiRequiredMessage() {
+        render(
+            UpdatePhase.DownloadFailed(
+                ReleaseKiteTestData.info(),
+                UpdateFailure.Network,
+                networkPolicyBlocked = true,
+            ),
+        )
+        composeRule.onNodeWithText("需要 Wi‑Fi").assertExists()
+        composeRule.onNodeWithText("请连接 Wi‑Fi 后下载更新，再重试").assertExists()
+        composeRule.onNodeWithText("重试").assertExists()
+    }
+
+    @Test
+    fun meteredPolicyBlockedShowsChineseRowState() {
+        composeRule.setContent {
+            MaterialTheme {
+                ReleaseKiteUpdateRow(
+                    state = ReleaseKiteTestData.state(
+                        UpdatePhase.DownloadFailed(
+                            ReleaseKiteTestData.info(),
+                            UpdateFailure.Network,
+                            networkPolicyBlocked = true,
+                        ),
+                    ),
+                    onClick = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("需要 Wi‑Fi，点击重试").assertExists()
+    }
+
+    @Test
     fun forcedDownloadFailedEscapeShowsChineseExitTemporarily() {
         render(
             UpdatePhase.DownloadFailed(

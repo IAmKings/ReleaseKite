@@ -179,6 +179,27 @@ class ReleaseKiteConfigTest {
     }
 
     @Test
+    fun downloadNetworkPolicyAndCustomHostAllowlistDefaultsAndValidation() {
+        val defaults = ReleaseKiteConfig(repository = "a/b")
+        assertEquals(DownloadNetworkPolicy.ANY, defaults.downloadNetworkPolicy)
+        assertTrue(defaults.downloadHostAllowlist.isEmpty())
+
+        val custom = ReleaseKiteConfig(
+            repository = "a/b",
+            downloadNetworkPolicy = DownloadNetworkPolicy.UNMETERED_ONLY,
+            downloadHostAllowlist = setOf("files.example.com", "CDN.Example.com"),
+        )
+        assertEquals(DownloadNetworkPolicy.UNMETERED_ONLY, custom.downloadNetworkPolicy)
+        assertEquals(setOf("files.example.com", "CDN.Example.com"), custom.downloadHostAllowlist)
+
+        listOf("", "https://files.example.com", "files.example.com/path", "files.example.com:443", "files example.com").forEach { host ->
+            assertThrows("应拒绝非法 host：$host", IllegalArgumentException::class.java) {
+                ReleaseKiteConfig(repository = "a/b", downloadHostAllowlist = setOf(host))
+            }
+        }
+    }
+
+    @Test
     fun installModeDefaultsToLegacyAndCanSelectPackageInstaller() {
         assertEquals(
             UpdateInstallMode.LEGACY_INTENT,

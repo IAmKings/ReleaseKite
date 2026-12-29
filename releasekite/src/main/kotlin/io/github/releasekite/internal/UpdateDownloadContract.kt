@@ -1,6 +1,7 @@
 package io.github.releasekite.internal
 
 import androidx.work.Data
+import io.github.releasekite.core.DownloadNetworkPolicy
 import io.github.releasekite.core.DownloadRequest
 import io.github.releasekite.core.UpdateDefaults
 import io.github.releasekite.core.UpdateFailure
@@ -39,6 +40,8 @@ object UpdateDownloadContract {
     const val KEY_SEGMENTS = "segments"
     const val KEY_ADAPTIVE_SEGMENTS_UNMETERED_ONLY = "adaptive_segments_unmetered_only"
     const val KEY_MAX_BYTES_PER_SECOND = "max_bytes_per_second"
+    const val KEY_NETWORK_POLICY = "network_policy"
+    const val KEY_DOWNLOAD_HOST_ALLOWLIST = "download_host_allowlist"
 
     /** WorkManager 进度 Data（仅供 observe() 映射 RUNNING 进度，非持久化输出）。 */
     const val KEY_DOWNLOADED = "downloaded"
@@ -51,6 +54,8 @@ object UpdateDownloadContract {
 
     /** 失败输出：失败原因编码（见 [encodeUpdateFailure]）。 */
     const val OUT_FAILURE = "failure"
+    /** 0.9.0：失败是否由计量网络策略拦截（`UpdateFailure.Network` 仅作兼容载体）。 */
+    const val OUT_NETWORK_POLICY_BLOCKED = "network_policy_blocked"
 
     /** 缺省文件前缀/UA 与 core `ReleaseKiteConfig` 默认值保持一致，仅作旧任务数据兜底。 */
     private const val DEFAULT_FILE_PREFIX = "releasekite"
@@ -118,6 +123,8 @@ object UpdateDownloadContract {
         .putInt(KEY_SEGMENTS, request.segments)
         .putBoolean(KEY_ADAPTIVE_SEGMENTS_UNMETERED_ONLY, request.adaptiveSegmentsUnmeteredOnly)
         .putLong(KEY_MAX_BYTES_PER_SECOND, request.maxBytesPerSecond)
+        .putString(KEY_NETWORK_POLICY, request.networkPolicy.name)
+        .putString(KEY_DOWNLOAD_HOST_ALLOWLIST, request.downloadHostAllowlist.joinToString("\n"))
         .build()
 
     /** WorkManager 输入 Data → [DownloadRequest]；`version` 缺失视为非法任务数据返回 null。 */
@@ -136,6 +143,16 @@ object UpdateDownloadContract {
             sha256 = input.getString(KEY_SHA256),
             sha256Url = input.getString(KEY_SHA256_URL),
         )
+        val networkPolicy = when (input.getString(KEY_NETWORK_POLICY)) {
+            DownloadNetworkPolicy.UNMETERED_ONLY.name -> DownloadNetworkPolicy.UNMETERED_ONLY
+            else -> DownloadNetworkPolicy.ANY
+        }
+        val downloadHostAllowlist = input.getString(KEY_DOWNLOAD_HOST_ALLOWLIST)
+            .orEmpty()
+            .split('\n')
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() && !it.contains('/') && !it.contains(' ') }
+            .toSet()
         return DownloadRequest(
             info = info,
             repository = input.getString(KEY_REPOSITORY)?.takeIf { it.isNotBlank() }
@@ -153,6 +170,8 @@ object UpdateDownloadContract {
             segments = parseSegments(input.getInt(KEY_SEGMENTS, 1)),
             adaptiveSegmentsUnmeteredOnly = input.getBoolean(KEY_ADAPTIVE_SEGMENTS_UNMETERED_ONLY, true),
             maxBytesPerSecond = input.getLong(KEY_MAX_BYTES_PER_SECOND, 0L).coerceAtLeast(0L),
+            networkPolicy = networkPolicy,
+            downloadHostAllowlist = downloadHostAllowlist,
         )
     }
 

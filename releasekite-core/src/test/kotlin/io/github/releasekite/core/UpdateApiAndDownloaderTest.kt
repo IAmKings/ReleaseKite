@@ -1064,6 +1064,91 @@ class UpdateApiAndDownloaderTest {
         }
     }
 
+    @Test
+    fun downloader_customHostAllowlistAllowsCustomPathAndHeadersOnlyOnInitialHop() = runBlocking {
+        val payload = "custom-source-apk-payload".toByteArray(Charsets.UTF_8)
+        val payloadSha = sha256(payload)
+        MockHttpsServer { request ->
+            when (request.path) {
+                "/custom/app.apk.sha256" -> MockResponse(200, payloadSha, "text/plain")
+                "/custom/app.apk" -> MockResponse(
+                    302,
+                    "",
+                    headers = mapOf("Location" to "/custom/final.apk"),
+                )
+                "/custom/final.apk" -> MockResponse(
+                    200,
+                    String(payload, Charsets.ISO_8859_1),
+                    "application/octet-stream",
+                )
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            val dir = createTempDir("update-dl-custom-host")
+            try {
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(requireChecksum = true),
+                    freeBytes = { Long.MAX_VALUE },
+                    allowedDownloadHosts = setOf("127.0.0.1"),
+                    requestHeadersProvider = {
+                        mapOf("Authorization" to "Bearer secret", "X-Custom-Header" to "1")
+                    },
+                )
+                val file = downloader.download(
+                    info = testInfo(
+                        apkUrl = server.baseUrl("/custom/app.apk"),
+                        size = payload.size.toLong(),
+                        sha = null,
+                        shaUrl = server.baseUrl("/custom/app.apk.sha256"),
+                    ),
+                    targetDir = dir,
+                    filePrefix = "releasekite",
+                )
+                assertArrayEquals(payload, file.readBytes())
+
+                val shaRequest = server.requests.first { it.path == "/custom/app.apk.sha256" }
+                assertEquals("Bearer secret", shaRequest.headers["authorization"])
+                val initial = server.requests.first { it.path == "/custom/app.apk" }
+                assertEquals("Bearer secret", initial.headers["authorization"])
+                assertEquals("1", initial.headers["x-custom-header"])
+                val redirected = server.requests.first { it.path == "/custom/final.apk" }
+                assertNull("重定向请求不得携带认证头", redirected.headers["authorization"])
+                assertNull(redirected.headers["x-custom-header"])
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun downloader_customHostAllowlistRejectsUnlistedHost() = runBlocking {
+        MockHttpsServer { MockResponse(404, "{}") }.use { server ->
+            val dir = createTempDir("update-dl-custom-deny")
+            try {
+                val downloader = HttpUpdateDownloader(
+                    config = config,
+                    allowedDownloadHosts = setOf("files.example.com"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                val error = runCatching {
+                    downloader.download(
+                        info = testInfo(
+                            apkUrl = server.baseUrl("/custom/app.apk"),
+                            sha = "a".repeat(64),
+                        ),
+                        targetDir = dir,
+                        filePrefix = "releasekite",
+                    )
+                }.exceptionOrNull()
+                assertTrue("未列入白名单的 host 必须拒绝：$error", error is UpdateException)
+                assertEquals(UpdateFailure.IncompleteRelease, (error as UpdateException).failure)
+                assertEquals("应在建立连接前拒绝", 0, server.requests.size)
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+    }
+
     private val largePayload = ByteArray(1_100_000) { (97 + (it % 26)).toByte() }
 
     /** Range 服务器：解析 `bytes=start-end` 返回 206 切片；无 Range 返回 200 整包。 */

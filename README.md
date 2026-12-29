@@ -35,6 +35,19 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
 
+## 0.9.0 更新
+
+- **自定义/私有更新源**：`ReleaseKiteConfig.downloadHostAllowlist` 非空时允许内置下载器访问显式列出的
+  HTTPS host（路径不限 GitHub release 布局，适合 Gitee/企业内网/自建 OTA/CDN 的公共或预签名 URL）；
+  `HttpUpdateDownloader` 新增 `allowedDownloadHosts` 与 `requestHeadersProvider`（鉴权头仅首跳发送、重定向剥离）；
+  私有鉴权源可通过 `ReleaseKite.initialize(..., downloadScheduler = ...)` 注入自定义 Worker，无需手动装配
+  整套 `UpdateManager`。默认 GitHub 模式的 host/path 白名单与镜像策略保持不变。
+- **下载网络策略**：`ReleaseKiteConfig.downloadNetworkPolicy = DownloadNetworkPolicy.UNMETERED_ONLY` 时，
+  Worker 在计量网络预检阶段拦截下载（不计强制失败次数、不消耗流量），`UpdatePhase.DownloadFailed.networkPolicyBlocked`
+  标记并在 Compose 弹窗/设置行展示 Wi‑Fi 专属提示；默认 `ANY` 保持旧行为。
+- **测试与文档**：新增自定义 host/header、网络策略、契约/facade/UI 回归，测试总数 382 例
+  （core 215 / Android 68 / Compose 99）。
+
 ## 0.8.2 更新
 
 - 兼容性修复：暂停快照兼容读取 0.8.0 扁平格式与 0.8.1+ 嵌套 `info` 格式；恢复 `PausedDownload.pausedAtMillis`
@@ -148,7 +161,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.2")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.0")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -229,7 +242,7 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 | [发布与资产](docs/RELEASE_PIPELINE.md) | 资产命名、Actions 模板、Beta/灰度/强制、镜像 |
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
-| [路线图](docs/ROADMAP.md) | 0.8.2 复审修复、0.8.1 复审修复、0.8.0 下载控制与限速与历史版本归档 |
+| [路线图](docs/ROADMAP.md) | 0.9.0 下载源扩展与网络策略、0.8.2 复审修复、0.8.1 复审修复、0.8.0 下载控制与限速与历史版本归档 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
 
 ## 构建与测试
@@ -272,7 +285,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.2")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.0")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),

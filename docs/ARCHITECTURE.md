@@ -240,12 +240,12 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 277 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 288 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
    Host 生命周期/多分片下载/取消断连（含建连、响应头与源 body）/并发 Mock 服务端/单入口
    reducer/ETag 条件请求与 304 元数据刷新/ETag 仅首跳与缓存接受后提交/交付守卫与迟到 workId
    隔离/待安装恢复与安装器挂起窗口 token 复验/下载速度与 ETA 采样/自适应分片策略等），当前总计
-   **371**（core 210 / Android 66 / Compose 95）。
+   **382**（core 215 / Android 68 / Compose 99）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/
@@ -285,9 +285,10 @@ Activity（或根 Composable）
 - **高级装配**：`UpdateManager` 构造器公开，可注入自定义 `UpdateSource`/`UpdateStore`/
   `UpdateDownloadScheduler`/`UpdateInstaller` 等实现（注意：`UpdateManager` 构造器没有
   `downloader` 参数，下载由 `UpdateDownloadScheduler` 的 Worker 负责）。`ReleaseKite.initialize`
-  也可直接传 `updateSource` 或 `releasesApiBase`（默认仍为匿名 api.github.com），但只改变版本发现；
-  内置 `HttpUpdateDownloader` 仍只接受 GitHub release 资产路径/镜像前缀且不携带鉴权头，
-  非 GitHub/私有资产需自定义调度器与 Worker/下载器。GitHub 源支持 ETag/304 条件请求，
+  也可直接传 `updateSource`、`releasesApiBase`、`installer` 或 0.9.0 起的 `downloadScheduler`
+  （`downloadScheduler` 用于私有/鉴权源的自定义 Worker；公共或预签名 HTTPS 资产配置
+  `downloadHostAllowlist` 后可直接复用内置 Worker/下载器）。默认 `HttpUpdateDownloader` 保持
+  GitHub release 资产路径/镜像白名单，不附带鉴权头；自定义源模式见 §14.3。GitHub 源支持 ETag/304 条件请求，
   `UpdateStore` 的 ETag 方法有默认实现，旧自定义存储无需改动即可编译。
 - **UI 定制**：`ReleaseKiteDialogStyle`（形状/容器色）与 `ReleaseKiteActions` 回调；
   也可以不用 `ReleaseKiteHost`，自行根据 `manager.state` 渲染（`ReleaseKiteUpdateDialog`
@@ -379,11 +380,33 @@ Activity（或根 Composable）
 - **观测**：速度采样仍由 Worker `TransferSampler` 基于实际接收字节与单调时钟计算；限速后速度/ETA 自然
   反映限速值，不额外改写进度契约。暂停/恢复后首个采样窗口仍按 0.6.0 的「首个进度作为基线」规则处理。
 
-### 14.3 API 兼容与测试边界
+### 14.3 0.9.0 自定义下载源与网络策略
+
+- **自定义/私有源**：`ReleaseKiteConfig` 末尾新增 `downloadHostAllowlist: Set<String> = emptySet()`；
+  非空时进入自定义源下载模式：`HttpUpdateDownloader` 以该集合替代 GitHub `/<repository>/releases/download/`
+  路径校验与默认 GitHub host 白名单，只接受 HTTPS 同集合 host（重定向亦同），并禁用内置 GitHub 镜像前缀；
+  空集合保持既有 GitHub 安全边界。公共/签名 URL 源可只配置白名单 + 自定义 `UpdateSource`，沿用内置
+  WorkManager/Worker；私有鉴权源通过 `ReleaseKite.initialize(..., downloadScheduler = ...)` 注入自定义
+  调度器/Worker，`HttpUpdateDownloader` 新增 `allowedDownloadHosts` 与 `requestHeadersProvider`（请求头
+  每次尝试仅首跳发送、重定向剥离，避免凭证泄漏；空集合时保持 GitHub 模式且不附加请求头）。
+- **网络策略**：`ReleaseKiteConfig`/`DownloadRequest` 末尾新增 `downloadNetworkPolicy`/`networkPolicy`
+  （`DownloadNetworkPolicy.ANY` 默认、`UNMETERED_ONLY`）；Worker input `network_policy`（缺省 ANY）透传。
+  Worker 在版本检查/网络预检后、启动 FGS 前判断 `UNMETERED_ONLY && !network.isUnmetered`，直接返回
+  `failureData(UpdateFailure.Network, networkPolicyBlocked=true)`；不启动 FGS、不写下载字节或待安装记录。
+  `UpdateDownloadContract` 输出 `network_policy_blocked`，`DownloadWorkState`/`UpdatePhase.DownloadFailed`
+  末尾新增 `networkPolicyBlocked: Boolean = false`（不新增 sealed 子类）；Manager 不将该拦截计入
+  `downloadFailureCount`（不影响强制更新逃生阈值），Compose 弹窗/设置行按该标记展示 Wi‑Fi 专属文案。
+  自定义 `UpdateDownloadScheduler` 必须读取并遵守 `DownloadRequest.networkPolicy`。
+- **兼容边界**：`downloadNetworkPolicy`/`downloadHostAllowlist` 位于配置末尾带默认值；新增字段/参数位于末尾并带默认值：`DownloadRequest`、`DownloadWorkState`、`UpdatePhase.DownloadFailed`均在末尾并带默认值；旧任务
+  缺省 key 视为 ANY/空集合，不改变既有 GitHub 默认行为与镜像策略。
+
+### 14.4 API 兼容与测试边界
 
 - 公开构造器/数据类只在末尾追加带默认值的参数：`UpdatePhase.Downloading.paused`、
   `ReleaseKiteConfig.downloadMaxBytesPerSecond`、`DownloadRequest.maxBytesPerSecond`、
-  `ReleaseKiteActions.onPause/onResume`、`PausedDownload.pausedAtMillis`（0.8.1 误删，0.8.2 恢复）；
+  `ReleaseKiteActions.onPause/onResume`、`PausedDownload.pausedAtMillis`（0.8.1 误删，0.8.2 恢复）、
+  `ReleaseKiteConfig.downloadNetworkPolicy/downloadHostAllowlist`、`DownloadRequest.networkPolicy/downloadHostAllowlist`、
+  `DownloadWorkState.networkPolicyBlocked`、`UpdatePhase.DownloadFailed.networkPolicyBlocked`；
   `UpdateStore` 新方法默认实现；不新增 sealed 子类。
 - 单测分层：core 纯 JVM 覆盖状态机/令牌桶/契约；Android Robolectric 覆盖 Worker 契约/通知清理；
   Compose 覆盖暂停态中英文与回调；真机 M4 验证暂停→杀进程→重开恢复进度与限速冒烟。

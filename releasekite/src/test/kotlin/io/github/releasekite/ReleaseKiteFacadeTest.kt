@@ -4,6 +4,9 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import io.github.releasekite.core.ApkValidator
+import io.github.releasekite.core.DownloadNetworkPolicy
+import io.github.releasekite.core.DownloadRequest
+import io.github.releasekite.core.DownloadWorkState
 import io.github.releasekite.core.InstallResult
 import io.github.releasekite.core.ReleaseKiteConfig
 import io.github.releasekite.core.UpdateChannel
@@ -11,6 +14,7 @@ import io.github.releasekite.core.UpdateException
 import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.UpdateInfo
 import io.github.releasekite.core.UpdateInstallMode
+import io.github.releasekite.core.UpdateDownloadScheduler
 import io.github.releasekite.core.UpdatePhase
 import io.github.releasekite.core.UpdateInstaller
 import io.github.releasekite.core.UpdateSource
@@ -29,6 +33,8 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -120,6 +126,73 @@ class ReleaseKiteFacadeTest {
         runBlocking {
             withTimeout(5_000L) { called.await() }
         }
+    }
+
+    @Test
+    fun initializeUsesInjectedDownloadSchedulerAndForwardsCustomSourceSettings() = runBlocking {
+        shadowOf(context.packageManager).getInternalMutablePackageInfo(context.packageName).apply {
+            versionName = "1.0.0"
+            versionCode = 1
+        }
+        val scheduler = object : UpdateDownloadScheduler {
+            @Volatile
+            var request: DownloadRequest? = null
+
+            override suspend fun enqueue(request: DownloadRequest, onRequestId: (String) -> Unit) {
+                this.request = request
+                onRequestId("custom-scheduler-work")
+            }
+
+            override fun observe(): Flow<DownloadWorkState> = emptyFlow()
+
+            override fun cancel(workId: String?) = Unit
+        }
+        val source = object : UpdateSource {
+            override suspend fun fetchLatest(channel: UpdateChannel): Result<UpdateInfo> =
+                Result.success(
+                    UpdateInfo(
+                        versionName = "9.9.9",
+                        tagName = "v9.9.9",
+                        title = "Custom source update",
+                        notes = "",
+                        publishedAt = null,
+                        htmlUrl = "https://files.example.com/app",
+                        apkUrl = "https://files.example.com/app.apk",
+                        apkSizeBytes = 1L,
+                        sha256 = "a".repeat(64),
+                        sha256Url = null,
+                    ),
+                )
+        }
+        val manager = ReleaseKite.initialize(
+            context,
+            ReleaseKiteConfig(
+                repository = "releasekite/ReleaseKite",
+                downloadNetworkPolicy = DownloadNetworkPolicy.UNMETERED_ONLY,
+                downloadHostAllowlist = setOf("Files.Example.com"),
+            ),
+            updateSource = source,
+            downloadScheduler = scheduler,
+        )
+        manager.checkNow()
+        try {
+            withTimeout(5_000L) {
+                while (manager.state.value.phase !is UpdatePhase.Available) delay(10)
+            }
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            throw AssertionError(
+                "phase=${manager.state.value.phase}, current=${manager.state.value.currentVersionName}",
+                e,
+            )
+        }
+        manager.startDownload()
+        withTimeout(5_000L) {
+            while (scheduler.request == null) delay(10)
+        }
+        val request = scheduler.request!!
+        assertEquals(DownloadNetworkPolicy.UNMETERED_ONLY, request.networkPolicy)
+        assertEquals(setOf("files.example.com"), request.downloadHostAllowlist)
+        manager.pauseDownload()
     }
 
     @Test

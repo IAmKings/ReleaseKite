@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-29
+
+### Added
+
+- 0.9.0 自定义/私有下载源：`ReleaseKiteConfig.downloadHostAllowlist`（非空进入自定义源下载模式，仅允许显式列出的 HTTPS host、路径不限 GitHub release 布局、禁用内置 GitHub 镜像）；`HttpUpdateDownloader` 新增 `allowedDownloadHosts` 与 `requestHeadersProvider`（请求头仅每次尝试首跳发送、重定向剥离）；`DownloadRequest`/Worker 契约透传 `download_host_allowlist`；`ReleaseKite.initialize(..., downloadScheduler = ...)` 支持为私有鉴权源注入自定义调度器/Worker，无需手动装配 `UpdateManager`。
+- 0.9.0 下载网络策略：`ReleaseKiteConfig.downloadNetworkPolicy`（`DownloadNetworkPolicy.ANY` 默认 / `UNMETERED_ONLY`）、`DownloadRequest.networkPolicy`、Worker input `network_policy`；Worker 在计量网络预检拦截且不启动 FGS/不写下载字节；`UpdatePhase.DownloadFailed.networkPolicyBlocked` 与 `DownloadWorkState.networkPolicyBlocked` 透传（不新增 sealed 子类、不计强制失败逃生次数）；Compose 弹窗/设置行补齐中英文 Wi‑Fi 提示。
+- 自动化测试增至 382 例（core 215 / Android 68 / Compose 99），覆盖自定义 host/header/重定向剥离、网络策略契约与 facade 注入；`TESTING.md` 增加 R-13/R-14 真机项；README/API_CONTRACT/ARCHITECTURE/INTEGRATION/文档站/skills 同步。
+
 ## [0.8.2] - 2026-12-29
 
 ### Fixed

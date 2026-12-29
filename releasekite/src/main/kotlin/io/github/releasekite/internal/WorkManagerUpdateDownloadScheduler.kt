@@ -154,6 +154,10 @@ internal fun WorkInfo.toDownloadState(target: UpdateInfo? = null): DownloadWorkS
             outputData.getString(UpdateDownloadContract.OUT_FAILURE),
         ),
         info = target,
+        networkPolicyBlocked = outputData.getBoolean(
+            UpdateDownloadContract.OUT_NETWORK_POLICY_BLOCKED,
+            false,
+        ),
     )
 
     WorkInfo.State.CANCELLED -> DownloadWorkState(

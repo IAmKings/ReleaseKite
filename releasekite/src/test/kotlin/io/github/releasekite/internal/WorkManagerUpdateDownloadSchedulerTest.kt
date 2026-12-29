@@ -252,7 +252,18 @@ class WorkManagerUpdateDownloadSchedulerTest {
         assertEquals(DownloadWorkState.Status.FAILED, failed.status)
         // 固定失败码契约（R1 fix）：Http:code:rateLimited 必须可解码。
         assertEquals(UpdateFailure.Http(429, rateLimited = true), failed.failure)
+        assertFalse("普通失败不得标记网络策略拦截", failed.networkPolicyBlocked)
         assertEquals(request.info, failed.info)
+
+        val blocked = workInfo(
+            WorkInfo.State.FAILED,
+            outputData = workDataOf(
+                UpdateDownloadContract.OUT_FAILURE to "Network",
+                UpdateDownloadContract.OUT_NETWORK_POLICY_BLOCKED to true,
+            ),
+        ).toDownloadState(request.info)
+        assertEquals(DownloadWorkState.Status.FAILED, blocked.status)
+        assertTrue("应映射 Worker 的网络策略拦截标记", blocked.networkPolicyBlocked)
     }
 
     @Test

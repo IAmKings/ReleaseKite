@@ -28,6 +28,7 @@
     <string name="releasekite_row_install_failed">Installation failed</string>
     <string name="releasekite_row_check_failed">Check failed, tap to retry</string>
     <string name="releasekite_row_download_failed">Download failed, tap to retry</string>
+    <string name="releasekite_row_download_blocked_metered">Wi‑Fi required, tap to retry</string>
 
     <!-- ===== 更新设置区 ===== -->
     <string name="releasekite_settings_title">Update settings</string>
@@ -52,6 +53,7 @@
     <string name="releasekite_dialog_title_paused">Download paused</string>
     <string name="releasekite_dialog_title_verifying">Verifying package</string>
     <string name="releasekite_dialog_title_failed">Update failed</string>
+    <string name="releasekite_dialog_title_wifi_required">Wi‑Fi required</string>
     <string name="releasekite_dialog_title_permission">Install permission required</string>
     <string name="releasekite_dialog_title_install_not_completed">Installation not completed</string>
 
@@ -91,6 +93,7 @@
 
     <!-- ===== 失败原因（15 种 UpdateFailure，Http 拆两条） ===== -->
     <string name="releasekite_error_network">Network unavailable. Check your connection and try again.</string>
+    <string name="releasekite_error_network_policy">Connect to Wi‑Fi to download this update, then try again.</string>
     <string name="releasekite_error_timeout">Check timed out. Please try again later.</string>
     <string name="releasekite_error_http">Server error (HTTP %1$d)</string>
     <string name="releasekite_error_rate_limited">Too many requests. Please try again later.</string>

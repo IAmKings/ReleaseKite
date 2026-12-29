@@ -204,6 +204,21 @@ class ReleaseKiteUpdateDialogTest {
     }
 
     @Test
+    fun meteredPolicyBlockedShowsWifiRequiredMessage() {
+        render(
+            UpdatePhase.DownloadFailed(
+                ReleaseKiteTestData.info(),
+                UpdateFailure.Network,
+                networkPolicyBlocked = true,
+            ),
+        )
+        composeRule.onNodeWithText("Wi‑Fi required").assertExists()
+        composeRule.onNodeWithText("Connect to Wi‑Fi to download this update, then try again.")
+            .assertExists()
+        composeRule.onNodeWithText("Retry").assertExists()
+    }
+
+    @Test
     fun permissionShowsSettingsEntry() {
         render(UpdatePhase.NeedInstallPermission(ReleaseKiteTestData.info()))
         composeRule.onNodeWithText("Install permission required").assertExists()

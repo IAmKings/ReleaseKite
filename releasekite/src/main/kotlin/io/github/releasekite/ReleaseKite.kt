@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.releasekite.core.GitHubUpdateSource
 import io.github.releasekite.core.ApkValidator
 import io.github.releasekite.core.ReleaseKiteConfig
+import io.github.releasekite.core.UpdateDownloadScheduler
 import io.github.releasekite.core.UpdateSource
 import io.github.releasekite.core.UpdateInstaller
 import io.github.releasekite.core.UpdateManager
@@ -50,6 +51,8 @@ object ReleaseKite {
      *   `https://api.github.com/repos/<repository>/releases`；非空时必须是 `https://` 开头，
      *   通常形如 `https://api.github.com/repos/owner/repo/releases` 或 GitHub Enterprise 对应路径；
      * - ETag 持久化复用同一个 [SharedPrefsUpdateStore] 实例；
+     * - [downloadScheduler] 非空时替代默认 WorkManager 调度器/Worker，用于私有/鉴权源下载
+     *   （公共/预签名源优先使用 `ReleaseKiteConfig.downloadHostAllowlist` + 内置 Worker）；
      * - 重复调用仍幂等（返回首次创建的实例，后续 config/source/base 被忽略）。
      */
     fun initialize(
@@ -58,6 +61,7 @@ object ReleaseKite {
         updateSource: UpdateSource? = null,
         releasesApiBase: String? = null,
         installer: UpdateInstaller? = null,
+        downloadScheduler: UpdateDownloadScheduler? = null,
     ): UpdateManager {
         // 幂等优先：已初始化后忽略本次参数（包括自定义源/API base）。
         instance?.let { return it }
@@ -75,6 +79,7 @@ object ReleaseKite {
                     customSource = updateSource,
                     releasesApiBase = normalizedBase,
                     customInstaller = installer,
+                    customScheduler = downloadScheduler,
                 ).also { instance = it }
             }
         }
@@ -114,6 +119,7 @@ object ReleaseKite {
         releasesApiBase: String?,
         customInstaller: UpdateInstaller?,
         validator: ApkValidator = AndroidApkValidator(appContext),
+        customScheduler: UpdateDownloadScheduler? = null,
     ): UpdateManager {
         val effectiveConfig = withDefaultUserAgent(appContext, config)
         val store = SharedPrefsUpdateStore(appContext)
@@ -127,7 +133,7 @@ object ReleaseKite {
             config = effectiveConfig,
             environment = AndroidUpdateEnvironment(appContext),
             source = source,
-            scheduler = WorkManagerUpdateDownloadScheduler(appContext),
+            scheduler = customScheduler ?: WorkManagerUpdateDownloadScheduler(appContext),
             installer = customInstaller ?: buildInstaller(appContext, effectiveConfig),
             validator = validator,
             store = store,

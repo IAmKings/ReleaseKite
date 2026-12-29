@@ -1,13 +1,42 @@
 # ReleaseKite 路线图与发布计划
 
 > 本文件是最新已发布版本（0.8.2）与历史版本（0.8.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.8.2（复审修复，已发布）**；最近更新：2026-12-29
+> 最新发布：**0.8.2（复审修复，已发布）**；当前发布：**0.9.0（下载源扩展与网络策略，发布收尾中）**；最近更新：2026-12-29
 >
 > **当前状态（2026-12-29）**：**0.8.2 已发布**（`VERSION_NAME=0.8.2`、tag `v0.8.2` → `cd4a2a9`，
 > Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.8.2）；本地完整门禁通过（371 例），
 > CI `52532510827` / Docs `52532510825` / Packages `52532521170` 均 success（attempt 1）；GitHub Packages
 > 6 个 0.8.2 制品回读 200；JitPack 状态 `ok`（commit `cd4a2a9`，三模块），9 个制品回读 200；文档站显示
-> 「当前版本 v0.8.2」。0.8.1 发布记录保留在下方。
+> 「当前版本 v0.8.2」。0.9.0 功能与测试完成（382 例），版本/CHANGELOG/文档坐标已切 0.9.0；完整本地发布
+> 门禁通过，待 tag `v0.9.0`、GitHub Release 与制品验证；详见下方「0.9.0 下载源扩展与网络策略（发布收尾中）」。
+
+## 0.9.0 下载源扩展与网络策略（发布收尾中）
+
+**状态：功能与测试完成（382 例），版本/CHANGELOG/文档坐标已切 0.9.0；完整本地发布门禁通过，待 tag `v0.9.0`、GitHub Release 与制品验证。**
+
+- **自定义/私有更新源**：`ReleaseKiteConfig.downloadHostAllowlist` 非空进入自定义源下载模式，内置
+  Worker/下载器仅允许显式列出的 HTTPS host（路径不限 GitHub release 布局、禁用内置镜像）；公共/预签名
+  URL 源可直接通过 `ReleaseKite.initialize(..., updateSource = ...)` 使用。`HttpUpdateDownloader` 新增
+  `allowedDownloadHosts`/`requestHeadersProvider`（请求头仅每次尝试首跳发送、重定向剥离）；私有鉴权源
+  通过 `ReleaseKite.initialize(..., downloadScheduler = ...)` 注入自定义调度器/Worker，无需手动装配
+  `UpdateManager`；默认 GitHub 安全边界与镜像策略不变。
+- **下载网络策略**：`ReleaseKiteConfig.downloadNetworkPolicy`（`ANY` 默认/`UNMETERED_ONLY`）经
+  `DownloadRequest`/Worker `network_policy` 透传；Worker 在计量网络预检阶段拦截且不启动 FGS/不写下载
+  字节；`UpdatePhase.DownloadFailed.networkPolicyBlocked` 与 `DownloadWorkState.networkPolicyBlocked` 透传（不新增
+  sealed 子类、不计入强制更新失败逃生次数）；Compose 弹窗/设置行补齐中英文 Wi‑Fi 提示。
+- **测试与文档**：自动化测试 382 例（core 215 / Android 68 / Compose 99）；`TESTING.md` 增加 R-13/R-14；
+  README/API_CONTRACT/ARCHITECTURE/INTEGRATION/文档站/skills 同步。
+
+### 0.9.0 检查清单
+
+- [x] `ReleaseKiteConfig.downloadHostAllowlist` + 内置下载器自定义 host 白名单（公共/预签名源）
+- [x] `HttpUpdateDownloader` `allowedDownloadHosts`/`requestHeadersProvider`（首跳鉴权头、重定向剥离）
+- [x] `ReleaseKite.initialize(..., downloadScheduler = ...)` 注入与 Worker 契约透传
+- [x] `downloadNetworkPolicy` ANY/UNMETERED_ONLY、Worker 拦截、`networkPolicyBlocked` 状态与 Compose 文案
+- [x] 自动化测试 382 例（core 215 / Android 68 / Compose 99）
+- [x] README/CHANGELOG/API/ARCH/INTEGRATION/TESTING/文档站/skills 同步
+- [x] 完整本地发布门禁（382 例 + sample Debug / 三模块 Release / lint / publishToMavenLocal / consumer smoke / 4 个 Python 校验）
+- [ ] tag `v0.9.0`、GitHub Release 与制品验证
 
 ## 0.8.2 复审修复（已发布）
 

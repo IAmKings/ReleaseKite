@@ -26,6 +26,7 @@
     <string name="releasekite_row_install_failed">安装失败</string>
     <string name="releasekite_row_check_failed">检查失败，点击重试</string>
     <string name="releasekite_row_download_failed">下载失败，点击重试</string>
+    <string name="releasekite_row_download_blocked_metered">需要 Wi‑Fi，点击重试</string>
 
     <!-- ===== 更新设置区 ===== -->
     <string name="releasekite_settings_title">更新设置</string>
@@ -50,6 +51,7 @@
     <string name="releasekite_dialog_title_paused">下载已暂停</string>
     <string name="releasekite_dialog_title_verifying">正在校验安装包</string>
     <string name="releasekite_dialog_title_failed">更新失败</string>
+    <string name="releasekite_dialog_title_wifi_required">需要 Wi‑Fi</string>
     <string name="releasekite_dialog_title_permission">需要安装权限</string>
     <string name="releasekite_dialog_title_install_not_completed">安装未完成</string>
 
@@ -89,6 +91,7 @@
 
     <!-- ===== 失败原因（15 种 UpdateFailure，Http 拆两条） ===== -->
     <string name="releasekite_error_network">网络不可用，请检查网络后重试</string>
+    <string name="releasekite_error_network_policy">请连接 Wi‑Fi 后下载更新，再重试</string>
     <string name="releasekite_error_timeout">检查超时，请稍后重试</string>
     <string name="releasekite_error_http">服务器返回错误（HTTP %1$d）</string>
     <string name="releasekite_error_rate_limited">请求过于频繁，请稍后再试</string>
