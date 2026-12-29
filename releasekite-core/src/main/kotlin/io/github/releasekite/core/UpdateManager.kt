@@ -1504,6 +1504,15 @@ class UpdateManager(
         }
         val info = snapshot.cachedInfo?.takeIf { it.versionName == version }
             ?: syntheticInfo(version)
+        val current = _state.value.phase
+        if (current is UpdatePhase.InstallNotCompleted &&
+            current.info.versionName == version &&
+            current.reason == outcome.kind &&
+            current.detail == outcome.message
+        ) {
+            // 冷启动时 onAppEntered 与 onAppResumed 可能先后消费同一保留结果：已展示时不重复发事件。
+            return true
+        }
         _state.update {
             it.copy(
                 phase = UpdatePhase.InstallNotCompleted(
@@ -1544,6 +1553,13 @@ class UpdateManager(
                 )
             }
             return false
+        }
+        val current = _state.value.phase
+        if (current is UpdatePhase.InstallNotCompleted &&
+            current.info.versionName == launchedVersion &&
+            current.reason == InstallOutcomeKind.UNKNOWN
+        ) {
+            return true
         }
         val info = snapshot.cachedInfo?.takeIf { it.versionName == launchedVersion }
             ?: syntheticInfo(launchedVersion)
@@ -1598,7 +1614,11 @@ class UpdateManager(
         val phase = _state.value.phase
         return AppResumedAction(
             checkInstallPermission = phase is UpdatePhase.NeedInstallPermission,
-            resolvePending = phase is UpdatePhase.Idle || phase is UpdatePhase.UpToDate,
+            // InstallNotCompleted 也重新尝试消费：早期仅 UNKNOWN 时若细分结果随后到达可替换原因；
+            // consumeInstallOutcome/resolveInstallerOutcome 已保证已展示时幂等不重复发事件。
+            resolvePending = phase is UpdatePhase.Idle ||
+                phase is UpdatePhase.UpToDate ||
+                phase is UpdatePhase.InstallNotCompleted,
         )
     }
 

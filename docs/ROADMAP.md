@@ -1,13 +1,43 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新版本（0.7.0）与历史版本（0.6.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前版本：**0.7.0（安装与生态，已发布）**；最近更新：2026-12-29
+> 本文件是最新版本（0.7.1）与历史版本（0.7.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 当前版本：**0.7.1（安装结果回调修复，发布收尾中）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：**0.7.0 已发布**：`VERSION_NAME=0.7.0`、tag `v0.7.0` → 提交 `f61ce73`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.7.0 ；本地完整门禁通过（336 例），
-> CI `52438533990`、Docs site `52438533946`、Publish GitHub Packages `52438545862` 均 success（attempt 1）；
-> GitHub Packages 6 个 0.7.0 制品回读 200；JitPack 构建状态 `ok`，三模块 POM/module/jar/aar 共 9 个制品回读 200；
-> 文档站已显示「当前版本 v0.7.0」。0.6.1 与 0.6.0 发布记录保留在下方。
+> **当前状态（2026-12-29）**：0.7.0 已发布（`VERSION_NAME=0.7.0`、tag `v0.7.0` → `f61ce73`）；真机验证发现
+> 安装结果重复消费问题已在 0.7.1 修复，真机验证通过，待完整门禁与发布。
+
+## 0.7.1 安装结果回调修复（发布收尾中）
+
+**状态：真机验证发现修复完成（337 例），待完整发布门禁、tag 与 Release。**
+
+### 问题与修复
+
+- 自定义 `PACKAGE_INSTALLER` 真机验证发现：冷启动时 `onAppEntered` 与 `onAppResumed` 先后消费同一保留的
+  非成功安装结果，会重复发出 `InstallFinished`；且 `InstallNotCompleted` 状态下 `onAppResumed` 不再尝试
+  消费，早期 `UNKNOWN` 无法被随后到达的取消/拦截/失败原因覆盖。
+- 修复：`consumeInstallOutcome` 在已展示同一 `version/reason/detail` 时幂等返回 true 不再发事件；
+  `reduceResolveInstallerOutcome` 对已展示同一 `UNKNOWN` 同样幂等；`reduceAppResumed` 将
+  `InstallNotCompleted` 纳入重新消费范围。新增 `consumeInstallOutcomeIsIdempotentAcrossEnteredAndResumed`。
+
+### 真机端到端验证记录（2026-12-29）
+
+设备：23078PND5G，Android 14（API 34），简体中文；测试包 `io.github.releasekite.sample` 临时调试构建
+（v1 versionCode 1001 / v2 1002，同一 debug 签名，且配置 `installMode=PACKAGE_INSTALLER`）。
+
+- **真实 PackageInstaller 成功路径**：临时 v1 通过 `PackageInstaller` 会话发起 v2 更新，拉起系统
+  MIUI 安装确认页并选择继续更新；系统返回 `INSTALL_SUCCEEDED: Session installed`，安装后版本为
+  versionCode 1002 / versionName `0.7.0-e2e-v2`；`SharedPrefsUpdateStore` 记录 `SUCCESS`，新进程
+  Manager 消费后只发出一次 `InstallFinished(SUCCESS)`，待安装结果与安装器标记清空、`last_success_at`
+  更新，页面显示 0.7.0-e2e-v2。
+- **真实 PackageInstaller 取消路径**：在系统安装确认页点取消更新，`InstallResultReceiver` 收到
+  `INSTALL_FAILED_ABORTED: User rejected permissions` 并持久化 `CANCELLED`，应用仍为 1001；回到主界面
+  后 Manager 消费并只发出一次 `InstallFinished(CANCELLED)`，Compose 显示「安装未完成 / 已取消安装，
+  更新未完成。准备好后可重新更新。」。
+- **拦截/失败状态注入（非真实 Play Protect 拦截）**：向 `InstallResultReceiver` 注入
+  `STATUS_FAILURE_BLOCKED` / `STATUS_FAILURE_INVALID`，验证 `BLOCKED` / `FAILED` 持久化、Manager 只发
+  一次对应 `InstallFinished`、Compose 显示对应中文原因与系统 detail；点击「知道了」后结果清空。
+- 真实系统 Play Protect 拦截未在本次真机演练中触发；其状态码映射由单元测试与上述状态注入覆盖。
+- 临时调试入口与 sample 变更已在验证后移除，未纳入发布代码；修复回归测试 337 例待完整门禁复验。
 
 ## 0.7.0 安装与生态（已发布）
 

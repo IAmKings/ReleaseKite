@@ -226,6 +226,8 @@ data class UpdateUiState(
   }
   ```
   宿主在自身协程范围 `collect` 即可观测检查/下载/安装生命周期；事件只含本地状态，不上报服务器。
+  同一保留的安装结果在 `onAppEntered`/`onAppResumed` 重复触发时只发出一次 `InstallFinished`；
+  `InstallNotCompleted` 再次回前台可重新消费后续到达的细分结果。
 
 ### 1.4 元数据 / 解析
 

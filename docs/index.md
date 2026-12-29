@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.7.0 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.7.1 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -62,6 +62,11 @@
 
 </div>
 
+## 0.7.1 亮点
+
+- 安装结果回调幂等：同一结果只发一次事件，后续细分原因可覆盖早期未知状态。
+- Android 14 真机完成 PackageInstaller 成功覆盖安装与真实取消回调验证。
+
 ## 0.7.0 亮点
 
 - 安装结果细分：区分成功、用户取消、Play Protect/系统拦截、失败与未知，Compose 中英文文案同步。
@@ -108,7 +113,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.1")
 ```
 
 ```kotlin

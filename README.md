@@ -35,6 +35,12 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
 
+## 0.7.1 更新
+
+- 修复真机验证发现的安装结果重复消费：冷启动 `onAppEntered`/`onAppResumed` 只发出一次 `InstallFinished`。
+- `InstallNotCompleted` 回前台可重新消费后续细分结果（取消/拦截/失败覆盖早期 `UNKNOWN`），并在真机完成
+  `PACKAGE_INSTALLER` 成功覆盖安装、真实取消回调与拦截/失败状态注入验证。
+
 ## 0.7.0 更新
 
 - **安装结果细分**：新增 `InstallOutcomeKind`/`InstallOutcome`，`InstallNotCompleted` 带 `reason`/`detail`，
@@ -100,7 +106,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.1")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -224,7 +230,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.1")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),

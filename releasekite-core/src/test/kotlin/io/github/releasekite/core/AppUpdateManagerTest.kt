@@ -1996,6 +1996,31 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun consumeInstallOutcomeIsIdempotentAcrossEnteredAndResumed() = runTest {
+        val store = FakeStore().apply {
+            cached = info("0.1.7")
+            installerLaunchedVersion = "0.1.7"
+            installerLaunchedVersionCode = 1L
+            savePendingInstallOutcome(InstallOutcome("0.1.7", InstallOutcomeKind.CANCELLED, "user aborted"))
+        }
+        val manager = manager(scope = testScope(this), store = store)
+        val events = mutableListOf<UpdateEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { manager.events.collect { events += it } }
+        runCurrent()
+
+        manager.onAppEntered()
+        advanceUntilIdle()
+        manager.onAppResumed()
+        advanceUntilIdle()
+
+        val finished = events.filterIsInstance<UpdateEvent.InstallFinished>()
+        assertEquals("同一取消结果只应发出一次 InstallFinished：$events", 1, finished.size)
+        assertEquals(InstallOutcomeKind.CANCELLED, finished.single().outcome.kind)
+        val phase = manager.state.value.phase as UpdatePhase.InstallNotCompleted
+        assertEquals(InstallOutcomeKind.CANCELLED, phase.reason)
+    }
+
+    @Test
     fun consumeInstallOutcomeBlockedSurvivesOnAppEntered() = runTest {
         val store = FakeStore().apply {
             cached = info("0.1.7")

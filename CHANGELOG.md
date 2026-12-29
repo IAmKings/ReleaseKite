@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-29
+
+### Fixed
+
+- 安装结果消费幂等：冷启动时 `onAppEntered` 与 `onAppResumed` 先后消费同一保留结果时不再重复发出
+  `InstallFinished`；`InstallNotCompleted` 再次回前台会重新尝试消费，使后续到达的细分结果可覆盖早期
+  `UNKNOWN` 原因；旧路径 `UNKNOWN` 判定同样幂等。
+- 真机验证（Android 14 / API 34，23078PND5G）：`PACKAGE_INSTALLER` 会话完成 v1→v2 覆盖安装并回传
+  `INSTALL_SUCCEEDED`，真实取消回传 `INSTALL_FAILED_ABORTED`；成功/取消结果均由 Manager 消费并只发一次
+  `InstallFinished`，Compose 显示对应中文文案；拦截/失败分类通过接收器状态注入验证。新增 1 例冷启动
+  幂等回归测试，三模块共 337 例。
+
 ## [0.7.0] - 2026-12-29
 
 ### Added
