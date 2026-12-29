@@ -1,15 +1,17 @@
 # ReleaseKite 路线图与发布计划
 
 > 本文件是最新版本（0.6.1）与历史版本（0.6.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前版本：**0.6.1（通知栏与文案补丁，发布收尾中）**；最近更新：2026-12-29
+> 当前版本：**0.6.1（通知栏与文案补丁，已发布）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：0.6.0 已发布（`VERSION_NAME=0.6.0`、tag `v0.6.0`、GitHub Release
-> https://github.com/IAmKings/ReleaseKite/releases/tag/v0.6.0 、314 例门禁通过、CI/Docs/Packages 均 success、
-> JitPack 9 个制品 200）；0.6.1 正在发布收尾（见下方「0.6.1」章节）。
+> **当前状态（2026-12-29）**：**0.6.1 已发布**：`VERSION_NAME=0.6.1`、tag `v0.6.1` → 提交 `d0c5aa6`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.6.1 ；本地完整门禁通过（322 例），
+> CI `52435197896`、Docs site `52435197901`、Publish GitHub Packages `52435204960` 均 success（attempt 1）；
+> GitHub Packages 6 个 0.6.1 制品回读 200；JitPack 构建状态 `ok`，三模块 POM/module/jar/aar 共 9 个制品回读 200；
+> 文档站已显示「当前版本 v0.6.1」。0.6.0 发布记录保留在下方。
 
-## 0.6.1 通知栏与文案补丁（发布收尾中）
+## 0.6.1 通知栏与文案补丁（已发布）
 
-**状态：实现与测试完成（322 例），文档/版本坐标已切 0.6.1，待完整发布门禁、tag 与 Release。**
+**状态：0.6.1 已发布（2026-12-29）；P1–P4 完成，322 例测试与完整发布门禁通过。**
 
 ### 范围
 
@@ -18,7 +20,7 @@
 | P1 | **通知栏速度/ETA**：`AndroidUpdateNotifier.progressNotification()/notifyProgress()` 追加可选 `bytesPerSecond`/`etaSeconds`；Worker 透传采样结果；未知 ETA 只显示速度，无样本保持版本+百分比；中英文资源同步。 | [x] |
 | P2 | **Compose 设置行速度/ETA**：下载态展示速度与 ETA（无 ETA 只显示速度，无速度保持百分比）。 | [x] |
 | P3 | **Compose 更多文案**：弹窗下载态无速度样本显示「正在准备下载…」；校验态新增完整性与签名说明；中英文同步。 | [x] |
-| P4 | **测试、文档与发布收尾**：Android 通知/格式化测试、Compose 中英文 UI 测试；CHANGELOG/TESTING/ARCHITECTURE/API_CONTRACT/README/网站坐标同步；门禁、tag、Release 与制品验证。 | [ ] |
+| P4 | **测试、文档与发布收尾**：Android 通知/格式化测试、Compose 中英文 UI 测试；CHANGELOG/TESTING/ARCHITECTURE/API_CONTRACT/README/网站坐标同步；门禁、tag、Release 与制品验证。 | [x] |
 
 ### 明确不进 0.6.1
 
@@ -30,6 +32,13 @@
 - **2026-12-29**：实现通知栏速度/ETA 与 Compose 速度/格式化文案；新增 `AndroidUpdateNotifierTest` 4 例、
   `DownloadMetricsTest` 格式化 1 例、`ReleaseKiteUpdateRowTest` 2 例、`ReleaseKiteUpdateDialogZhTest` 1 例；
   三模块测试 322 例（core 185 / Android 53 / Compose 84）。
+- **2026-12-29（0.6.1 发布）**：完整发布门禁通过（三模块 322 例、sample Debug、三模块 Release、lint
+  Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验）。提交 `d0c5aa6`
+  `chore(release): 发布 0.6.1`；tag `v0.6.1` → `d0c5aa6`；GitHub Release
+  https://github.com/IAmKings/ReleaseKite/releases/tag/v0.6.1 （Latest，非 draft/prerelease）。
+  CI `52435197896`、Docs site `52435197901`、Publish GitHub Packages `52435204960` 均 attempt 1 success；
+  GitHub Packages 6 个 0.6.1 制品回读 200；JitPack `ok` 且三模块 9 个制品回读 200；文档站显示
+  「当前版本 v0.6.1」。
 
 ## 0.6.0 下载体验（已发布）
 
