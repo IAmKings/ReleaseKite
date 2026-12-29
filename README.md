@@ -35,6 +35,15 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
 
+## 0.8.1 更新
+
+- 复审修复：暂停快照对应版本的 `.part`/分片不再被 7 天缓存清理删除（避免 UI 显示旧字节却从 0 重下）；
+  暂停态设置行展示已下载/总大小；移除未使用的 `PausedDownload.pausedAtMillis`；`UpdateManager` 中止下载
+  清理逻辑与暂停相位归一化收敛；暂停快照 `UpdateInfo` JSON 编解码抽取 `UpdateInfoJsonCodec`；
+  补充虚拟时钟 1/2/4 分片端到端合计吞吐测试与暂停文件保留测试。
+- 文档修正：`SECURITY.md` 补充 `paused_download`；`TESTING.md` 增加 R-11/R-12 真机项；澄清限速为
+  「长期平均不超过上限（允许首秒 1 秒容量突发）」，更正真机 3s 窗口采样不能作为严格上限证明的表述。
+
 ## 0.8.0 更新
 
 - **下载暂停/恢复**：`UpdateManager.pauseDownload()`/`resumeDownload()`；暂停保留 `.part` 与分片进度，
@@ -127,7 +136,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.1")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -208,7 +217,7 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 | [发布与资产](docs/RELEASE_PIPELINE.md) | 资产命名、Actions 模板、Beta/灰度/强制、镜像 |
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
-| [路线图](docs/ROADMAP.md) | 0.8.0 下载控制与限速、0.7.2 复审修复与历史版本归档 |
+| [路线图](docs/ROADMAP.md) | 0.8.1 复审修复、0.8.0 下载控制与限速与历史版本归档 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
 
 ## 构建与测试
@@ -251,7 +260,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.1")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),

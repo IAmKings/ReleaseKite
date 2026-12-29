@@ -7,9 +7,9 @@
 > CI `52482015547` / Docs `52482015503` / Packages `52482022387` success、GitHub Packages 6 制品与 JitPack 9 制品 200）；
 > 0.8.0 复审发现修复完成（369 例），待 0.8.1 门禁与发布确认。
 
-## 0.8.1 复审修复（待发布）
+## 0.8.1 复审修复（发布收尾中）
 
-**状态：复审发现修复完成（2026-12-29，369 例），待完整发布门禁、版本切换与发布确认。**
+**状态：复审发现修复完成（2026-12-29，369 例），版本/CHANGELOG/文档坐标已切 0.8.1，待完整发布门禁、tag 与 Release。**
 
 - **暂停文件 7 天清理冲突**：`cleanupOldDownloadCache` 跳过暂停快照对应版本的 `.part`/分片，避免暂停超过
   7 天后文件被删而快照仍恢复导致从 0 重下；补回归测试。
@@ -25,8 +25,17 @@
   采样 309–315KB/s 不能作为严格上限证明（未精确扣除 adb 开销且含突发），真机仅验证共享限速器工作，
   严格上限由虚拟时钟测试验证。
 - 本地完整门禁通过：三模块 369 例（core 210 / Android 64 / Compose 95）、sample Debug、三模块 Release、
-  lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验。版本号仍为 0.8.0，
-  待 0.8.1 版本切换与发布确认。
+  lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验。
+
+### 0.8.1 检查清单
+
+- [x] 暂停文件 7 天清理冲突修复 + 回归测试
+- [x] 暂停态设置行补齐已下载/总大小 + 中英文测试
+- [x] 虚拟时钟 1/2/4 分片端到端合计吞吐测试
+- [x] `PausedDownload.pausedAtMillis` 移除、`abortActiveDownload`/相位 helper、`UpdateInfoJsonCodec` 收敛
+- [x] `SECURITY.md`/`TESTING.md` R-11/R-12/README/ROADMAP 文档与限速口径修正
+- [x] 版本/CHANGELOG/文档坐标切到 0.8.1
+- [ ] 完整发布门禁、tag `v0.8.1`、GitHub Release 与制品验证
 
 ## 0.8.0 下载控制与限速（已发布）
 

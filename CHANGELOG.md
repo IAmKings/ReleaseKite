@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-29
+
 ### Fixed
 
 - 0.8.0 复审修复：`cleanupOldDownloadCache` 跳过暂停快照对应版本，避免暂停超过 7 天后分片被删但快照仍恢复

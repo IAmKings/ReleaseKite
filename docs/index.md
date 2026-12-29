@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.8.0 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.8.1 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -61,6 +61,11 @@
     `releasekite-core`（纯 JVM）、`releasekite`（Android）、`releasekite-compose`（UI）按需引入。
 
 </div>
+
+## 0.8.1 亮点
+
+- 复审修复：暂停文件免于 7 天清理、暂停设置行展示已下载/总大小、名称/编解码/清理逻辑收敛。
+- 补齐虚拟时钟 1/2/4 分片合计吞吐测试与真机验收清单，并修正限速口径。
 
 ## 0.8.0 亮点
 
@@ -124,7 +129,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.1")
 ```
 
 ```kotlin
