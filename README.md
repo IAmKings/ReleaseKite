@@ -35,15 +35,14 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
 
-## 0.9.0 后修复与工具更新（未发布）
+## 0.9.1 更新
 
 - 修复 0.9.0 审查发现：补齐 SECURITY/ARCHITECTURE/skill 的 0.9.0 自定义源边界说明，修正自定义源示例的
   元数据、BETA 通道与坏 JSON 语义，新增可编译的鉴权调度器/Worker 骨架
   [`CustomSourceAuthExample.kt`](sample/src/main/java/io/github/releasekite/sample/CustomSourceAuthExample.kt)，
   并补充 Worker 网络策略/自定义源接线与下载器边界自动化测试（测试总数 386）。
 - 自定义源接入示例与校验工具见 [`samples/custom-source`](samples/custom-source/README.md) 与
-  [`scripts/validate-custom-source.py`](scripts/validate-custom-source.py)（以上条目不在 `v0.9.0` tag 制品内，
-  见 CHANGELOG `[Unreleased]`）。
+  [`scripts/validate-custom-source.py`](scripts/validate-custom-source.py)。
 
 ## 0.9.0 更新
 
@@ -171,7 +170,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.1")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -252,7 +251,7 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 | [发布与资产](docs/RELEASE_PIPELINE.md) | 资产命名、Actions 模板、Beta/灰度/强制、镜像 |
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
-| [路线图](docs/ROADMAP.md) | 0.9.0 下载源扩展与网络策略、后续候选评估项与历史版本归档 |
+| [路线图](docs/ROADMAP.md) | 0.9.1 补丁更新、0.9.0 下载源扩展与网络策略、后续候选评估项与历史版本归档 |
 | [自定义源示例](samples/custom-source/README.md) | 公共/私有更新源接入示例、校验工具与安全边界 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
 
@@ -296,7 +295,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.1")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),

@@ -5,10 +5,12 @@
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-30
+
 ### Added
 
 - 自定义/私有更新源接入示例与校验工具：新增 `samples/custom-source/`（公共/预签名源示例、
-  `JsonUpdateSource.kt` 参考实现、私有鉴权源 `downloadScheduler` 说明与示例 manifest）与
+  `JsonUpdateSource.kt` 参考实现、私有鉴权源 `downloadScheduler` 可编译骨架与示例 manifest）与
   `scripts/validate-custom-source.py`（manifest/APK SHA-256/`update.json` 校验，带单元测试
   `scripts/test-custom-source-tool.py` 并接入 CI）；`skills/releasekite/references/integration.md`
   同步 0.9.0 自定义源能力。
@@ -17,7 +19,7 @@
 
 ### Fixed
 
-- 0.9.0 审查修复（未发布）：同步 `docs/SECURITY.md`/`docs/ARCHITECTURE.md`/`skills/releasekite/SKILL.md` 的 0.9.0 自定义源安全边界与默认 GitHub 定位；修正 `samples/custom-source` 的元数据说明、示例 `metaUrl`、`JsonUpdateSource` BETA 通道语义与坏 JSON 分类（Parse）；新增可编译的自定义鉴权调度器/Worker 骨架 `sample/.../CustomSourceAuthExample.kt`；收拢 host 白名单归一化与 `effectiveMirrorPrefixes` 去重；补充 Worker 计量网络预检/自定义 host 接线回归与下载器重定向拒绝/自定义模式禁用镜像测试（测试总数 386：core 217 / Android 70 / Compose 99）。
+- 0.9.0 审查修复：同步 `docs/SECURITY.md`/`docs/ARCHITECTURE.md`/`skills/releasekite/SKILL.md` 的 0.9.0 自定义源安全边界与默认 GitHub 定位；修正 `samples/custom-source` 的元数据说明、示例 `metaUrl`、`JsonUpdateSource` BETA 通道语义与坏 JSON 分类（Parse）；新增可编译的自定义鉴权调度器/Worker 骨架 `sample/.../CustomSourceAuthExample.kt`；收拢 host 白名单归一化与 `effectiveMirrorPrefixes` 去重；补充 Worker 计量网络预检/自定义 host 接线回归与下载器重定向拒绝/自定义模式禁用镜像测试（测试总数 386：core 217 / Android 70 / Compose 99）。
 
 ## [0.9.0] - 2026-12-29
 

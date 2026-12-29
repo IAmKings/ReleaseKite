@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.9.0 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.9.1 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -61,6 +61,11 @@
     `releasekite-core`（纯 JVM）、`releasekite`（Android）、`releasekite-compose`（UI）按需引入。
 
 </div>
+
+## 0.9.1 亮点
+
+- 修复 0.9.0 审查发现：完善自定义源安全/鉴权文档与示例，新增可编译鉴权调度器/Worker 骨架、自定义源校验工具与 Worker/下载器边界测试（386 例）。
+- 增强自定义源接入体验：公共/预签名源可直接使用内置 Worker，私有鉴权源有完整 `downloadScheduler` 骨架。
 
 ## 0.9.0 亮点
 
@@ -139,7 +144,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.1")
 ```
 
 ```kotlin
