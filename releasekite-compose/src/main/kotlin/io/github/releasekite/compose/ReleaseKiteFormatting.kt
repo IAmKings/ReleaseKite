@@ -1,5 +1,6 @@
 package io.github.releasekite.compose
 
+import io.github.releasekite.core.UpdateFormat
 import java.util.Locale
 
 /**
@@ -37,18 +38,8 @@ internal fun formatReleaseDate(publishedAt: String?): String? {
 internal fun formatSpeed(bytesPerSecond: Long): String =
     if (bytesPerSecond <= 0L) "—" else formatBytes(bytesPerSecond) + "/s"
 
-/** 预计剩余时间（秒）；负数/未知返回 null；格式为 45s / 2m 5s / 1h 2m。 */
-internal fun formatEta(etaSeconds: Long): String? {
-    if (etaSeconds < 0L) return null
-    val hours = etaSeconds / 3600L
-    val minutes = (etaSeconds % 3600L) / 60L
-    val seconds = etaSeconds % 60L
-    return when {
-        hours > 0L -> "${hours}h ${minutes}m"
-        minutes > 0L -> "${minutes}m ${seconds}s"
-        else -> "${seconds}s"
-    }
-}
+/** 预计剩余时间（秒）；委托共享的 [UpdateFormat.formatEta]（45s / 2m 5s / 1h 2m）。 */
+internal fun formatEta(etaSeconds: Long): String? = UpdateFormat.formatEta(etaSeconds)
 
 /** 下载进度百分比（0–100）；总大小未知时返回 0。 */
 internal fun progressPercent(downloadedBytes: Long, totalBytes: Long): Int {

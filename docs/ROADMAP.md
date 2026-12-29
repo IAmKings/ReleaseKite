@@ -1,13 +1,37 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新版本（0.7.1）与历史版本（0.7.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前版本：**0.7.1（安装结果回调修复，已发布）**；最近更新：2026-12-29
+> 本文件是最新已发布版本（0.7.1）与历史版本（0.7.0 及之前）及待发布复审修复（0.7.2）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 当前最新发布：**0.7.1（安装结果回调修复）**；复审修复：**0.7.2（待发布）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：**0.7.1 已发布**：`VERSION_NAME=0.7.1`、tag `v0.7.1` → 提交 `4c23863`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.7.1 ；本地完整门禁通过（337 例），
-> CI `52443553343`、Docs site `52443553440`、Publish GitHub Packages `52443559902` 均 success（attempt 1）；
-> GitHub Packages 6 个 0.7.1 制品回读 200；JitPack 构建状态 `ok`，三模块 POM/module/jar/aar 共 9 个制品回读 200；
-> 文档站已显示「当前版本 v0.7.1」。0.7.0 发布记录保留在下方。
+> **当前状态（2026-12-29）**：0.7.1 已发布（`VERSION_NAME=0.7.1`、tag `v0.7.1` → `4c23863`，337 例门禁、
+> CI `52443553343` / Docs `52443553440` / Packages `52443559902` success、GitHub Packages 6 制品与 JitPack 9 制品 200）；
+> 复审发现的 Standards/Spec 问题已在 0.7.2 待发布分支修复，测试 342 例，版本号与发布收尾待确认。
+
+## 0.7.2 复审修复（待发布）
+
+**状态：Standards/Spec 复审发现修复完成（342 例），待版本切换、完整发布门禁与发布确认。**
+
+### 已修复
+
+- **事件发射顺序**：`DownloadCompleted` 改为经 `Event.EmitUpdateEvent` + `Effects` 发送，事件与状态迁移
+  都在 `dispatch`/`eventLock` 顺序内。
+- **接收器主线程 IO 与崩溃风险**：`InstallResultReceiver`/`PackageReplacedReceiver` 用 `goAsync()` 把
+  store 读取/落盘与通知清理切到后台线程，并捕获异常记录日志，不再在主线程同步 `commit()`、不因持久化
+  失败崩溃。
+- **接收器误报**：`PackageReplacedReceiver` 仅在存在 ReleaseKite `installerLaunchedVersion` 或
+  `downloadedVersion` 标记时记录 `SUCCESS`；Play 商店等外部自更新被忽略。
+- **同步安装失败事件**：`InstallResult.Failed` 路径补发 `InstallFinished(FAILED)`（含 failure 文本）；
+  `dismiss()` 清理 `InstallNotCompleted` 时同步清理待安装记录，文档与实现一致。
+- **新增回归测试**：facade 自定义 `UpdateInstaller` 注入与版本名传递、默认 `installMode` 装配、
+  PackageInstaller 会话提交、接收器后台落盘与外部更新忽略、同步安装失败事件；共 342 例
+  （core 192 / Android 62 / Compose 88）。
+- **坏味道收敛**：ETA 格式化抽到 core `UpdateFormat.formatEta` 供 Android/Compose 共用；Compose 安装
+  原因文案映射收敛到 `installReasonCopy` 单一映射。
+- **保留的架构性坏味道**：`UpdatePhase.Downloading`/`DownloadWorkState` 的四元组 Data Clumps 与
+  `UpdateManager` 的 Divergent Change 属于跨公开模型/状态机的结构性重构，本补丁未改变公开构造器签名，
+  留待后续版本评估。
+- **门禁**：完整本地发布门禁通过（三模块 342 例、sample Debug、三模块 Release、lint Debug+Release、
+  publishToMavenLocal、consumer smoke、4 个 python 校验）；版本号仍为 0.7.1，0.7.2 版本切换/tag/Release 待确认。
 
 ## 0.7.1 安装结果回调修复（已发布）
 

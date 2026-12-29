@@ -193,6 +193,7 @@ class UpdateManager(
             val failure: UpdateFailure,
             val deliveryToken: DeliveryToken,
         ) : Event
+        data class EmitUpdateEvent(val updateEvent: UpdateEvent) : Event
         data class PrepareInstallPending(
             val version: String,
             val path: String,
@@ -659,8 +660,22 @@ class UpdateManager(
 
         is Event.InstallerFailed -> {
             if (!deliveryGuard.canDeliver(event.deliveryToken)) return null
+            effects.add {
+                _events.tryEmit(
+                    UpdateEvent.InstallFinished(
+                        event.info.versionName,
+                        InstallOutcome(
+                            event.info.versionName,
+                            InstallOutcomeKind.FAILED,
+                            event.failure.toString(),
+                        ),
+                    ),
+                )
+            }
             failDownloadInternal(event.info, event.failure, effects)
         }
+
+        is Event.EmitUpdateEvent -> effects.add { _events.tryEmit(event.updateEvent) }
 
         is Event.PrepareInstallPending -> return prepareInstallPending(event, effects, snapshot)
 
@@ -1059,7 +1074,7 @@ class UpdateManager(
             dispatch(Event.DownloadStoreFailed(verify.info, verify.deliveryToken))
             return
         }
-        _events.tryEmit(UpdateEvent.DownloadCompleted(verify.info, file.absolutePath))
+        dispatch(Event.EmitUpdateEvent(UpdateEvent.DownloadCompleted(verify.info, file.absolutePath)))
         if (environment.isAppForeground) {
             if (installInProgress.compareAndSet(false, true)) {
                 try {
@@ -1426,12 +1441,13 @@ class UpdateManager(
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
 
             is UpdatePhase.InstallNotCompleted -> {
-                // 用户已确认提示：清理标记与待消费结果，避免每次回前台重复弹出。
+                // 用户已确认提示：清理标记、待消费结果与待安装记录，避免每次回前台重复弹出。
                 effects.add {
                     store.installerLaunchedVersion = null
                     store.installerLaunchedVersionCode = null
                     store.savePendingInstallOutcome(null)
                 }
+                clearPendingInstall(effects)
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
             }
 

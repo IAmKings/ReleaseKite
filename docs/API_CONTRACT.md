@@ -227,7 +227,9 @@ data class UpdateUiState(
   ```
   宿主在自身协程范围 `collect` 即可观测检查/下载/安装生命周期；事件只含本地状态，不上报服务器。
   同一保留的安装结果在 `onAppEntered`/`onAppResumed` 重复触发时只发出一次 `InstallFinished`；
-  `InstallNotCompleted` 再次回前台可重新消费后续到达的细分结果。
+  `InstallNotCompleted` 再次回前台可重新消费后续到达的细分结果。同步安装器失败（`InstallResult.Failed`）
+  也会发出 `InstallFinished(FAILED)`。共享 ETA 格式化由 `UpdateFormat.formatEta(etaSeconds)` 提供
+  （45s / 2m 5s / 1h 2m；负数返回 null）。
 
 ### 1.4 元数据 / 解析
 
@@ -615,7 +617,7 @@ object ReleaseKite {
   `UpdateInfo`，在 WorkRequest 提交前用 `commit()` 写入，供跨进程恢复使用）。
 - 通知：channel `releasekite_update`，进度 ID 4201，完成 ID 4202，PendingIntent requestCode 4203；小图标 `R.drawable.releasekite_ic_notification`。
 - FileProvider authority：`"${context.packageName}.releasekite.updates"`。
-- 0.7.0 安装结果接收器（均 `exported=false`，由库清单声明）：`io.github.releasekite.internal.InstallResultReceiver`（action `io.github.releasekite.action.INSTALL_STATUS`，PackageInstaller 状态回调）与 `io.github.releasekite.internal.PackageReplacedReceiver`（action `android.intent.action.MY_PACKAGE_REPLACED`）。
+- 0.7.0 安装结果接收器（均 `exported=false`，由库清单声明）：`io.github.releasekite.internal.InstallResultReceiver`（action `io.github.releasekite.action.INSTALL_STATUS`，PackageInstaller 状态回调）与 `io.github.releasekite.internal.PackageReplacedReceiver`（action `android.intent.action.MY_PACKAGE_REPLACED`）。0.7.2 起接收器在 `onReceive` 用 `goAsync()` 把持久化/通知工作切到后台线程并捕获异常；`PackageReplacedReceiver` 仅在存在 `installerLaunchedVersion`/`downloadedVersion` 标记时记录 `SUCCESS`。
 - Worker：`io.github.releasekite.internal.ReleaseKiteDownloadWorker`；唯一工作名 `releasekite-update-download`，tag `releasekite-update`；无 Network/Storage 约束。
 - Worker input keys：`version`、`apk_url`、`apk_size`、`sha256`、`sha256_url`、`html_url`、`repository`、`file_prefix`、`user_agent`、`mirrors`（`\n` 分隔）、`require_checksum`、`timeout_ms`、`segments`（默认 1；`0`=自适应，`1`=关闭，`2..16`=固定；负值等非法值安全回退 `1`）、`adaptive_segments_unmetered_only`（默认 `true`，仅 `segments=0` 生效）；output：`apk_path`、`failure`（**固定字符串编码**，见下）。不保留 `installed_already`：目标版本已安装时 Worker 返回 `Result.success()` 且无 `apk_path`，Manager 按 SUCCEEDED + 无 apkPath 清理。
 - 进度通知（前台服务/通知栏）是 Android 实现细节：`AndroidUpdateNotifier` 可提供 `progressNotification()/notifyProgress()/cancelProgress()` 等 public 方法供 Worker 使用，**不要求** core 的 `UpdateNotifier` 接口包含它们。0.6.1 起 `progressNotification()/notifyProgress()` 追加可选 `bytesPerSecond: Long = 0L`、`etaSeconds: Long = -1L` 参数（旧调用兼容）；通知文案展示速度与 ETA（未知 ETA 只显示速度，无速度样本保持百分比文案）。

@@ -3,14 +3,20 @@ package io.github.releasekite
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
+import io.github.releasekite.core.ApkValidator
+import io.github.releasekite.core.InstallResult
 import io.github.releasekite.core.ReleaseKiteConfig
 import io.github.releasekite.core.UpdateChannel
 import io.github.releasekite.core.UpdateException
 import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.UpdateInfo
+import io.github.releasekite.core.UpdateInstallMode
 import io.github.releasekite.core.UpdatePhase
+import io.github.releasekite.core.UpdateInstaller
 import io.github.releasekite.core.UpdateSource
 import io.github.releasekite.internal.AndroidUpdateEnvironment
+import io.github.releasekite.internal.AndroidUpdateInstaller
+import io.github.releasekite.internal.SharedPrefsUpdateStore
 import io.github.releasekite.internal.ReleaseKiteForegroundTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,12 +25,16 @@ import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -128,5 +138,88 @@ class ReleaseKiteFacadeTest {
         }
         val phase = manager.state.value.phase as UpdatePhase.CheckFailed
         assertTrue("自定义 API base 连接失败应为 Network：${phase.failure}", phase.failure is UpdateFailure.Network)
+    }
+
+    @Test
+    fun createUsesInjectedCustomInstallerWithVersionName() = runBlocking {
+        runCatching { WorkManagerTestInitHelper.initializeTestWorkManager(context) }
+        shadowOf(context.packageManager).getInternalMutablePackageInfo(context.packageName).apply {
+            versionName = "1.0.0"
+            versionCode = 1
+        }
+        val store = SharedPrefsUpdateStore(context)
+        val apk = File(context.cacheDir, "facade-custom-installer.apk").apply {
+            parentFile?.mkdirs()
+            writeBytes(ByteArray(16))
+        }
+        val version = "999.0.0"
+        val info = UpdateInfo(
+            versionName = version,
+            tagName = "v$version",
+            title = "Facade test",
+            notes = "",
+            publishedAt = null,
+            htmlUrl = "",
+            apkUrl = "",
+            apkSizeBytes = 16L,
+            sha256 = null,
+            sha256Url = null,
+        )
+        store.saveCached(info)
+        store.downloadedVersion = version
+        store.downloadedApkPath = apk.absolutePath
+        store.installerLaunchedVersion = null
+        store.installerLaunchedVersionCode = null
+        val installed = CountDownLatch(1)
+        var installedVersion: String? = null
+        val customInstaller = object : UpdateInstaller {
+            override fun canInstallPackages(): Boolean = true
+            override suspend fun install(apk: File): InstallResult = InstallResult.Launched
+            override suspend fun install(apk: File, versionName: String): InstallResult {
+                installedVersion = versionName
+                installed.countDown()
+                return InstallResult.Launched
+            }
+            override fun openInstallPermissionSettings() = Unit
+        }
+        try {
+            val manager = ReleaseKite.create(
+                appContext = context,
+                config = ReleaseKiteConfig(repository = "releasekite/ReleaseKite"),
+                customSource = null,
+                releasesApiBase = null,
+                customInstaller = customInstaller,
+                validator = object : ApkValidator {
+                    override fun validate(apk: File): UpdateFailure? = null
+                },
+            )
+            manager.installDownloadedIfReady()
+            assertTrue("自定义安装器应被 facade 注入并调用", installed.await(3, TimeUnit.SECONDS))
+            assertEquals(version, installedVersion)
+        } finally {
+            store.downloadedVersion = null
+            store.downloadedApkPath = null
+            store.installerLaunchedVersion = null
+            store.installerLaunchedVersionCode = null
+            store.clearCache()
+        }
+    }
+
+    @Test
+    fun defaultInstallerUsesConfiguredInstallMode() {
+        val legacy = ReleaseKite.buildInstaller(
+            context,
+            ReleaseKiteConfig(repository = "releasekite/ReleaseKite"),
+        ) as AndroidUpdateInstaller
+        assertEquals(UpdateInstallMode.LEGACY_INTENT, legacy.installMode)
+
+        val packageInstaller = ReleaseKite.buildInstaller(
+            context,
+            ReleaseKiteConfig(
+                repository = "releasekite/ReleaseKite",
+                installMode = UpdateInstallMode.PACKAGE_INSTALLER,
+            ),
+        ) as AndroidUpdateInstaller
+        assertEquals(UpdateInstallMode.PACKAGE_INSTALLER, packageInstaller.installMode)
     }
 }

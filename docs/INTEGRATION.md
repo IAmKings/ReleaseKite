@@ -337,7 +337,7 @@ ReleaseKite.initialize(
 - 结果持久化在 `releasekite_update`，Manager 在回前台/冷启动时消费：非成功结果进入
   `UpdatePhase.InstallNotCompleted(info, reason, detail)`，Compose 弹窗/设置行按原因展示中英文文案；
   成功结果清理安装标记并发出 `UpdateEvent.InstallFinished(SUCCESS)`；
-- 系统完成覆盖安装后 `PackageReplacedReceiver` 监听 `ACTION_MY_PACKAGE_REPLACED` 记录成功结果；
+- 系统完成覆盖安装后 `PackageReplacedReceiver` 监听 `ACTION_MY_PACKAGE_REPLACED` 记录成功结果（仅存在 ReleaseKite 安装标记时；Play 商店等外部更新不会被误报）；接收器落盘在后台线程执行；
 - 旧 `LEGACY_INTENT` 仍然可用，且旧宿主无需改配置；`InstallResultReceiver` /
   `PackageReplacedReceiver` 已由库清单声明（`exported=false`），宿主无需重复声明。
 

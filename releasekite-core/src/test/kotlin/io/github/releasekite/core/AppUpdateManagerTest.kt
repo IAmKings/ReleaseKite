@@ -1963,6 +1963,8 @@ class AppUpdateManagerTest {
             cached = info("0.1.7")
             installerLaunchedVersion = "0.1.7"
             installerLaunchedVersionCode = 1L
+            downloadedVersion = "0.1.7"
+            downloadedApkPath = "/tmp/pending-0.1.7.apk"
             savePendingInstallOutcome(InstallOutcome("0.1.7", InstallOutcomeKind.CANCELLED, "user aborted"))
         }
         val manager = manager(scope = testScope(this), store = store)
@@ -1993,6 +1995,8 @@ class AppUpdateManagerTest {
         assertTrue(manager.state.value.phase is UpdatePhase.Idle)
         assertNull(store.pendingInstallOutcome())
         assertNull(store.installerLaunchedVersion)
+        assertNull(store.downloadedVersion)
+        assertNull(store.downloadedApkPath)
     }
 
     @Test
@@ -2088,6 +2092,63 @@ class AppUpdateManagerTest {
         assertTrue(
             "开始下载应发出 DownloadStarted：$events",
             events.any { it is UpdateEvent.DownloadStarted && it.info.versionName == "0.1.7" },
+        )
+        val apk = writeApk(tempFolder.newFolder(), "events-0.1.7.apk")
+        scheduler.emit(DownloadWorkState(workId = "work-1", status = DownloadWorkState.Status.RUNNING, info = info("0.1.7")))
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "work-1",
+                status = DownloadWorkState.Status.SUCCEEDED,
+                apkPath = apk.absolutePath,
+                info = info("0.1.7"),
+            ),
+        )
+        advanceUntilIdle()
+        assertTrue(
+            "下载完成应经 Effects 发出 DownloadCompleted：$events",
+            events.any { it is UpdateEvent.DownloadCompleted && it.info.versionName == "0.1.7" },
+        )
+    }
+
+    @Test
+    fun synchronousInstallerFailureEmitsInstallFinishedFailed() = runTest {
+        val installer = FakeInstaller(result = InstallResult.Failed(UpdateFailure.InstallFailed))
+        val scheduler = FakeScheduler()
+        val manager = manager(
+            scope = testScope(this),
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            scheduler = scheduler,
+            installer = installer,
+        )
+        val events = mutableListOf<UpdateEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { manager.events.collect { events += it } }
+        runCurrent()
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+        val apk = writeApk(tempFolder.newFolder(), "releasekite-0.1.7.apk")
+        scheduler.emit(DownloadWorkState(workId = "work-1", status = DownloadWorkState.Status.RUNNING, info = info("0.1.7")))
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "work-1",
+                status = DownloadWorkState.Status.SUCCEEDED,
+                apkPath = apk.absolutePath,
+                info = info("0.1.7"),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertTrue("状态应回到下载失败：${manager.state.value.phase}", manager.state.value.phase is UpdatePhase.DownloadFailed)
+        assertTrue(
+            "同步安装失败也必须发出 InstallFinished(FAILED)：$events",
+            events.any {
+                it is UpdateEvent.InstallFinished &&
+                    it.versionName == "0.1.7" &&
+                    it.outcome.kind == InstallOutcomeKind.FAILED
+            },
         )
     }
 }

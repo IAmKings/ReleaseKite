@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 0.7.0/0.7.1 复审修复：`DownloadCompleted` 改为经 `dispatch`/`Effects` 发送，事件与状态迁移顺序一致；
+  `InstallResultReceiver` / `PackageReplacedReceiver` 通过 `goAsync()` 在后台线程落盘并捕获异常，
+  避免主线程同步 `commit()` 与持久化失败崩溃；`PackageReplacedReceiver` 仅在存在 ReleaseKite
+  安装标记时记录 `SUCCESS`，不把 Play 商店等外部更新误报为安装结果。
+- 同步 `InstallResult.Failed` 现在也会发出 `InstallFinished(FAILED)`；`dismiss()` 清理
+  `InstallNotCompleted` 时同步清理待安装记录；`UpdateFormat.formatEta` 与 Compose
+  `installReasonCopy` 去重共享逻辑。
+- 新增 facade 自定义安装器注入/默认 `installMode` 装配、PackageInstaller 会话提交、接收器后台落盘
+  与外部更新忽略回归测试；三模块共 342 例。
+
 ## [0.7.1] - 2026-12-29
 
 ### Fixed

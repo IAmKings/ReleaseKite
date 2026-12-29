@@ -1,5 +1,6 @@
 package io.github.releasekite.internal
 
+import io.github.releasekite.core.UpdateFormat
 import java.util.Locale
 
 /** 下载速度/ETA 采样结果（0 = 尚无有效速度；-1 = ETA 未知）。 */
@@ -87,15 +88,6 @@ internal fun formatSpeedForNotification(bytesPerSecond: Long): String {
     }
 }
 
-/** 通知栏剩余时间：负数/未知返回 null；格式 45s / 2m 5s / 1h 2m。 */
-internal fun formatEtaForNotification(etaSeconds: Long): String? {
-    if (etaSeconds < 0L) return null
-    val hours = etaSeconds / 3600L
-    val minutes = (etaSeconds % 3600L) / 60L
-    val seconds = etaSeconds % 60L
-    return when {
-        hours > 0L -> "${hours}h ${minutes}m"
-        minutes > 0L -> "${minutes}m ${seconds}s"
-        else -> "${seconds}s"
-    }
-}
+/** 通知栏剩余时间；委托共享的 [UpdateFormat.formatEta]，与 Compose 展示保持同一格式。 */
+internal fun formatEtaForNotification(etaSeconds: Long): String? =
+    UpdateFormat.formatEta(etaSeconds)

@@ -14,20 +14,20 @@ class PackageReplacedReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        val store = SharedPrefsUpdateStore(context)
-        val version = store.installerLaunchedVersion
-            ?: store.downloadedVersion
-            ?: runCatching {
-                context.packageManager.getPackageInfo(context.packageName, 0).versionName
-            }.getOrNull()
-            ?.takeIf { it.isNotBlank() }
-            ?: return
-        store.savePendingInstallOutcome(
-            InstallOutcome(
-                versionName = version,
-                kind = InstallOutcomeKind.SUCCESS,
-            ),
-        )
-        runCatching { AndroidUpdateNotifier(context).cancelDownloadComplete() }
+        val appContext = context.applicationContext
+        runInstallOutcomeAsync {
+            val store = SharedPrefsUpdateStore(appContext)
+            // 只有 ReleaseKite 记录过待安装/已拉起安装标记时才归因；Play 商店等外部自更新不得误报 SUCCESS。
+            val version = store.installerLaunchedVersion
+                ?: store.downloadedVersion
+                ?: return@runInstallOutcomeAsync
+            store.savePendingInstallOutcome(
+                InstallOutcome(
+                    versionName = version,
+                    kind = InstallOutcomeKind.SUCCESS,
+                ),
+            )
+            runCatching { AndroidUpdateNotifier(appContext).cancelDownloadComplete() }
+        }
     }
 }

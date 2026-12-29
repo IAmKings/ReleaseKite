@@ -2,6 +2,7 @@ package io.github.releasekite
 
 import android.content.Context
 import io.github.releasekite.core.GitHubUpdateSource
+import io.github.releasekite.core.ApkValidator
 import io.github.releasekite.core.ReleaseKiteConfig
 import io.github.releasekite.core.UpdateSource
 import io.github.releasekite.core.UpdateInstaller
@@ -106,12 +107,13 @@ object ReleaseKite {
         ReleaseKiteForegroundTracker.onBackground()
     }
 
-    private fun create(
+    internal fun create(
         appContext: Context,
         config: ReleaseKiteConfig,
         customSource: UpdateSource?,
         releasesApiBase: String?,
         customInstaller: UpdateInstaller?,
+        validator: ApkValidator = AndroidApkValidator(appContext),
     ): UpdateManager {
         val effectiveConfig = withDefaultUserAgent(appContext, config)
         val store = SharedPrefsUpdateStore(appContext)
@@ -126,15 +128,18 @@ object ReleaseKite {
             environment = AndroidUpdateEnvironment(appContext),
             source = source,
             scheduler = WorkManagerUpdateDownloadScheduler(appContext),
-            installer = customInstaller
-                ?: AndroidUpdateInstaller(appContext, effectiveConfig.installMode),
-            validator = AndroidApkValidator(appContext),
+            installer = customInstaller ?: buildInstaller(appContext, effectiveConfig),
+            validator = validator,
             store = store,
             notifier = AndroidUpdateNotifier(appContext),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
             clock = System::currentTimeMillis,
         )
     }
+
+    /** 0.7.2：默认安装器装配与 config.installMode 对齐（internal 供同模块测试验证）。 */
+    internal fun buildInstaller(context: Context, config: ReleaseKiteConfig): UpdateInstaller =
+        AndroidUpdateInstaller(context, config.installMode)
 
     /** 宿主未显式覆盖 UA 时注入库版本与宿主包名，便于 GitHub 侧识别调用方。 */
     private fun withDefaultUserAgent(context: Context, config: ReleaseKiteConfig): ReleaseKiteConfig =

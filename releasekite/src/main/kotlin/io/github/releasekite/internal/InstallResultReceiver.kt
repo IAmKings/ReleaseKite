@@ -35,21 +35,28 @@ class InstallResultReceiver : BroadcastReceiver() {
             }
             return
         }
-        val store = SharedPrefsUpdateStore(context)
-        val version = intent.getStringExtra(EXTRA_VERSION_NAME)
-            ?.takeIf { it.isNotBlank() }
-            ?: store.installerLaunchedVersion
-            ?: store.downloadedVersion
-            ?: return
-        val outcome = InstallOutcome(
-            versionName = version,
-            kind = installOutcomeKindForStatus(status),
-            message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE),
-        )
-        store.savePendingInstallOutcome(outcome)
-        runCatching { AndroidUpdateNotifier(context).cancelProgress() }
-        if (outcome.kind == InstallOutcomeKind.SUCCESS) {
-            runCatching { AndroidUpdateNotifier(context).cancelDownloadComplete() }
+        val appContext = context.applicationContext
+        val versionFromIntent = intent.getStringExtra(EXTRA_VERSION_NAME)
+        val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+        val kind = installOutcomeKindForStatus(status)
+        runInstallOutcomeAsync {
+            val store = SharedPrefsUpdateStore(appContext)
+            val version = versionFromIntent
+                ?.takeIf { it.isNotBlank() }
+                ?: store.installerLaunchedVersion
+                ?: store.downloadedVersion
+                ?: return@runInstallOutcomeAsync
+            store.savePendingInstallOutcome(
+                InstallOutcome(
+                    versionName = version,
+                    kind = kind,
+                    message = message,
+                ),
+            )
+            runCatching { AndroidUpdateNotifier(appContext).cancelProgress() }
+            if (kind == InstallOutcomeKind.SUCCESS) {
+                runCatching { AndroidUpdateNotifier(appContext).cancelDownloadComplete() }
+            }
         }
     }
 

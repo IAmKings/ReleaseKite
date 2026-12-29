@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
  */
 class AndroidUpdateInstaller(
     context: Context,
-    private val installMode: UpdateInstallMode = UpdateInstallMode.LEGACY_INTENT,
+    internal val installMode: UpdateInstallMode = UpdateInstallMode.LEGACY_INTENT,
 ) : UpdateInstaller {
 
     private val appContext = context.applicationContext

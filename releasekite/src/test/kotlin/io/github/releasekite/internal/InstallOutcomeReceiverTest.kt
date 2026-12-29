@@ -31,6 +31,17 @@ class InstallOutcomeReceiverTest {
         store.downloadedApkPath = null
     }
 
+    /** 接收器落盘在后台线程执行（goAsync）；轮询等待短暂结果。 */
+    private fun awaitOutcome(predicate: (InstallOutcome?) -> Boolean): InstallOutcome? {
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (System.currentTimeMillis() < deadline) {
+            val outcome = store.pendingInstallOutcome()
+            if (predicate(outcome)) return outcome
+            Thread.sleep(20L)
+        }
+        return store.pendingInstallOutcome()
+    }
+
     @Test
     fun mapsPackageInstallerStatusToFineGrainedKinds() {
         assertEquals(
@@ -74,7 +85,7 @@ class InstallOutcomeReceiverTest {
         InstallResultReceiver().onReceive(application, intent)
 
         val expected = InstallOutcome("2.0.0", InstallOutcomeKind.BLOCKED, "blocked by policy")
-        assertEquals(expected, store.pendingInstallOutcome())
+        assertEquals(expected, awaitOutcome { it != null })
         assertEquals(expected, SharedPrefsUpdateStore(application).pendingInstallOutcome())
 
         store.savePendingInstallOutcome(null)
@@ -96,8 +107,15 @@ class InstallOutcomeReceiverTest {
         store.markInstallerLaunched("2.0.0", 1L)
         PackageReplacedReceiver().onReceive(application, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
 
-        val outcome = store.pendingInstallOutcome()
+        val outcome = awaitOutcome { it != null }
         assertEquals(InstallOutcomeKind.SUCCESS, outcome?.kind)
         assertEquals("2.0.0", outcome?.versionName)
+    }
+
+    @Test
+    fun packageReplacedReceiverIgnoresExternalUpdatesWithoutReleaseKiteMarkers() {
+        PackageReplacedReceiver().onReceive(application, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+        Thread.sleep(300L)
+        assertNull("无 ReleaseKite 安装标记时不得把 Play 商店等自更新误报为 SUCCESS", store.pendingInstallOutcome())
     }
 }

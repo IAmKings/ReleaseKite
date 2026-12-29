@@ -74,6 +74,20 @@ class AndroidUpdateInstallerTest {
         assertEquals(InstallResult.PermissionRequired, installer.install(apk, "2.0.0"))
     }
 
+    @Test
+    fun packageInstallerModeStartsSessionAndReturnsLaunched() = runBlocking {
+        val shadowPm = shadowOf(application.packageManager)
+        shadowPm.setCanRequestPackageInstalls(true)
+        val installer = AndroidUpdateInstaller(application, UpdateInstallMode.PACKAGE_INSTALLER)
+        val apk = File(application.cacheDir, "pkg-session-test.apk").apply {
+            writeBytes(ByteArray(1024) { 7 })
+        }
+
+        val result = installer.install(apk, "2.0.0")
+
+        assertEquals(InstallResult.Launched, result)
+    }
+
     private fun withSdkInt(sdk: Int, block: () -> Unit) {
         ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", sdk)
         try {

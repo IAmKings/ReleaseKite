@@ -24,7 +24,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.releasekite.core.InstallOutcomeKind
 import io.github.releasekite.core.UpdateManager
 import io.github.releasekite.core.UpdatePhase
 import io.github.releasekite.core.UpdateUiState
@@ -129,12 +128,9 @@ private fun rowStatusText(phase: UpdatePhase, currentVersionName: String): Strin
         phase.info.versionName,
     )
 
-    is UpdatePhase.InstallNotCompleted -> when (phase.reason) {
-        InstallOutcomeKind.CANCELLED -> stringResource(R.string.releasekite_row_install_cancelled)
-        InstallOutcomeKind.BLOCKED -> stringResource(R.string.releasekite_row_install_blocked)
-        InstallOutcomeKind.FAILED -> stringResource(R.string.releasekite_row_install_failed)
-        else -> stringResource(R.string.releasekite_row_install_not_completed)
-    }
+    is UpdatePhase.InstallNotCompleted -> stringResource(
+        installReasonCopy(phase.reason).rowTextRes,
+    )
 
     is UpdatePhase.RolloutPending -> stringResource(
         R.string.releasekite_row_rollout_pending,
