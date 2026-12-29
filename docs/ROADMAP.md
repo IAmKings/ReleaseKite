@@ -1,14 +1,17 @@
 # ReleaseKite 路线图与发布计划
 
 > 本文件是最新版本（0.7.1）与历史版本（0.7.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前版本：**0.7.1（安装结果回调修复，发布收尾中）**；最近更新：2026-12-29
+> 当前版本：**0.7.1（安装结果回调修复，已发布）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：0.7.0 已发布（`VERSION_NAME=0.7.0`、tag `v0.7.0` → `f61ce73`）；真机验证发现
-> 安装结果重复消费问题已在 0.7.1 修复，真机验证通过，待完整门禁与发布。
+> **当前状态（2026-12-29）**：**0.7.1 已发布**：`VERSION_NAME=0.7.1`、tag `v0.7.1` → 提交 `4c23863`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.7.1 ；本地完整门禁通过（337 例），
+> CI `52443553343`、Docs site `52443553440`、Publish GitHub Packages `52443559902` 均 success（attempt 1）；
+> GitHub Packages 6 个 0.7.1 制品回读 200；JitPack 构建状态 `ok`，三模块 POM/module/jar/aar 共 9 个制品回读 200；
+> 文档站已显示「当前版本 v0.7.1」。0.7.0 发布记录保留在下方。
 
-## 0.7.1 安装结果回调修复（发布收尾中）
+## 0.7.1 安装结果回调修复（已发布）
 
-**状态：真机验证发现修复完成（337 例），待完整发布门禁、tag 与 Release。**
+**状态：0.7.1 已发布（2026-12-29）；真机验证发现已修复，337 例测试与完整发布门禁通过。**
 
 ### 问题与修复
 
@@ -37,7 +40,15 @@
   `STATUS_FAILURE_BLOCKED` / `STATUS_FAILURE_INVALID`，验证 `BLOCKED` / `FAILED` 持久化、Manager 只发
   一次对应 `InstallFinished`、Compose 显示对应中文原因与系统 detail；点击「知道了」后结果清空。
 - 真实系统 Play Protect 拦截未在本次真机演练中触发；其状态码映射由单元测试与上述状态注入覆盖。
-- 临时调试入口与 sample 变更已在验证后移除，未纳入发布代码；修复回归测试 337 例待完整门禁复验。
+- 临时调试入口与 sample 变更已在验证后移除，未纳入发布代码；设备已恢复为普通 sample debug 构建
+  （versionCode 1 / versionName 0.0.1）。
+- 修复回归测试 337 例完整门禁通过（三模块单测、sample Debug、三模块 Release、lint Debug+Release、
+  publishToMavenLocal、consumer smoke、4 个 python 校验）。
+- **2026-12-29（0.7.1 发布）**：提交 `4c23863` `fix(core): 修复安装结果重复消费并补真机验证记录`；
+  tag `v0.7.1` → `4c23863`；GitHub Release
+  https://github.com/IAmKings/ReleaseKite/releases/tag/v0.7.1 （Latest，非 draft/prerelease）。
+  CI `52443553343`、Docs site `52443553440`、Publish GitHub Packages `52443559902` 均 attempt 1 success；
+  GitHub Packages 6 个 0.7.1 制品回读 200；JitPack `ok` 且三模块 9 个制品回读 200；文档站显示 v0.7.1。
 
 ## 0.7.0 安装与生态（已发布）
 
