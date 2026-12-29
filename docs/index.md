@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.8.1 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.8.2 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -61,6 +61,11 @@
     `releasekite-core`（纯 JVM）、`releasekite`（Android）、`releasekite-compose`（UI）按需引入。
 
 </div>
+
+## 0.8.2 亮点
+
+- 暂停快照兼容 0.8.0 扁平与 0.8.1 嵌套格式；恢复 `PausedDownload.pausedAtMillis` 公开参数，修复升级兼容回退。
+- `UpdateInfoJsonCodec` 统一驱动缓存与暂停快照编解码；清理逻辑只读 Manager 快照；补齐迁移回归测试（371 例）。
 
 ## 0.8.1 亮点
 
@@ -129,7 +134,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.2")
 ```
 
 ```kotlin

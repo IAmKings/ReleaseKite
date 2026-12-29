@@ -5,13 +5,15 @@
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-29
+
 ### Fixed
 
-- 0.8.1 二次复审修复（待下一补丁发布）：`SharedPrefsUpdateStore` 暂停快照兼容读取 0.8.0 扁平格式与
-  0.8.1+ 嵌套 `info` 格式并保留 `pausedAtMillis` 往返；恢复 `PausedDownload.pausedAtMillis` 末尾默认
-  参数以保持 0.8.0 公开 API/构造器兼容；`UpdateInfoJsonCodec` 改为 `JsonObject` 进出并同时驱动
-  `cached_*` 缓存字段与 `paused_download` 编解码；`cleanupOldDownloadCache` 只读 Manager 暂停快照且
-  构造期同步种子化；`SECURITY.md`/`INTEGRATION.md` 补齐 `paused_download` 与 7 天清理说明；统一
+- 0.8.1 二次复审修复：`SharedPrefsUpdateStore` 暂停快照兼容读取 0.8.0 扁平格式与 0.8.1+ 嵌套 `info`
+  格式并保留 `pausedAtMillis` 往返；恢复 `PausedDownload.pausedAtMillis` 末尾默认参数以保持 0.8.0
+  公开 API/构造器兼容；`UpdateInfoJsonCodec` 改为 `JsonObject` 进出并同时驱动 `cached_*` 缓存字段与
+  `paused_download` 编解码；`cleanupOldDownloadCache` 只读 Manager 暂停快照且构造期同步种子化；
+  `SECURITY.md`/`INTEGRATION.md` 补齐 `paused_download` 与 7 天清理说明；统一
   README/ROADMAP/INTEGRATION/ReleaseKiteConfig 的限速口径并修正 0.8.0 M4 记录矛盾；新增两条暂停快照
   迁移回归测试（371 例：core 210 / Android 66 / Compose 95）。
 
@@ -21,12 +23,11 @@
 
 - 0.8.0 复审修复：`cleanupOldDownloadCache` 跳过暂停快照对应版本，避免暂停超过 7 天后分片被删但快照仍恢复
   导致从 0 重下；暂停态设置行展示已下载/总大小（`Download paused · N% · downloaded / total`）；
-  0.8.1 曾移除 `PausedDownload.pausedAtMillis`（二次复审发现破坏 0.8.0 公开 API 兼容，已在 Unreleased
-  恢复）；`UpdateManager` 抽取 `abortActiveDownload` 与暂停相位归一化 helper；暂停快照 `UpdateInfo`
-  JSON 编解码收敛到 `UpdateInfoJsonCodec`（二次复审后扩展到 `cached_*` 字段）；补充虚拟时钟下
+  0.8.1 曾移除 `PausedDownload.pausedAtMillis`（二次复审发现破坏 0.8.0 公开 API 兼容，已在 0.8.2 恢复）；`UpdateManager` 抽取 `abortActiveDownload` 与暂停相位归一化 helper；暂停快照 `UpdateInfo`
+  JSON 编解码收敛到 `UpdateInfoJsonCodec`（0.8.2 扩展到 `cached_*` 字段）；补充虚拟时钟下
   1/2/4 分片端到端合计吞吐测试与暂停文件保留测试；修正真机限速记录口径（3s 窗口采样含突发/开销，
   不能作为上限证明），`SECURITY.md` 补 `paused_download` 持久化说明（`INTEGRATION.md` 与 7 天清理说明
-  在后续 Unreleased 补齐）。
+  在 0.8.2 补齐）。
 
 ## [0.8.0] - 2026-12-29
 

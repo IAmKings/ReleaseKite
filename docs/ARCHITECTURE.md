@@ -330,7 +330,7 @@ Activity（或根 Composable）
   `Downloading` 类型表达，避免破坏宿主的穷举 `when`。
 - **暂停快照**：core 新增 `data class PausedDownload(val info: UpdateInfo, val downloadedBytes: Long = 0L,
   val totalBytes: Long = info.apkSizeBytes, val pausedAtMillis: Long = 0L)`；`pausedAtMillis` 位于末尾并
-  默认 0，保留 0.8.0 公开构造器兼容（0.8.1 曾误删，二次复审后恢复）。`UpdateStore` 增带默认实现的
+  默认 0，保留 0.8.0 公开构造器兼容（0.8.1 曾误删，0.8.2 二次复审后恢复）。`UpdateStore` 增带默认实现的
   `pausedDownload()` / `savePausedDownload(paused: PausedDownload?)`；`InMemoryUpdateStore` 与
   `SharedPrefsUpdateStore` 实现（键 `paused_download` 写入 `releasekite_update`；`SharedPrefs` 读取兼容
   0.8.0 扁平 JSON 与 0.8.1+ 嵌套 `info` JSON，写入统一嵌套格式；旧自定义 Store 默认不持久化，但 Manager
@@ -383,7 +383,7 @@ Activity（或根 Composable）
 
 - 公开构造器/数据类只在末尾追加带默认值的参数：`UpdatePhase.Downloading.paused`、
   `ReleaseKiteConfig.downloadMaxBytesPerSecond`、`DownloadRequest.maxBytesPerSecond`、
-  `ReleaseKiteActions.onPause/onResume`、`PausedDownload.pausedAtMillis`（0.8.1 误删后恢复）；
+  `ReleaseKiteActions.onPause/onResume`、`PausedDownload.pausedAtMillis`（0.8.1 误删，0.8.2 恢复）；
   `UpdateStore` 新方法默认实现；不新增 sealed 子类。
 - 单测分层：core 纯 JVM 覆盖状态机/令牌桶/契约；Android Robolectric 覆盖 Worker 契约/通知清理；
   Compose 覆盖暂停态中英文与回调；真机 M4 验证暂停→杀进程→重开恢复进度与限速冒烟。

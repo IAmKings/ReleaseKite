@@ -35,13 +35,23 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
 
+## 0.8.2 更新
+
+- 兼容性修复：暂停快照兼容读取 0.8.0 扁平格式与 0.8.1+ 嵌套 `info` 格式；恢复 `PausedDownload.pausedAtMillis`
+  末尾默认参数，保持 0.8.0 公开 API/构造器兼容；修复 0.8.1 升级后旧暂停态丢失的问题。
+- 编码与清理收敛：`UpdateInfoJsonCodec` 统一驱动 `paused_download` 与 `cached_*` 字段编解码（缓存键名
+  保持兼容）；`cleanupOldDownloadCache` 只读 Manager 暂停快照并在构造期同步种子化；下载与清理共用版本名
+  清洗 helper。
+- 文档与测试：补齐 `paused_download`/7 天清理说明，统一限速长期平均口径；新增 0.8.0/0.8.1 暂停快照
+  迁移回归测试（371 例：core 210 / Android 66 / Compose 95）。
+
 ## 0.8.1 更新
 
 - 复审修复：暂停快照对应版本的 `.part`/分片不再被 7 天缓存清理删除（避免 UI 显示旧字节却从 0 重下）；
   暂停态设置行展示已下载/总大小；`UpdateManager` 中止下载清理逻辑与暂停相位归一化收敛；暂停快照
   `UpdateInfo` JSON 编解码抽取 `UpdateInfoJsonCodec`；补充虚拟时钟 1/2/4 分片端到端合计吞吐测试与暂停
   文件保留测试。（0.8.1 曾移除 `PausedDownload.pausedAtMillis` 与仅覆盖暂停快照的 `UpdateInfoJsonCodec`；
-  二次复审发现兼容性问题，当前开发分支已恢复该参数并让编解码覆盖缓存字段，将随下一补丁发布。）
+  二次复审发现兼容性问题，已在 0.8.2 恢复该参数并让编解码覆盖缓存字段。）
 - 文档修正：`SECURITY.md` 补充 `paused_download`；`TESTING.md` 增加 R-11/R-12 真机项；澄清限速为
   「长期平均不超过上限（允许首秒 1 秒容量突发）」，更正真机 3s 窗口采样不能作为严格上限证明的表述。
 
@@ -138,7 +148,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.2")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -219,7 +229,7 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 | [发布与资产](docs/RELEASE_PIPELINE.md) | 资产命名、Actions 模板、Beta/灰度/强制、镜像 |
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
-| [路线图](docs/ROADMAP.md) | 0.8.1 复审修复、0.8.0 下载控制与限速与历史版本归档 |
+| [路线图](docs/ROADMAP.md) | 0.8.2 复审修复、0.8.1 复审修复、0.8.0 下载控制与限速与历史版本归档 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
 
 ## 构建与测试
@@ -262,7 +272,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.2")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),
