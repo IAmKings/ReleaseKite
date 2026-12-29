@@ -1,17 +1,17 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是当前迭代（0.6.0）与已发布版本（0.5.2 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前迭代：**0.6.0（下载体验，发布收尾中）**；最近更新：2026-12-29
+> 本文件是最新版本（0.6.0）与历史版本（0.5.2 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 当前版本：**0.6.0（下载体验，已发布）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：**0.5.2 已发布**：`VERSION_NAME=0.5.2`、tag `v0.5.2` → 提交 `25284c6`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.5.2 ；本地完整门禁通过（295 例），
-> CI `52356066103`、Docs site `52356066289`、Publish GitHub Packages `52356073834` 均 success；
-> GitHub Packages 6 个 0.5.2 制品回读 200；JitPack 构建状态 `ok`（三模块清单完整，CDN 边缘刚构建后仍有偶发
-> 404 抖动）；文档站已显示「当前版本 v0.5.2」。0.5.2 修复见下方。
+> **当前状态（2026-12-29）**：**0.6.0 已发布**：`VERSION_NAME=0.6.0`、tag `v0.6.0` → 提交 `3fb60e7`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.6.0 ；本地完整门禁通过（314 例），
+> CI `52427076575`、Docs site `52427076597`、Publish GitHub Packages `52427110061` 均 success（attempt 1）；
+> GitHub Packages 6 个 0.6.0 制品回读 200；JitPack 构建状态 `ok`（三模块 POM/module/jar/aar 共 9 个制品回读 200）；
+> 文档站已显示「当前版本 v0.6.0」。0.6.0 内容见下方。
 
-## 0.6.0 当前迭代：下载体验
+## 0.6.0 下载体验（已发布）
 
-**状态：M1 下载速度/ETA 与 M2 自适应分片/网络策略完成并完成复审修复；M3 版本切换与发布进行中（VERSION_NAME/CHANGELOG/文档坐标已切 0.6.0，待完整门禁、tag 与 Release）。**
+**状态：0.6.0 已发布（2026-12-29）；M1–M3 与复审修复全部完成，314 例测试与完整发布门禁通过。**
 
 ### 目标
 
@@ -25,7 +25,7 @@
 | D1 | **下载速度/ETA 观测与展示**：`UpdatePhase.Downloading` 与 `DownloadWorkState` 新增 `bytesPerSecond`/`etaSeconds`（默认 0/-1，兼容旧构造）；Worker 用单调时钟按 1s 采样并写入 WorkManager progress（`bytes_per_second`/`eta_seconds`）；Manager 透传；Compose 弹窗显示速度与剩余时间（未知 ETA 只显示速度）。 | [x] |
 | D2 | **自适应分片数与网络策略**：`downloadSegments=0` 自适应（1=关闭、2..16=固定优先）；按非计量网络、文件大小（1MiB 起 2..8 片）与下行带宽估计（慢网收缩 2/4 片）决定；`adaptiveSegmentsUnmeteredOnly` 默认仅 Wi‑Fi/非计量网络启用，计量网络回退单流；Worker 以任务开始快照传网络/带宽提示与开关，补策略与集成测试。 | [x] |
 | D3 | **单段重试/线路熔断复核**：验证自适应分片下每段 2 次有限重试（每片最多 3 次请求）与重试耗尽后线路失败计数/冷却协作，补回归与文档。 | [x] |
-| D4 | **文档、全门禁与发布收尾**：CHANGELOG/TESTING/ARCHITECTURE/API_CONTRACT/README/网站同步，完整门禁与 CI。 | [ ] |
+| D4 | **文档、全门禁与发布收尾**：CHANGELOG/TESTING/ARCHITECTURE/API_CONTRACT/README/网站同步，完整门禁与 CI。 | [x] |
 
 ### Should（争取，不阻塞）
 
@@ -50,7 +50,7 @@
 - [x] **M0 基线固化**：0.5.2 发布状态；基线门禁与测试计数（295 例：core 177 / Android 41 / Compose 77）。
 - [x] **M1 下载速度/ETA 观测与展示**：D1 实现、Worker 采样、Compose 展示与测试。
 - [x] **M2 自适应分片与网络策略**：D2 + D3。
-- **M3 文档/门禁/发布**：D4（版本号/CHANGELOG/文档坐标已切换；待完整门禁与 tag/Release）。
+- [x] **M3 文档/门禁/发布**：D4 完成；版本号/CHANGELOG/文档坐标、完整门禁、tag `v0.6.0`、GitHub Release 与制品验证全部完成。
 
 ### 0.6.0 进度记录
 
@@ -84,7 +84,13 @@
   CI `52424569104` 与 Docs site `52424569099` 均 attempt 1 success。0.6.0 版本号/tag/Release 尚未执行。
 - **2026-12-29（0.6.0 发布准备）**：`VERSION_NAME=0.6.0`；CHANGELOG 切 `[0.6.0] - 2026-12-29`；
   README、文档站首页、INTEGRATION、TESTING 与 skill 坐标切到 0.6.0 / v0.6.0，并补充 0.6.0 更新亮点；
-  ROADMAP 更新为发布收尾中；下一步运行完整发布门禁后提交、tag `v0.6.0` 与 GitHub Release。
+  完整发布门禁通过（三模块 314 例、sample Debug、三模块 Release、lint Debug+Release、
+  publishToMavenLocal、consumer smoke、4 个 python 校验）。提交 `3fb60e7` `chore(release): 发布 0.6.0`；
+  tag `v0.6.0` → `3fb60e7`；GitHub Release
+  https://github.com/IAmKings/ReleaseKite/releases/tag/v0.6.0 （Latest，非 draft/prerelease）。
+  CI `52427076575`、Docs site `52427076597`、Publish GitHub Packages `52427110061` 均 attempt 1 success；
+  GitHub Packages 6 个 0.6.0 制品（core pom/jar、releasekite pom/aar、compose pom/aar）回读 200；
+  JitPack 构建状态 `ok`，三模块 POM/module/jar/aar 共 9 个制品回读 200；文档站已显示「当前版本 v0.6.0」。
 
 ## 0.5.2 交付守卫补全（已发布）
 
