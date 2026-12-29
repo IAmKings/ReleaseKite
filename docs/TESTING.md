@@ -13,7 +13,7 @@
 | Compose UI | `releasekite-compose/src/test` | Robolectric + `createComposeRule` | 弹窗各 phase/按钮/取消规则/testTag、设置行、设置区、中英文案、格式化 |
 | 真机 | 宿主应用（或接入发布链路的 sample） | 人工 | 系统安装器、未知来源权限、通知、弱网/镜像、跨进程续传、OEM 差异 |
 
-## 2. 自动化矩阵（当前 369 个用例 = 94 个迁移 + 275 个新增）
+## 2. 自动化矩阵（当前 371 个用例 = 94 个迁移 + 277 个新增）
 
 ### 2.1 迁移用例（94，逐条对应 ZhiBox 行为，详见 [`MIGRATION_ZHIBOX.md`](MIGRATION_ZHIBOX.md)）
 
@@ -29,7 +29,7 @@
 | `:releasekite` `SharedPrefsUpdateStoreTest` | 2 | 缓存元数据 save→read 往返、旧缓存无 schema 标记未知、target prefs 独立绑定/恢复 |
 | `:releasekite-compose` `ReleaseKiteUpdateDialogTest` | 10 | 弹窗 5 态、强制/失败逃生、设置行状态、testTag、空 notes、按钮回调 |
 
-### 2.2 新增用例（275，ReleaseKite 泛化、加固与 UI 细节）
+### 2.2 新增用例（277，ReleaseKite 泛化、加固与 UI 细节）
 
 | 测试类 | 数量 | 覆盖 |
 |---|---|---|
@@ -44,7 +44,7 @@
 | `:releasekite-core` `UpdateConfigGeneralizationTest` | 12 | 自定义 APK pattern/checksum/metadata 后缀、可选 checksum（大小校验）、自定义超时/间隔、UA/镜像透传 |
 | `:releasekite-core` `UpdateApiAndDownloaderTest` 新增部分 | 39 | 安全链负向、超时/取消语义、单链接多分片（重组/续传/回退/失效/重试/进度单调/清理/空间/只读目录）；0.5.0 新增并发服务端、真正并行分片、416/缺失/非法 `Content-Range` 回退单流、损坏分片重下、SHA 失败清理分段、慢速单流/分片取消断连、**建连/重定向/响应头阶段取消断连**、ETag `If-None-Match`/304 复用缓存、**304 后刷新 `-update.json`**、无缓存 304 失败、源 Release/元数据慢速响应体取消不吞成 Network/默认值、304 元数据失败回退默认 100%/非强制、ETag 仅在 Manager 接受新缓存后提交、0.6.0 自适应分片（非计量网络/大小/带宽估计、计量网络回退单流、逐段重试上限 2 与失败线路冷却）、0.8.0 限速（单流与 1/2/4 分片共享限速器、0 值不创建限速器）；0.8.1 虚拟时钟 1/2/4 分片端到端合计吞吐 |
 | `:releasekite-core` `AppUpdateManagerTest` | 40 | 下载终态从 store 刷新 `routeHealth`；后台完成通知；NoRelease 撤回强制缓存；恢复下载失败保持强制；禁用 Beta 不展示旧 Beta 缓存；冷启动/恢复身份竞争；状态管道异常恢复；看门狗/代际回归；安装结果可观测；并发 startDownload 仅入队一次；0.5.0 新增强制校验结果不得覆盖下载态、校验中并发 `onAppResumed` 不重复安装、冷启动立即 checkNow 使用持久化 BETA 通道、失败任务迟到成功忽略、校验中切换通道丢弃旧交付、待安装恢复校验中切通道不安装、安装器挂起返回后旧 Launched 不写标记、旧 Failed 不覆盖新状态、RUNNING 携带速度/ETA 透传；0.7.0 新增安装结果取消/拦截/成功消费、宿主事件流（CheckCompleted/InstallFinished）与安装器版本名传递；0.7.1 新增冷启动重复消费幂等回归 1；0.7.2 同步安装失败发出 InstallFinished(FAILED) 1；0.8.0 M1 暂停/恢复 8（保存进度与取消任务、迟到 Work 隔离、恢复入队与快照清理、重复暂停幂等/dismiss/setChannel 清理、冷启动恢复不自动续传、已安装丢弃快照、暂停拦截未绑定入队、旧 Store 进程内暂停恢复）；0.8.0 M2 DownloadRequest 透传限速 1；0.8.1 暂停版本文件跳过 7 天清理 1 |
-| `:releasekite` `SharedPrefsUpdateStoreTest` | 7 | `cache_meta_schema`/`cached_at` 持久化清理、`cached_meta_url`、target prefs 绑定与不串版本、安装器标记原子持久化与清理、按通道 ETag 持久化与 `clearCache` 清除、0.8.0 `PausedDownload` 跨实例往返/清理 |
+| `:releasekite` `SharedPrefsUpdateStoreTest` | 9 | `cache_meta_schema`/`cached_at` 持久化清理、`cached_meta_url`、target prefs 绑定与不串版本、安装器标记原子持久化与清理、按通道 ETag 持久化与 `clearCache` 清除、0.8.0 `PausedDownload` 跨实例往返/清理、0.8.0 扁平与 0.8.1 嵌套暂停快照迁移回归 2 |
 | `:releasekite` `UpdateDownloadContractTest` | 9 | Worker input/output 键、失败固定字符串编解码（逐类型 wire code）、缺 version 快速失败、常量对齐契约、0.6.0 adaptive segments=0 与非计量开关往返、非法段数安全回退 1/16、0.8.0 `max_bytes_per_second` 往返/缺省 0/负值回退 0 |
 | `:releasekite` `WorkManagerUpdateDownloadSchedulerTest` | 13 | 入队前同步 workId、无约束、精确取消、legacy 无目标取消、target 跨调度器/缓存刷新恢复、WAITING/RUNNING/SUCCEEDED target 映射、flow 异常不终止、并发 enqueue、REPLACE 后按绑定任务映射 |
 | `:releasekite` `ReleaseKiteFacadeTest` | 5 | `initialize` 幂等、读取宿主版本名/版本号；0.5.0 新增自定义 `UpdateSource` 注入、HTTPS `releasesApiBase` 生效（连接失败归类 Network）；0.7.2 自定义 `UpdateInstaller` 注入与默认 `installMode` 装配 |
@@ -59,7 +59,6 @@
 | `:releasekite-compose` `ReleaseKiteUpdateDialogZhTest` | 17 | 中文资源：弹窗/强制/失败/权限/安装未完成/行/设置区、下载速度与「剩余」ETA、校验详情、准备提示、设置行速度/ETA、0.7.0 安装取消中文提示/detail 与取消/拦截/失败行文案、0.8.0 M3 中文暂停标题/提示/继续按钮与暂停行文案 |
 | `:releasekite-compose` `ReleaseKiteFormattingTest` | 6 | 字节/日期/速度/ETA 格式化、进度百分比边界 |
 | `:releasekite-compose` `ReleaseKiteUpdateDialogCancellationTest` | 17 | 取消规则闭环：DialogProperties 语义、不可取消负向交互、可取消正相对照（返回键/点外部真实事件）、0.8.0 M3 暂停态返回键/点外部不可关闭 |
-
 | `:releasekite-compose` `ReleaseKiteHostLifecycleTest` | 2 | Host 移除/重挂与 STOP 后销毁的前台引用平衡 |
 
 ## 3. 门禁命令
@@ -228,9 +227,9 @@ CI（`.github/workflows/ci.yml`）在每次 push/PR 执行：JDK 21 + Android SD
 ## 6. 当前自动化基线（0.8.1）
 
 - `:releasekite-core:test`：210 例（纯 JVM，秒级；0.5.x 基线 177 + 0.6.0 新增 8 + 0.7.0 新增 5 + 0.7.1 修复回归 1 + 0.7.2 复审修复 1 + 0.8.0 M1 暂停/恢复 8 + 0.8.0 M2 限速 8 + 0.8.1 复审修复 2）
-- `:releasekite:testDebugUnitTest`：64 例（Robolectric/WorkManager；0.5.x 基线 41 + 0.6.0 新增 7 + 0.6.1 新增 5 + 0.7.0 新增 5 + 0.7.2 新增 4 + 0.8.0 M1 暂停快照持久化 1 + 0.8.0 M2 契约 1）
+- `:releasekite:testDebugUnitTest`：66 例（Robolectric/WorkManager；0.5.x 基线 41 + 0.6.0 新增 7 + 0.6.1 新增 5 + 0.7.0 新增 5 + 0.7.2 新增 4 + 0.8.0 M1 暂停快照持久化 1 + 0.8.0 M2 契约 1 + 0.8.1 二次复审迁移回归 2）
 - `:releasekite-compose:testDebugUnitTest`：95 例（Robolectric Compose，中英双语；0.5.x 基线 77 + 0.6.0 新增 4 + 0.6.1 新增 3 + 0.7.0 新增 4 + 0.8.0 M3 新增 7：弹窗暂停/继续 2、取消保护 2、行 1、中文 2）；
-- 合计 369 例，0 失败为门禁。
+- 合计 371 例，0 失败为门禁。
 
 > 用例数随实现演进可能增加；以测试源码中的 `@Test` 计数与 CI 报告为准。
 

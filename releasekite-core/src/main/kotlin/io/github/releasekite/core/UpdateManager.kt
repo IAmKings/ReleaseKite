@@ -1,6 +1,6 @@
 package io.github.releasekite.core
 
-import io.github.releasekite.core.internal.sanitizeFileComponent
+import io.github.releasekite.core.internal.downloadFileVersion
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -741,6 +741,11 @@ class UpdateManager(
             store.lastAttemptAtMillis = 0L
             store.dismissedVersion = null
         }
+        // 构造期同步种子化暂停快照：cleanupOldDownloadCache 与 onAppEntered 在异步 Init 前
+        // 可能先运行，Manager 字段必须是清理逻辑的唯一内存事实源。
+        pausedDownload = runCatching { store.pausedDownload() }
+            .getOrNull()
+            ?.takeIf { isNewerVersion(it.info.versionName, environment.currentVersionName) }
         scope.launch { dispatch(Event.Init) }
         // 后台下载状态是下载阶段的单一事实来源（跨进程恢复）。
         // 深审 P1：唯一管道必须有异常恢复——任何 observe/collect/onWorkState 异常都不能
@@ -936,6 +941,7 @@ class UpdateManager(
             info = phase.info,
             downloadedBytes = phase.downloadedBytes.coerceAtLeast(0L),
             totalBytes = pausedTotalBytes(phase.info, phase.totalBytes),
+            pausedAtMillis = clock(),
         )
 
     private fun phaseFromPaused(snapshot: PausedDownload, paused: Boolean): UpdatePhase.Downloading =
@@ -1466,9 +1472,9 @@ class UpdateManager(
         val files = environment.workDir.listFiles() ?: return
         val now = clock()
         val prefix = config.sanitizedDownloadFilePrefix + "-"
-        val pausedVersion = (pausedDownload ?: runCatching { store.pausedDownload() }.getOrNull())
+        val pausedVersion = pausedDownload
             ?.info?.versionName
-            ?.let { sanitizeFileComponent(it).ifBlank { "unknown" } }
+            ?.let(::downloadFileVersion)
         files.forEach { file ->
             val name = file.name
             val version = name

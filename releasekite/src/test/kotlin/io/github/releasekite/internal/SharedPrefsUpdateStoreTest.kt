@@ -8,6 +8,7 @@ import io.github.releasekite.core.UpdateInfo
 import io.github.releasekite.core.UpdateRollout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -130,6 +131,7 @@ class SharedPrefsUpdateStoreTest {
             info = info,
             downloadedBytes = 750L,
             totalBytes = 2_000L,
+            pausedAtMillis = 1_700_000_000_000L,
         )
         val store = SharedPrefsUpdateStore(context)
         store.savePausedDownload(paused)
@@ -139,6 +141,84 @@ class SharedPrefsUpdateStoreTest {
 
         reopened.savePausedDownload(null)
         assertNull(SharedPrefsUpdateStore(context).pausedDownload())
+    }
+
+    @Test
+    fun pausedDownloadReadsLegacyFlatV080SnapshotWithoutLosingProgress() {
+        // 0.8.0 写入：UpdateInfo 字段、进度与 pausedAtMillis 全部平铺在顶层。
+        val legacyFlat = """
+            {
+              "versionName": "0.8.0",
+              "tagName": "v0.8.0",
+              "title": "Paused update",
+              "notes": "notes",
+              "publishedAt": "2026-12-29T00:00:00Z",
+              "htmlUrl": "https://github.com/releasekite/ReleaseKite/releases/tag/v0.8.0",
+              "apkUrl": "https://github.com/releasekite/ReleaseKite/releases/download/v0.8.0/app.apk",
+              "apkSizeBytes": 2000,
+              "sha256": "${"f".repeat(64)}",
+              "sha256Url": "https://github.com/releasekite/ReleaseKite/releases/download/v0.8.0/app.apk.sha256",
+              "channel": "BETA",
+              "rolloutPercent": 60,
+              "minSupportedVersion": "0.7.0",
+              "metaUrl": "https://example.invalid/meta.json",
+              "downloadedBytes": 750,
+              "totalBytes": 2000,
+              "pausedAtMillis": 1700000000000
+            }
+        """.trimIndent()
+        prefs.edit().putString("paused_download", legacyFlat).commit()
+
+        val store = SharedPrefsUpdateStore(context)
+        val restored = store.pausedDownload()
+        assertNotNull("0.8.0 扁平快照升级后必须仍可读取", restored)
+        assertEquals("0.8.0", restored!!.info.versionName)
+        assertEquals(UpdateChannel.BETA, restored.info.channel)
+        assertEquals(60, restored.info.rolloutPercent)
+        assertEquals("0.7.0", restored.info.minSupportedVersion)
+        assertEquals("https://example.invalid/meta.json", restored.info.metaUrl)
+        assertEquals(750L, restored.downloadedBytes)
+        assertEquals(2_000L, restored.totalBytes)
+        assertEquals(1_700_000_000_000L, restored.pausedAtMillis)
+
+        // 再次保存会写成嵌套格式，且完整保留旧快照字段和进度。
+        store.savePausedDownload(restored)
+        assertEquals(restored, SharedPrefsUpdateStore(context).pausedDownload())
+    }
+
+    @Test
+    fun pausedDownloadReadsNestedV081SnapshotWithoutPausedAtMillis() {
+        // 0.8.1 写入：info 嵌套，但没有 paused_at 字段；升级后应默认 0 而不是丢弃快照。
+        val nested = """
+            {
+              "info": {
+                "versionName": "0.8.0",
+                "tagName": "v0.8.0",
+                "title": "Paused update",
+                "notes": "notes",
+                "publishedAt": null,
+                "htmlUrl": "https://github.com/releasekite/ReleaseKite/releases/tag/v0.8.0",
+                "apkUrl": "https://github.com/releasekite/ReleaseKite/releases/download/v0.8.0/app.apk",
+                "apkSizeBytes": 2000,
+                "sha256": null,
+                "sha256Url": null,
+                "channel": "STABLE",
+                "rolloutPercent": 100,
+                "minSupportedVersion": null,
+                "metaUrl": null
+              },
+              "downloadedBytes": 750,
+              "totalBytes": 2000
+            }
+        """.trimIndent()
+        prefs.edit().putString("paused_download", nested).commit()
+
+        val restored = SharedPrefsUpdateStore(context).pausedDownload()
+        assertNotNull("0.8.1 嵌套快照升级后必须仍可读取", restored)
+        assertEquals("0.8.0", restored!!.info.versionName)
+        assertEquals(750L, restored.downloadedBytes)
+        assertEquals(2_000L, restored.totalBytes)
+        assertEquals(0L, restored.pausedAtMillis)
     }
 
     @Test

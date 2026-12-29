@@ -122,7 +122,7 @@ class App : Application() {
                 // 想只走直连传 emptyList()，想用自己的镜像则整体替换（https:// 且以 / 结尾）
                 // 可选：单链接多分片并发下载（默认 1 关闭；4=固定分片；0=自适应：仅非计量网络大文件按大小/带宽选片）
                 // downloadSegments = 0,
-                // 可选：全局限速（bytes/s，默认 0 不限速；>0 时单流/分片/线路重试合计不超过该值）
+                // 可选：全局限速（bytes/s，默认 0 不限速；>0 时单流/分片/线路重试共享令牌桶，长期平均合计吞吐不超过该值，桶容量 1 秒允许首秒突发）
                 // downloadMaxBytesPerSecond = 300_000,
             ),
         )
@@ -145,8 +145,10 @@ class App : Application() {
 - `downloadMaxBytesPerSecond` 默认 0（不限速）；>0 时对 APK 响应体启用令牌桶限速，单流、线路重试与
   所有并行分片共享同一上限（长期平均不超过上限，桶容量 1 秒配额允许首秒突发）；负数在构造配置时拒绝；
 - 下载暂停/恢复通过 `ReleaseKite.manager.pauseDownload()` / `resumeDownload()` 或 Compose 弹窗的
-  暂停/继续按钮触发；暂停保留 `.part`/分片进度并持久化暂停快照，跨进程恢复后不会自动续传，
-  切通道、开始新下载、`dismiss()` 或失败会清理暂停快照；
+  暂停/继续按钮触发；暂停保留 `.part`/分片进度并把暂停快照（公开 Release 元数据与本地进度）
+  持久化到 `releasekite_update` 的 `paused_download`，跨进程恢复后不会自动续传，切通道、开始新下载、
+  `dismiss()` 或失败会清理暂停快照；暂停态对应版本的 `.part`/分片即使超过 7 天也不会被缓存清理删除；
+  旧自定义 Store 默认不持久化快照（进程内暂停/恢复仍可用）；
 - 其余节流/超时/缓存参数都有默认值，见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1。
 
 ### 2.1 自定义更新源 / 私有 API base（0.5.0）
@@ -273,7 +275,7 @@ Button(onClick = { ReleaseKite.manager.checkNow() }) { Text("检查更新") }
 `ReleaseKiteHost` 在 0.8.0 起自动把暂停/继续按钮接到 `manager.pauseDownload()`/`resumeDownload()`；
 自绘弹窗时在 `ReleaseKiteActions` 传入 `onPause = ReleaseKite.manager::pauseDownload`、
 `onResume = ReleaseKite.manager::resumeDownload`（均有默认 no-op，旧调用无需改动）。暂停态不可通过
-返回键/点外部关闭；设置页更新行显示暂停进度百分比。
+返回键/点外部关闭；设置页更新行显示暂停进度百分比与已下载/总大小。
 
 ## 5. 通知权限（Android 13+）
 

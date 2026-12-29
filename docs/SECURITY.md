@@ -87,7 +87,8 @@
 - 更新状态存于两个 SharedPreferences：`releasekite_update`（节流/缓存/线路健康/待安装记录，以及 0.8.0
   起的 `paused_download` 暂停快照）与 `releasekite_download_target`（本次下载的 `UpdateInfo` + `workId`
   绑定，用于跨进程恢复下载身份）；两者只含公开的 Release 元数据（版本、说明、URL、SHA 等）与本地下载
-  进度，不含账号、设备标识或用户数据。示例应用
+  进度，不含账号、设备标识或用户数据；暂停快照对应版本的 `.part`/分片即使超过 7 天也不会被缓存清理
+  删除（保留到恢复、切换通道或放弃更新）。示例应用
   `allowBackup=false`；宿主如需备份请排除这两个文件（见 [`INTEGRATION.md`](INTEGRATION.md) §6.3）；
 - 通知只包含版本号与「更新已下载」，不含敏感内容。
 

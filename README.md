@@ -38,9 +38,10 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 ## 0.8.1 更新
 
 - 复审修复：暂停快照对应版本的 `.part`/分片不再被 7 天缓存清理删除（避免 UI 显示旧字节却从 0 重下）；
-  暂停态设置行展示已下载/总大小；移除未使用的 `PausedDownload.pausedAtMillis`；`UpdateManager` 中止下载
-  清理逻辑与暂停相位归一化收敛；暂停快照 `UpdateInfo` JSON 编解码抽取 `UpdateInfoJsonCodec`；
-  补充虚拟时钟 1/2/4 分片端到端合计吞吐测试与暂停文件保留测试。
+  暂停态设置行展示已下载/总大小；`UpdateManager` 中止下载清理逻辑与暂停相位归一化收敛；暂停快照
+  `UpdateInfo` JSON 编解码抽取 `UpdateInfoJsonCodec`；补充虚拟时钟 1/2/4 分片端到端合计吞吐测试与暂停
+  文件保留测试。（0.8.1 曾移除 `PausedDownload.pausedAtMillis` 与仅覆盖暂停快照的 `UpdateInfoJsonCodec`；
+  二次复审发现兼容性问题，当前开发分支已恢复该参数并让编解码覆盖缓存字段，将随下一补丁发布。）
 - 文档修正：`SECURITY.md` 补充 `paused_download`；`TESTING.md` 增加 R-11/R-12 真机项；澄清限速为
   「长期平均不超过上限（允许首秒 1 秒容量突发）」，更正真机 3s 窗口采样不能作为严格上限证明的表述。
 
@@ -54,7 +55,8 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **Compose 控制入口**：下载弹窗提供「暂停」与暂停态「继续下载」按钮，设置行显示暂停进度；
   `ReleaseKiteActions` 末尾新增可选 `onPause`/`onResume`，Host 自动接线 Manager；中英文文案同步。
 - **真机验证（Android 14 / 23078PND5G）**：4 分片 + 300KB/s 限速下暂停使分片字节冻结、杀进程后
-  恢复暂停态与分片、点击继续后从断点增长（4.05MB→9.75MB+），实测合计吞吐约 300KB/s 上限。
+  恢复暂停态与分片、点击继续后从断点增长（4.05MB→9.75MB+）。真机限速仅作冒烟验证：3s 窗口采样
+  含 adb 耗时且令牌桶允许首秒 1 秒容量突发，不能证明严格上限；严格上限由虚拟时钟测试验证。
 
 ## 0.7.2 更新
 

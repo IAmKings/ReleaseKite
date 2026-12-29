@@ -85,7 +85,7 @@ data class ReleaseKiteConfig(
     val installMode: UpdateInstallMode = UpdateInstallMode.LEGACY_INTENT,
     /**
      * 0.8.0 全局限速（bytes/s）：0 表示不限速（默认）；>0 时单流/多分片/线路重试共享同一令牌桶，
-     * 合计吞吐不超过该值（容量为 1 秒配额，允许首秒突发）。负数构造时拒绝。
+     * 长期平均合计吞吐不超过该值（桶容量为 1 秒配额，允许首秒突发）。负数构造时拒绝。
      * 放在末尾以保持既有位置参数构造调用源码兼容。
      */
     val downloadMaxBytesPerSecond: Long = 0L,

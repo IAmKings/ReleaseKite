@@ -10,7 +10,11 @@ import io.github.releasekite.core.UpdateChannel
 import io.github.releasekite.core.UpdateInfo
 import io.github.releasekite.core.UpdateStore
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -79,27 +83,22 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
             prefs.edit().putString(KEY_INSTALL_ID, value).apply()
         }
 
-    override fun cachedInfo(): UpdateInfo? {
-        val version = prefs.getString(KEY_C_VERSION, null)?.takeIf { it.isNotBlank() } ?: return null
-        return UpdateInfo(
-            versionName = version,
-            tagName = prefs.getString(KEY_C_TAG, null).orEmpty(),
-            title = prefs.getString(KEY_C_TITLE, null).orEmpty(),
-            notes = prefs.getString(KEY_C_NOTES, null).orEmpty(),
-            publishedAt = prefs.getString(KEY_C_PUBLISHED, null),
-            htmlUrl = prefs.getString(KEY_C_HTML, null).orEmpty(),
-            apkUrl = prefs.getString(KEY_C_APK_URL, null).orEmpty(),
-            apkSizeBytes = prefs.getLong(KEY_C_APK_SIZE, 0L),
-            sha256 = prefs.getString(KEY_C_SHA, null),
-            sha256Url = prefs.getString(KEY_C_SHA_URL, null),
-            channel = when (prefs.getString(KEY_C_CHANNEL, null)) {
-                UpdateChannel.BETA.name -> UpdateChannel.BETA
-                else -> UpdateChannel.STABLE
-            },
-            rolloutPercent = prefs.getInt(KEY_C_ROLLOUT, 100).coerceIn(0, 100),
-            minSupportedVersion = prefs.getString(KEY_C_MIN_SUPPORTED, null),
-            metaUrl = prefs.getString(KEY_C_META_URL, null),
-        )
+    override fun cachedInfo(): UpdateInfo? = UpdateInfoJsonCodec.decode(cachedFieldsJson())
+
+    /** 把 `cached_*` 键值适配为统一 JSON 字段清单，再由 [UpdateInfoJsonCodec] 解析。 */
+    private fun cachedFieldsJson(): JsonObject = buildJsonObject {
+        UpdateInfoJsonCodec.fields.forEach { field ->
+            when (field.kind) {
+                UpdateInfoJsonCodec.FieldKind.STRING ->
+                    put(field.jsonKey, prefs.getString(field.prefKey, null).orEmpty())
+                UpdateInfoJsonCodec.FieldKind.NULLABLE_STRING -> {
+                    val value = prefs.getString(field.prefKey, null)
+                    put(field.jsonKey, if (value == null) JsonNull else JsonPrimitive(value))
+                }
+                UpdateInfoJsonCodec.FieldKind.LONG -> put(field.jsonKey, prefs.getLong(field.prefKey, 0L))
+                UpdateInfoJsonCodec.FieldKind.INT -> put(field.jsonKey, prefs.getInt(field.prefKey, 100))
+            }
+        }
     }
 
     override fun saveCached(info: UpdateInfo) {
@@ -121,24 +120,29 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
     internal fun boundWorkId(): String? =
         prefs.getString(KEY_DOWNLOAD_WORK_ID, null)?.takeIf { it.isNotBlank() }
 
-    private fun cachedEditor(info: UpdateInfo) =
-        prefs.edit()
-            .putString(KEY_C_VERSION, info.versionName)
-            .putString(KEY_C_META_URL, info.metaUrl)
-            .putString(KEY_C_TAG, info.tagName)
-            .putString(KEY_C_TITLE, info.title)
-            .putString(KEY_C_NOTES, info.notes)
-            .putString(KEY_C_PUBLISHED, info.publishedAt)
-            .putString(KEY_C_HTML, info.htmlUrl)
-            .putString(KEY_C_APK_URL, info.apkUrl)
-            .putLong(KEY_C_APK_SIZE, info.apkSizeBytes)
-            .putString(KEY_C_SHA, info.sha256)
-            .putString(KEY_C_SHA_URL, info.sha256Url)
-            .putInt(KEY_C_ROLLOUT, info.rolloutPercent.coerceIn(0, 100))
-            .putString(KEY_C_MIN_SUPPORTED, info.minSupportedVersion)
-            .putString(KEY_C_CHANNEL, info.channel.name)
+    private fun cachedEditor(info: UpdateInfo): SharedPreferences.Editor {
+        val fields = UpdateInfoJsonCodec.encode(info)
+        val editor = prefs.edit()
+        UpdateInfoJsonCodec.fields.forEach { field ->
+            val element = fields[field.jsonKey]
+            if (element == null || element is JsonNull) {
+                editor.remove(field.prefKey)
+            } else {
+                val primitive = element.jsonPrimitive
+                when (field.kind) {
+                    UpdateInfoJsonCodec.FieldKind.STRING, UpdateInfoJsonCodec.FieldKind.NULLABLE_STRING ->
+                        editor.putString(field.prefKey, primitive.contentOrNull.orEmpty())
+                    UpdateInfoJsonCodec.FieldKind.LONG ->
+                        editor.putLong(field.prefKey, primitive.longOrNull ?: 0L)
+                    UpdateInfoJsonCodec.FieldKind.INT ->
+                        editor.putInt(field.prefKey, primitive.intOrNull ?: 100)
+                }
+            }
+        }
+        return editor
             .putInt(KEY_C_META_SCHEMA, CACHE_META_SCHEMA)
             .putLong(KEY_C_AT, System.currentTimeMillis())
+    }
 
     override val cachedMetaKnown: Boolean
         get() = prefs.getInt(KEY_C_META_SCHEMA, 0) >= CACHE_META_SCHEMA
@@ -200,12 +204,20 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
         val raw = prefs.getString(KEY_PAUSED_DOWNLOAD, null) ?: return null
         return runCatching {
             val obj = json.parseToJsonElement(raw).jsonObject
-            val infoJson = obj["info"]?.jsonObject ?: return null
-            val info = UpdateInfoJsonCodec.decode(infoJson.toString()) ?: return null
+            // 0.8.0 写入扁平结构（UpdateInfo 字段与进度同层）；0.8.1+ 写入嵌套 info。
+            // 两种格式都读取，避免升级后旧暂停态静默丢失。
+            val nested = obj["info"]
+            val infoJson = when (nested) {
+                null -> obj
+                is JsonObject -> nested
+                else -> return null
+            }
+            val info = UpdateInfoJsonCodec.decode(infoJson) ?: return null
             PausedDownload(
                 info = info,
                 downloadedBytes = obj["downloadedBytes"]?.jsonPrimitive?.longOrNull ?: 0L,
                 totalBytes = obj["totalBytes"]?.jsonPrimitive?.longOrNull ?: info.apkSizeBytes,
+                pausedAtMillis = obj["pausedAtMillis"]?.jsonPrimitive?.longOrNull ?: 0L,
             )
         }.getOrNull()
     }
@@ -217,9 +229,10 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
         }
         val info = paused.info
         val payload = buildJsonObject {
-            put("info", Json.parseToJsonElement(UpdateInfoJsonCodec.encode(info)).jsonObject)
+            put("info", UpdateInfoJsonCodec.encode(info))
             put("downloadedBytes", paused.downloadedBytes)
             put("totalBytes", paused.totalBytes)
+            put("pausedAtMillis", paused.pausedAtMillis)
         }
         commitOrThrow(prefs.edit().putString(KEY_PAUSED_DOWNLOAD, payload.toString()), "paused_download")
     }

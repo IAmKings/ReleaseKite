@@ -176,9 +176,13 @@ sealed interface UpdateEvent {
 /**
  * 0.8.0 暂停快照：跨进程恢复暂停态所需的最小状态（目标版本 + 进度）。
  * 下载文件本身的 `.part`/分片进度由下载器保留，本快照只用于 UI 与重建任务。
+ *
+ * [pausedAtMillis] 位于末尾并保留默认值：0.8.1 曾移除该公开参数导致兼容回退，
+ * 后续补丁恢复以兼容 0.8.0 的命名参数/位置调用与快照往返；恢复决策不依赖该时间戳。
  */
 data class PausedDownload(
     val info: UpdateInfo,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = info.apkSizeBytes,
+    val pausedAtMillis: Long = 0L,
 )

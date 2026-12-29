@@ -3,10 +3,10 @@ package io.github.releasekite.core
 import io.github.releasekite.core.internal.GITHUB_HOSTS
 import io.github.releasekite.core.internal.SafeHttpClient
 import io.github.releasekite.core.internal.contentRangeStart
+import io.github.releasekite.core.internal.downloadFileVersion
 import io.github.releasekite.core.internal.readLimited
 import io.github.releasekite.core.internal.responseCodeCancellable
 import io.github.releasekite.core.internal.withDisconnectOnCancel
-import io.github.releasekite.core.internal.sanitizeFileComponent
 import io.github.releasekite.core.internal.sanitizeFilePrefix
 import io.github.releasekite.core.internal.sha256Hex
 import java.io.File
@@ -104,7 +104,7 @@ class HttpUpdateDownloader(
     ): File = withContext(Dispatchers.IO) {
         targetDir.mkdirs()
         val prefix = sanitizeFilePrefix(filePrefix)
-        val version = sanitizeFileComponent(info.versionName).ifBlank { "unknown" }
+        val version = downloadFileVersion(info.versionName)
         val target = File(targetDir, "$prefix-$version.apk")
         val part = File(targetDir, target.name + ".part")
         // requireChecksum=false 且 Release 未提供 digest/.sha256 时允许无校验值下载。

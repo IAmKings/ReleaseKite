@@ -207,10 +207,12 @@ data class UpdateUiState(
 ```
 - **0.8.0 暂停/恢复**：`UpdatePhase.Downloading.paused=true` 表示用户暂停态（速度/ETA 归零，进度保留）；
   `pauseDownload()` 取消当前 Work 并保留 `.part`/分片，`resumeDownload()` 按当前配置重新入队续传；
-  `PausedDownload(info, downloadedBytes, totalBytes)` 通过 `UpdateStore.pausedDownload()`/
-  `savePausedDownload()` 持久化，冷启动只恢复暂停态、不自动续传；暂停态对应版本的 `.part`/分片不被 7 天缓存清理删除；旧自定义 Store 默认不持久化但仍可
-  进程内暂停/恢复。暂停会递增下载代际并忽略迟到的旧 Work 状态；`startDownload()`/切通道/`dismiss()`
-  清理暂停快照，暂停态不产生 `DownloadFailed` 事件。
+  `PausedDownload(info, downloadedBytes, totalBytes, pausedAtMillis = 0L)` 通过
+  `UpdateStore.pausedDownload()`/`savePausedDownload()` 持久化（末尾 `pausedAtMillis` 默认参数保持
+  0.8.0 调用兼容；持久化兼容读取 0.8.0 扁平快照与 0.8.1+ 嵌套 `info` 快照，写入统一为嵌套格式），
+  冷启动只恢复暂停态、不自动续传；暂停态对应版本的 `.part`/分片不被 7 天缓存清理删除；旧自定义
+  Store 默认不持久化但仍可进程内暂停/恢复。暂停会递增下载代际并忽略迟到的旧 Work 状态；
+  `startDownload()`/切通道/`dismiss()` 清理暂停快照，暂停态不产生 `DownloadFailed` 事件。
 - `routeHealth` 是本地线路健康的只读快照：初始化时从 `UpdateStore` 读一次，并在每次下载终态
   （成功进入校验、失败弹窗、历史任务静默清理）后重新同步——后台 Worker 跨进程写入的冷却/
   失败计数会随状态一起可见，接入方无需自行轮询 store。

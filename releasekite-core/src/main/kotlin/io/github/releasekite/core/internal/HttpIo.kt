@@ -91,6 +91,10 @@ private val ILLEGAL_FILE_CHARS = Regex("""[^A-Za-z0-9._-]""")
 /** 清洗单个文件名片段（版本号/前缀），避免路径穿越或多级目录。 */
 internal fun sanitizeFileComponent(raw: String): String = raw.replace(ILLEGAL_FILE_CHARS, "_")
 
+/** 下载文件名使用的版本号片段（与缓存清理共用同一规则）。 */
+internal fun downloadFileVersion(versionName: String): String =
+    sanitizeFileComponent(versionName).ifBlank { "unknown" }
+
 /**
  * 清洗下载文件名前缀。
  *

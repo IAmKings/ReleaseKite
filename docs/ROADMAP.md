@@ -1,27 +1,60 @@
 # ReleaseKite 路线图与发布计划
 
 > 本文件是最新已发布版本（0.8.1）与历史版本（0.8.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.8.1（复审修复，已发布）**；最近更新：2026-12-29
+> 最新发布：**0.8.1（复审修复，已发布）**；待发布补丁：**0.8.1 二次复审修复**；最近更新：2026-12-29
 >
 > **当前状态（2026-12-29）**：**0.8.1 已发布**（`VERSION_NAME=0.8.1`、tag `v0.8.1` → `bed9216`，
 > Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.8.1）；本地完整门禁通过（369 例），
 > CI `52496470465` / Docs `52496470630` / Packages `52496482380` 均 success（attempt 1）；
 > GitHub Packages 6 个 0.8.1 制品回读 200；JitPack 状态 `ok`，三模块 9 个制品回读 200；文档站显示
-> 「当前版本 v0.8.1」。0.8.0 发布记录保留在下方。
+> 「当前版本 v0.8.1」。发布后二次复审发现兼容性与文档问题，修复已完成；本地完整门禁已通过
+> （371 例、sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、
+> 4 个 Python 校验）。二次两轴审查通过（无阻塞；非阻塞项已闭合），修复提交进入 main，待下一补丁发布；
+> 详见下方「0.8.1 二次复审修复（待发布）」。0.8.0 发布记录保留在下方。
+
+## 0.8.1 二次复审修复（待发布）
+
+**状态：兼容性与文档修复完成，二次两轴审查通过，本地完整门禁通过（2026-12-29，371 例）；修复提交进入 main，待下一补丁发布；版本号/CHANGELOG/文档坐标仍为 0.8.1。**
+
+- **暂停快照兼容**：`SharedPrefsUpdateStore.pausedDownload()` 同时读取 0.8.0 扁平 JSON 与 0.8.1+ 嵌套
+  `info` JSON；修复 0.8.1 只读嵌套格式导致 0.8.0 暂停态升级后静默丢失、`.part` 变孤儿的问题；新增两条
+  迁移回归测试（0.8.0 扁平旧快照、0.8.1 无 `pausedAtMillis` 嵌套快照）。
+- **公开 API 兼容**：恢复 `PausedDownload(info, downloadedBytes, totalBytes, pausedAtMillis = 0L)` 末尾
+  默认参数，兼容 0.8.0 的命名参数/位置调用；`snapshotFromDownloading` 写入 `pausedAtMillis = clock()`，
+  持久化往返保留该字段。
+- **共享编解码落地**：`UpdateInfoJsonCodec` 改为 `JsonObject` 进出并同时驱动 `paused_download` 与
+  `cached_*` 字段，消除 `cachedInfo`/`cachedEditor` 手写字段映射；缓存持久化键名保持既有布局。
+- **清理单一来源**：`cleanupOldDownloadCache` 只读 Manager `pausedDownload` 字段；构造期同步种子化暂停
+  快照，避免 `onAppEntered` 早于异步 `Init` 时误删暂停文件。
+- **文档/发布说明修正**：`SECURITY.md`/`INTEGRATION.md` 补齐 `paused_download` 与 7 天清理说明；
+  README/ROADMAP/INTEGRATION/ReleaseKiteConfig KDoc 残留限速表述统一为「长期平均不超过上限（桶容量
+  1 秒配额，允许首秒突发）」；虚拟时钟吞吐测试速率更正为 262,144 B/s（256 KiB/s）；修正 0.8.0 M4
+  「待 tag v0.8.0」与发布记录矛盾；GitHub v0.8.1 Release notes 更正吞吐与兼容性描述。
+- 本地完整门禁通过：三模块 371 例（core 210 / Android 66 / Compose 95）、sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 Python 校验；二次两轴审查通过（无阻塞；非阻塞项已闭合），修复提交进入 main，待下一补丁发布。
+
+### 0.8.1 二次复审修复检查清单
+
+- [x] 暂停快照兼容读取 0.8.0 扁平格式与 0.8.1 嵌套格式 + 2 条迁移回归测试
+- [x] 恢复 `PausedDownload.pausedAtMillis` 末尾默认参数并随快照往返
+- [x] `UpdateInfoJsonCodec` 同时驱动 `cached_*` 字段与 `paused_download` 编解码
+- [x] `cleanupOldDownloadCache` 只读 Manager 暂停快照（构造期同步种子化）
+- [x] 文档/限速口径/发布记录与虚拟时钟测试速率修正
+- [x] 完整本地门禁（371 例 + sample Debug / 三模块 Release / lint / consumer smoke / 4 个 Python 校验）
+- [x] 二次两轴审查通过（无阻塞；非阻塞项已闭合）并提交代码
 
 ## 0.8.1 复审修复（已发布）
 
-**状态：0.8.1 已发布（2026-12-29）；复审发现全部修复，369 例测试、完整发布门禁与制品验证通过。**
+**状态：0.8.1 已发布（2026-12-29）；0.8.0 复审修复与 369 例测试、完整发布门禁、制品验证记录如下；发布后二次复审发现的问题与修复见上节。**
 
 - **暂停文件 7 天清理冲突**：`cleanupOldDownloadCache` 跳过暂停快照对应版本的 `.part`/分片，避免暂停超过
   7 天后文件被删而快照仍恢复导致从 0 重下；补回归测试。
 - **设置行补全字节/总大小**：暂停态设置行改为 `Download paused · N% · downloaded / total` /
   `下载已暂停 · N% · downloaded / total`，对齐 ROADMAP D3；中英文测试同步。
-- **限速确定性测试补齐**：新增虚拟时钟下 1/2/4 分片端到端共享限速测试（断言合计吞吐受 300KB/s 等上限
-  约束且不过度限速），`TokenBucketRateLimiterTest` 保留。
-- **名实与坏味道收敛**：移除未使用的 `PausedDownload.pausedAtMillis`；`UpdateManager` 抽取
-  `abortActiveDownload` 与暂停相位归一化 helper；暂停快照 `UpdateInfo` JSON 编解码收敛到
-  `UpdateInfoJsonCodec`。
+- **限速确定性测试补齐**：新增虚拟时钟下 1/2/4 分片端到端共享限速测试（测试配置 rate=262,144 B/s，
+  即 256 KiB/s；断言合计吞吐受长期平均下界约束且不过度限速），`TokenBucketRateLimiterTest` 保留。
+- **名实与坏味道收敛**：0.8.1 移除了 `PausedDownload.pausedAtMillis`（二次复审发现破坏 0.8.0 公开
+  兼容，见上节恢复）；`UpdateManager` 抽取 `abortActiveDownload` 与暂停相位归一化 helper；暂停快照
+  `UpdateInfo` JSON 编解码收敛到 `UpdateInfoJsonCodec`（上节已扩展到 `cached_*` 字段）。
 - **文档/真机口径修正**：`SECURITY.md` 补 `paused_download` 持久化说明；`TESTING.md` 补 R-11/R-12 真机
   验收项；README/ROADMAP 澄清限速为「长期平均不超过上限（允许首秒 1 秒容量突发）」；真机 3s 窗口
   采样 309–315KB/s 不能作为严格上限证明（未精确扣除 adb 开销且含突发），真机仅验证共享限速器工作，
@@ -34,7 +67,7 @@
 - [x] 暂停文件 7 天清理冲突修复 + 回归测试
 - [x] 暂停态设置行补齐已下载/总大小 + 中英文测试
 - [x] 虚拟时钟 1/2/4 分片端到端合计吞吐测试
-- [x] `PausedDownload.pausedAtMillis` 移除、`abortActiveDownload`/相位 helper、`UpdateInfoJsonCodec` 收敛
+- [x] `PausedDownload.pausedAtMillis` 移除（二次复审后恢复）、`abortActiveDownload`/相位 helper、`UpdateInfoJsonCodec` 收敛（后续扩展）
 - [x] `SECURITY.md`/`TESTING.md` R-11/R-12/README/ROADMAP 文档与限速口径修正
 - [x] 版本/CHANGELOG/文档坐标切到 0.8.1
 - [x] 完整发布门禁、tag `v0.8.1`、GitHub Release 与制品验证
@@ -67,7 +100,7 @@
 | 编号 | 内容 | 状态 |
 |---|---|---|
 | D1 | **暂停/恢复状态机与持久化**：`UpdateManager` 新增 `pauseDownload()` / `resumeDownload()`；暂停时及时取消当前 Work 并保留 `.part`/`.segments`，以持久化暂停快照跨进程恢复；继续时重建下载任务并从已下载字节续传。`UpdatePhase.Downloading` 以可选 `paused` 字段表达暂停态（不新增 sealed 子类、不破坏既有构造器/when）；`UpdateStore` 增带默认实现的暂停快照读写，旧自定义 Store 无需改动；并发暂停/恢复/开始新下载/看门狗/迟到 WorkState 必须幂等且不误判为失败。 | [x] |
-| D2 | **全局下载限速**：`ReleaseKiteConfig` 末尾新增 `downloadMaxBytesPerSecond: Long = 0L`（0=不限速，负数构造时拒绝）；`DownloadRequest`/Worker input 契约透传 `max_bytes_per_second`（缺省 0）；core 实现单流/分片共享的令牌桶限速器（单调时钟、取消可中断、空闲无额外开销），`HttpUpdateDownloader` 对 APK 响应体按上限读取，多分片合计不超过配置上限；不限速时走原路径不增加延迟/分配。 | [x] |
+| D2 | **全局下载限速**：`ReleaseKiteConfig` 末尾新增 `downloadMaxBytesPerSecond: Long = 0L`（0=不限速，负数构造时拒绝）；`DownloadRequest`/Worker input 契约透传 `max_bytes_per_second`（缺省 0）；core 实现单流/分片共享的令牌桶限速器（单调时钟、取消可中断、空闲无额外开销），`HttpUpdateDownloader` 对 APK 响应体按上限读取，多分片长期平均合计吞吐不超过配置上限（桶容量 1 秒配额允许首秒突发）；不限速时走原路径不增加延迟/分配。 | [x] |
 | D3 | **Compose 控制入口与文案**：暂停态弹窗/设置行展示「已暂停」与已下载字节/总大小；`ReleaseKiteActions` 末尾新增可选 `onPause`/`onResume`（默认 no-op，保持旧构造调用兼容），`ReleaseKiteHost` 接线 `manager.pauseDownload()/resumeDownload()`；中英文资源与可访问性文案同步；暂停状态不可被误当作错误/可取消关闭。 | [x] |
 | D4 | **文档、全门禁、真机验收与发布收尾**：CHANGELOG/API_CONTRACT/ARCHITECTURE/INTEGRATION/TESTING/README/网站/skill 坐标同步；完整门禁与 CI；真机验证暂停/恢复（保留 `.part`/分片进度）与限速行为；tag `v0.8.0`、GitHub Release、GitHub Packages 与 JitPack 制品验证。 | [x] |
 
@@ -96,7 +129,7 @@
 2. **暂停/恢复正确性**：暂停后状态为暂停态并尽快停止网络写入，`.part`/分片文件保留；继续时从已下载
    字节续传（单流与分片均覆盖）；暂停状态跨进程重启可恢复；暂停过程中不产生错误弹窗，迟到 WorkState
    不覆盖暂停态；恢复后进度/速度/ETA 继续正常。
-3. **限速正确性**：单流与 2/4 分片在配置上限下合计吞吐不超过上限（模拟时钟可确定性测试）；0 或负数
+3. **限速正确性**：单流与 2/4 分片在配置上限下长期平均合计吞吐不超过上限（容量 1 秒配额允许首秒突发；模拟时钟可确定性测试）；0 或负数
    边界符合契约（0=不限速，负数构造拒绝）；取消/超时及时中断限速等待；无有效速度样本/流结束不显示
    错误进度。
 4. **UI/事件与 API 兼容**：暂停态中英文文案、按钮回调、不可误关闭规则与可访问性断言通过；旧
@@ -176,7 +209,7 @@
   - 验证后已恢复普通 sample 配置并重装 sample debug（versionCode 1 / versionName 0.0.1），临时配置未保留。
   - 版本与文档已切 0.8.0；完整本地发布门禁通过：三模块 367 例（core 208 / Android 64 / Compose 95）、
     sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验。
-  - 待 tag `v0.8.0`、GitHub Release 与制品验证。
+  - 随后完成 tag `v0.8.0`、GitHub Release 与制品验证（见下条 0.8.0 发布记录）。
 - **2026-12-29（0.8.0 发布）**：`VERSION_NAME=0.8.0`、CHANGELOG `[0.8.0] - 2026-12-29`；README/文档站/
   INTEGRATION/TESTING/skill 坐标切到 0.8.0 / v0.8.0；提交 `3e79e70` `chore(release): 发布 0.8.0`；
   tag `v0.8.0` → `3e79e70`；GitHub Release
