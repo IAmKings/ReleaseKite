@@ -137,7 +137,8 @@ class App : Application() {
   直连失败才回退；传 `emptyList()` 关闭，注意镜像不覆盖 `api.github.com` 的版本检查。默认镜像仅在
   下载资产时可见来源 IP/时间与仓库资产路径（不发送检查数据、安装 ID 或凭据），完整性最终由
   整文件 SHA-256 + 安装前签名兜底，详见 [`SECURITY.md`](SECURITY.md)；
-- `downloadSegments` 默认 1（单流）；设为 2..16 可对同一 APK 链接按 Range 并发分片，分段进度
+- `downloadSegments` 默认 1（单流）；设为 2..16 固定分片，设为 0 开启自适应分片（默认仅非计量网络，
+  由 `adaptiveSegmentsUnmeteredOnly = true` 控制；按文件大小与下行带宽估计选 1..8 片），分段进度
   落盘支持断点续传（详见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1）；
 - 其余节流/超时/缓存参数都有默认值，见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1。
 

@@ -80,7 +80,7 @@ UI 模块不持有业务状态（只消费 `StateFlow` 并回调 manager 方法�
 | `UpdateEnvironment` | `AndroidUpdateEnvironment` | fake environment |
 
 可注入的底层细节：`GitHubUpdateSource(openConnection = ...)`、
-`HttpUpdateDownloader(openConnection/freeBytes/mirrorPrefixes/testAllowedHosts/nowMillis)`、
+`HttpUpdateDownloader(openConnection/freeBytes/mirrorPrefixes/testAllowedHosts/nowMillis/isUnmeteredNetwork/throughputHintBytesPerSecond)`、
 `UpdateManager(scope/clock/...)`。这些参数用于单测（Mock HTTPS、内存 store、可控时钟），
 接入方通常不需要覆盖。
 
@@ -122,8 +122,9 @@ Available → 用户「立即更新」→ UpdateManager.startDownload()
        └─ WorkManagerUpdateDownloadScheduler → ReleaseKiteDownloadWorker（后台唯一任务）
             └─ HttpUpdateDownloader.download(...)（WorkManager 线程）
                  ├─ 线路计划（直连优先/镜像回退）→ 手动跟随重定向（每跳 HTTPS+host 白名单）
+                 ├─ Worker 任务开始时取一次网络能力快照（互联网/非计量/下行带宽估计；下载中切换网络仅下次任务生效）
                  ├─ .part 续传（206 + Content-Range 起点一致）
-                 ├─ downloadSegments>1：Range 分段并发，segment-<i> 落盘续传，完成后重组
+                 ├─ downloadSegments>1（固定）或 =0 且自适应策略命中：Range 分段并发，segment-<i> 落盘续传，完成后重组
                  ├─ 流式 SHA-256 → 原子 rename → cacheDir/releasekite/updates/releasekite-<ver>.apk
                  └─ 结果写入 Worker output（apk_path / failure）
        └─ DownloadWorkState Flow → UpdateManager 状态机
@@ -231,12 +232,12 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 214 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 220 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
    Host 生命周期/多分片下载/取消断连（含建连、响应头与源 body）/并发 Mock 服务端/单入口
    reducer/ETag 条件请求与 304 元数据刷新/ETag 仅首跳与缓存接受后提交/交付守卫与迟到 workId
    隔离/待安装恢复与安装器挂起窗口 token 复验/下载速度与 ETA 采样/自适应分片策略等），当前总计
-   **308**（core 184 / Android 46 / Compose 78）。
+   **314**（core 185 / Android 48 / Compose 81）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/

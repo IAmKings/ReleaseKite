@@ -29,6 +29,8 @@ data class DownloadRequest(
     /** 单链接并行分片数；1 = 关闭（旧行为），2..16 = 固定分片，0 = 自适应（0.6.0）。 */
     val segments: Int = 1,
     val timeoutMs: Long,
+    /** 仅 segments=0 自适应模式使用：是否只在非计量网络启用（默认 true）。 */
+    val adaptiveSegmentsUnmeteredOnly: Boolean = true,
 )
 
 /** 下载工作状态（manager 订阅后映射为 [UpdatePhase]）。 */
@@ -38,14 +40,14 @@ data class DownloadWorkState(
     val status: Status = Status.IDLE,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = -1L,
-    /** 最近采样窗口的下载速度（bytes/s）；0 表示尚无有效样本。 */
-    val bytesPerSecond: Long = 0L,
-    /** 预计剩余秒数；-1 表示总大小/速度未知。 */
-    val etaSeconds: Long = -1L,
     val apkPath: String? = null,
     val failure: UpdateFailure? = null,
     /** 与任务 ID 绑定的持久化下载目标，独立于最新版本检查缓存。 */
     val info: UpdateInfo? = null,
+    /** 最近采样窗口的下载速度（bytes/s）；0 表示尚无有效样本。 */
+    val bytesPerSecond: Long = 0L,
+    /** 预计剩余秒数；-1 表示总大小/速度未知。 */
+    val etaSeconds: Long = -1L,
 ) {
     enum class Status { IDLE, WAITING, RUNNING, SUCCEEDED, FAILED, CANCELLED }
 }

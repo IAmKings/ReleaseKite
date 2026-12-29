@@ -208,4 +208,18 @@ class ReleaseKiteUpdateDialogZhTest {
         composeRule.waitForIdle()
         assertEquals(UpdateChannel.BETA, channelChange)
     }
+    @Test
+    fun downloadingShowsSpeedAndEtaInChinese() {
+        render(
+            UpdatePhase.Downloading(
+                ReleaseKiteTestData.info(),
+                35L * 1024 * 1024,
+                70L * 1024 * 1024,
+                bytesPerSecond = 2L * 1024 * 1024,
+                etaSeconds = 125L,
+            ),
+        )
+        composeRule.onNodeWithText("2.0 MB/s · 剩余 2m 5s").assertExists()
+    }
+
 }

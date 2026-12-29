@@ -31,3 +31,39 @@ internal fun estimateTransferMetrics(
     }
     return TransferMetrics(bytesPerSecond = speed.coerceAtLeast(0L), etaSeconds = eta)
 }
+
+/**
+ * 下载速度采样器：显式记录首个进度到达时的基线字节/时间，避免续传时把既有 `.part`/分片字节
+ * 误算进第一秒速度；ticker 每次只对增量求速度。
+ */
+internal class TransferSampler {
+    private var baselineBytes = -1L
+    private var baselineAtMs = 0L
+
+    @Synchronized
+    fun markFirstProgress(bytes: Long, nowMs: Long) {
+        if (baselineBytes < 0L) {
+            baselineBytes = bytes
+            baselineAtMs = nowMs
+        }
+    }
+
+    @Synchronized
+    fun sample(currentBytes: Long, nowMs: Long, totalBytes: Long): TransferMetrics {
+        if (baselineBytes < 0L) {
+            baselineBytes = currentBytes
+            baselineAtMs = nowMs
+            return TransferMetrics(bytesPerSecond = 0L, etaSeconds = -1L)
+        }
+        val metrics = estimateTransferMetrics(
+            previousBytes = baselineBytes,
+            previousElapsedMs = baselineAtMs,
+            currentBytes = currentBytes,
+            currentElapsedMs = nowMs,
+            totalBytes = totalBytes,
+        )
+        baselineBytes = currentBytes
+        baselineAtMs = nowMs
+        return metrics
+    }
+}

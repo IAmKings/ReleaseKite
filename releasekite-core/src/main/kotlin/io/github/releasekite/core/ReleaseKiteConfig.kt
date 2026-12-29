@@ -50,11 +50,6 @@ data class ReleaseKiteConfig(
      * 分段进度保存在 `.part.segments` 目录，支持断点续传。
      */
     val downloadSegments: Int = 1,
-    /**
-     * 自适应分片（[downloadSegments] == 0）是否只在非计量网络启用；默认 true（仅 Wi‑Fi/以太网
-     * 大文件自动分片）。计量网络下回退单流；宿主可显式设为 false 允许移动网络也自适应。
-     */
-    val adaptiveSegmentsUnmeteredOnly: Boolean = true,
     /** 请求 User-Agent。Android 侧默认会补成 `ReleaseKite/<version> (<package>)`。 */
     val userAgent: String = "ReleaseKite",
     /** 下载文件名前缀（只允许 `[A-Za-z0-9._-]`，非法字符替换为 `_`）。 */
@@ -75,6 +70,12 @@ data class ReleaseKiteConfig(
     val downloadStartTimeoutMs: Long = UpdateDefaults.DOWNLOAD_START_TIMEOUT_MS,
     /** 强制更新连续下载失败多少次后允许暂时退出（源：3）。 */
     val forcedEscapeFailures: Int = UpdateDefaults.FORCED_ESCAPE_FAILURES,
+    /**
+     * 自适应分片（[downloadSegments] == 0）是否只在非计量网络启用；默认 true（仅 Wi‑Fi/以太网
+     * 大文件自动分片）。计量网络下回退单流；宿主可显式设为 false 允许移动网络也自适应。
+     * 放在末尾以保持既有位置参数构造调用源码兼容。
+     */
+    val adaptiveSegmentsUnmeteredOnly: Boolean = true,
 ) {
 
     init {

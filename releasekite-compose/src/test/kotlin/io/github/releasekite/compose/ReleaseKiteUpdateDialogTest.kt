@@ -97,6 +97,34 @@ class ReleaseKiteUpdateDialogTest {
     }
 
     @Test
+    fun downloadingShowsSpeedAndEtaWhenAvailable() {
+        render(
+            UpdatePhase.Downloading(
+                ReleaseKiteTestData.info(),
+                35L * 1024 * 1024,
+                70L * 1024 * 1024,
+                bytesPerSecond = 2L * 1024 * 1024,
+                etaSeconds = 17L,
+            ),
+        )
+        composeRule.onNodeWithText("2.0 MB/s · ETA 17s").assertExists()
+    }
+
+    @Test
+    fun downloadingShowsOnlySpeedWhenEtaUnknown() {
+        render(
+            UpdatePhase.Downloading(
+                ReleaseKiteTestData.info(),
+                35L * 1024 * 1024,
+                70L * 1024 * 1024,
+                bytesPerSecond = 2L * 1024 * 1024,
+                etaSeconds = -1L,
+            ),
+        )
+        composeRule.onNodeWithText("2.0 MB/s").assertExists()
+    }
+
+    @Test
     fun verifyingHasNoActionButtons() {
         render(UpdatePhase.Verifying(ReleaseKiteTestData.info()))
         composeRule.onNodeWithText("Verifying package").assertExists()

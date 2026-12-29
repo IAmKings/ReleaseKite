@@ -76,12 +76,25 @@ class UpdateDownloadContractTest {
     }
 
     @Test
-    fun adaptiveSegmentsZeroRoundTrips() {
-        val request = sampleRequest().copy(segments = 0)
+    fun adaptiveSegmentsZeroAndUnmeteredFlagRoundTrip() {
+        val request = sampleRequest().copy(
+            segments = 0,
+            adaptiveSegmentsUnmeteredOnly = false,
+        )
         val data = UpdateDownloadContract.inputData(request)
         assertEquals(0, data.getInt("segments", -1))
+        assertEquals(false, data.getBoolean("adaptive_segments_unmetered_only", true))
         val parsed = UpdateDownloadContract.parseRequest(data)
         assertEquals(0, parsed?.segments)
+        assertEquals(false, parsed?.adaptiveSegmentsUnmeteredOnly)
+    }
+
+    @Test
+    fun invalidSegmentCountsFallBackSafely() {
+        val negative = UpdateDownloadContract.inputData(sampleRequest().copy(segments = -5))
+        assertEquals(1, UpdateDownloadContract.parseRequest(negative)?.segments)
+        val oversized = UpdateDownloadContract.inputData(sampleRequest().copy(segments = 99))
+        assertEquals(16, UpdateDownloadContract.parseRequest(oversized)?.segments)
     }
 
     @Test

@@ -1109,6 +1109,65 @@ class UpdateApiAndDownloaderTest {
     }
 
     @Test
+    fun downloader_adaptiveSegmentsRetryCapsAtTwoAndRecordsRouteCooldown() = runBlocking {
+        val dir = createTempDir("update-dl-adaptive-retry-cap")
+        val now = 1_700_000_000_000L
+        try {
+            MockHttpsServer { request ->
+                val range = request.headers["range"] ?: error("expected range request")
+                val m = Regex("""bytes=(\d+)-(\d+)""").matchEntire(range)!!
+                val start = m.groupValues[1].toInt()
+                val end = m.groupValues[2].toInt()
+                // 所有尝试都只返回 100 字节（Content-Range 声称完整区间），必然耗尽每片重试。
+                MockResponse(
+                    206,
+                    String(largePayload.copyOfRange(start, start + 100), Charsets.ISO_8859_1),
+                    "application/octet-stream",
+                    headers = mapOf("Content-Range" to "bytes $start-$end/${largePayload.size}"),
+                )
+            }.use { server ->
+                val recorded = mutableListOf<RouteHealth>()
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(downloadSegments = 0),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                    nowMillis = { now },
+                    isUnmeteredNetwork = true,
+                )
+                val error = runCatching {
+                    downloader.download(
+                        info = testInfo(
+                            apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                            size = largePayload.size.toLong(),
+                            sha = sha256(largePayload),
+                        ),
+                        targetDir = dir,
+                        filePrefix = "releasekite",
+                        routeHealth = mapOf(
+                            UpdateRouteSelector.DIRECT_ID to RouteHealth(
+                                id = UpdateRouteSelector.DIRECT_ID,
+                                consecutiveFailures = 1,
+                                lastFailureAt = now,
+                            ),
+                        ),
+                        onRouteResult = { recorded += it },
+                    )
+                }.exceptionOrNull()
+                assertTrue("应抛出 Network：$error", error is UpdateException)
+                assertEquals(UpdateFailure.Network, (error as UpdateException).failure)
+                // 1.1 MiB 自适应 = 2 片；每片 1 次初试 + 2 次重试 = 3 请求/片，共 6。
+                assertEquals(6, server.requests.size)
+                val health = recorded.single()
+                assertEquals(UpdateRouteSelector.DIRECT_ID, health.id)
+                assertEquals(2, health.consecutiveFailures)
+                assertTrue("连续失败达到阈值应进入 6h 冷却：${health.cooldownUntil}", health.cooldownUntil > now)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun downloader_resumesPartialSegmentsAfterFailure() = runBlocking {
         val dir = createTempDir("update-dl-segments-resume")
         try {

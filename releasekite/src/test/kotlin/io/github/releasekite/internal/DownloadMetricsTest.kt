@@ -43,6 +43,20 @@ class DownloadMetricsTest {
     }
 
     @Test
+    fun samplerIgnoresResumedBytesInFirstSampleWindow() {
+        val sampler = TransferSampler()
+        // 续传：首回调已有 10 MiB，基线必须是 10 MiB 而不是 0。
+        sampler.markFirstProgress(bytes = 10L * 1024 * 1024, nowMs = 1_000L)
+        val first = sampler.sample(
+            currentBytes = 10L * 1024 * 1024 + 1024 * 1024,
+            nowMs = 2_000L,
+            totalBytes = 20L * 1024 * 1024,
+        )
+        assertEquals(1024L * 1024, first.bytesPerSecond)
+        assertEquals(9L, first.etaSeconds)
+    }
+
+    @Test
     fun etaRoundsUpToAtLeastOneSecondAndZeroWhenComplete() {
         val partial = estimateTransferMetrics(0L, 0L, 1L, 1_000L, 1_001L)
         assertEquals(1L, partial.bytesPerSecond)

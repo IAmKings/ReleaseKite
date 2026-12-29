@@ -78,7 +78,7 @@ val state: StateFlow<UpdateUiState> = manager.state
 | `metadataAssetSuffix` | `"-update.json"` 启用灰度/强制；`null` 等价 100%/非强制 |
 | `requireChecksum` | 默认 true；无 digest 且无 `.sha256` 时拒绝下载（`NoChecksum`） |
 | `downloadMirrors` | 默认内置大陆公共代理（`ghfast.top` 等 3 个，直连失败按序回退）；`https://` 且 `/` 结尾；`emptyList()` 关闭 |
-| `downloadSegments` | 可选单链接多分片并发数，`1..16`，默认 `1` 关闭；Range 分段，每片 ≥256 KiB，分段落盘续传，不支持 Range 自动回退单流 |
+| `downloadSegments` | 可选单链接多分片并发数，`0..16`，默认 `1` 关闭（`0`=自适应：默认仅非计量网络，按文件大小/带宽估计选 1..8 片；`2..16`=固定）；Range 分段，每片 ≥256 KiB，分段落盘续传，不支持 Range 自动回退单流 |
 | `autoCheckIntervalMs` | 成功检查后的节流；默认 24h |
 | `cacheRevalidateIntervalMs` | 普通/灰度缓存重新校验；默认 6h |
 | `forcedCacheMaxAgeMs` | 强制缓存过期后先联网校验；默认 24h |

@@ -15,6 +15,17 @@
   1MiB 起步分档（2..8 片）并结合 Android `linkDownstreamBandwidthKbps` 估计（慢网收缩到 2/4 片）。
   Worker 传入 `isUnmeteredNetwork` 与带宽估计，`DownloadRequest.segments`/Worker input 支持 0。
 
+### Fixed
+
+- 0.6.0 M1/M2 复审修复：`adaptiveSegmentsUnmeteredOnly` 经 `DownloadRequest` 与 Worker input
+  `adaptive_segments_unmetered_only`（默认 true）透传，修复 Android 路径忽略宿主开关的问题；
+  `ReleaseKiteConfig`/`DownloadWorkState` 新字段移至构造器末尾，保持旧位置参数调用源码兼容。
+- Worker 网络探测合并为任务开始时一次快照（互联网/非计量/下行带宽估计一致），下载中途切换网络
+  不会重新规划分片（下次任务生效）；契约非法段数（负数等）安全回退 1 而非误开自适应。
+- D3 回归补齐：自适应分片每段重试上限 2，重试耗尽后线路连续失败计数与 6h 冷却；`formatSpeed`/
+  `formatEta` 实际用于 Compose 弹窗并补中英文 UI 断言；Worker 速度采样以首个进度为基线，续传旧字节
+  不再虚增首秒速度。
+
 ## [0.5.2] - 2026-12-29
 
 ### Fixed

@@ -37,7 +37,6 @@ data class ReleaseKiteConfig(
     val requireChecksum: Boolean = true,
     val downloadMirrors: List<String> = UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS,
     val downloadSegments: Int = 1, // 0=自适应，1=关闭，2..16=固定
-    val adaptiveSegmentsUnmeteredOnly: Boolean = true, // downloadSegments=0 时仅非计量网络启用
     val userAgent: String = "ReleaseKite",
     val downloadFilePrefix: String = "releasekite",
     val betaChannelEnabled: Boolean = true,
@@ -48,6 +47,7 @@ data class ReleaseKiteConfig(
     val downloadTimeoutMs: Long = UpdateDefaults.DOWNLOAD_TIMEOUT_MS,
     val downloadStartTimeoutMs: Long = UpdateDefaults.DOWNLOAD_START_TIMEOUT_MS,
     val forcedEscapeFailures: Int = UpdateDefaults.FORCED_ESCAPE_FAILURES,
+    val adaptiveSegmentsUnmeteredOnly: Boolean = true, // downloadSegments=0 时仅非计量网络启用
 )
 ```
 构造时 `require(...)` 校验：
@@ -422,7 +422,9 @@ interface UpdateDownloadScheduler {
 0.6.0 自适应分片：`ReleaseKiteConfig.downloadSegments = 0` 时由 `AdaptiveSegmentPolicy` 选择 1..8 片
 （`1` 关闭、`2..16` 固定；默认 `adaptiveSegmentsUnmeteredOnly = true` 仅非计量网络启用，计量网络回退
 单流）；Worker 以 `NetworkCapabilities.linkDownstreamBandwidthKbps` 作为带宽提示；`DownloadRequest.segments`
-与 Worker input `segments` 允许 0，缺省仍为 1。
+与 Worker input `segments` 允许 0，缺省仍为 1；`adaptiveSegmentsUnmeteredOnly` 经 Worker input
+`adaptive_segments_unmetered_only`（默认 true）透传。网络状态（互联网/非计量/带宽估计）在 Worker 任务
+开始时取一次快照，下载中途切换网络不会重新规划分片，仅下一次任务生效。
 
 `DownloadWorkState.info` 语义（本轮修复新增/明确）：
 - 它是**与 `workId` 绑定的持久化下载目标**（完整 `UpdateInfo`），不是「最新检查缓存」；
@@ -574,7 +576,7 @@ object ReleaseKite {
 - 通知：channel `releasekite_update`，进度 ID 4201，完成 ID 4202，PendingIntent requestCode 4203；小图标 `R.drawable.releasekite_ic_notification`。
 - FileProvider authority：`"${context.packageName}.releasekite.updates"`。
 - Worker：`io.github.releasekite.internal.ReleaseKiteDownloadWorker`；唯一工作名 `releasekite-update-download`，tag `releasekite-update`；无 Network/Storage 约束。
-- Worker input keys：`version`、`apk_url`、`apk_size`、`sha256`、`sha256_url`、`html_url`、`repository`、`file_prefix`、`user_agent`、`mirrors`（`\n` 分隔）、`require_checksum`、`timeout_ms`、`segments`（默认 1，范围 1..16）；output：`apk_path`、`failure`（**固定字符串编码**，见下）。不保留 `installed_already`：目标版本已安装时 Worker 返回 `Result.success()` 且无 `apk_path`，Manager 按 SUCCEEDED + 无 apkPath 清理。
+- Worker input keys：`version`、`apk_url`、`apk_size`、`sha256`、`sha256_url`、`html_url`、`repository`、`file_prefix`、`user_agent`、`mirrors`（`\n` 分隔）、`require_checksum`、`timeout_ms`、`segments`（默认 1；`0`=自适应，`1`=关闭，`2..16`=固定；负值等非法值安全回退 `1`）、`adaptive_segments_unmetered_only`（默认 `true`，仅 `segments=0` 生效）；output：`apk_path`、`failure`（**固定字符串编码**，见下）。不保留 `installed_already`：目标版本已安装时 Worker 返回 `Result.success()` 且无 `apk_path`，Manager 按 SUCCEEDED + 无 apkPath 清理。
 - 进度通知（前台服务/通知栏）是 Android 实现细节：`AndroidUpdateNotifier` 可提供 `progressNotification()/notifyProgress()/cancelProgress()` 等 public 方法供 Worker 使用，**不要求** core 的 `UpdateNotifier` 接口包含它们。
 - `UpdateDownloadContract.encodeUpdateFailure/decodeUpdateFailure` 使用**固定字符串**（不受 R8/
   混淆影响）：Http 为 `Http:<code>:<rateLimited>`，其余为与失败名一致的稳定字符串

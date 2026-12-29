@@ -811,6 +811,7 @@ class UpdateManager(
                             requireChecksum = config.requireChecksum,
                             timeoutMs = config.downloadTimeoutMs,
                             segments = config.downloadSegments,
+                            adaptiveSegmentsUnmeteredOnly = config.adaptiveSegmentsUnmeteredOnly,
                         ),
                     ) { id ->
                         boundWorkId = id

@@ -54,7 +54,9 @@ class ReleaseKiteDownloadWorker(
             ?: return Result.failure(failureData(UpdateFailure.Parse))
         // 回归 4c2a56c：约束会让任务长期停留在 ENQUEUED（UI 显示 0% 且不可取消），
         // 改为 Worker 内网络预检——无网络立即失败，交给 Manager 展示可重试失败态。
-        if (!hasInternet(applicationContext)) {
+        // 0.6.0：网络能力在任务开始时只取一次快照（互联网/非计量/下行带宽估计一致）。
+        val network = networkStatus(applicationContext)
+        if (!network.hasInternet) {
             return Result.failure(failureData(UpdateFailure.Network))
         }
         if (request.info.apkUrl.isBlank()) {
@@ -83,28 +85,19 @@ class ReleaseKiteDownloadWorker(
         val targetDir = ReleaseKitePaths.updatesDir(context)
         val downloadedBytes = AtomicLong(0L)
         val totalBytes = AtomicLong(-1L)
+        // 首个 onProgress 可能是续传已有字节：由 sampler 记录基线，避免把旧字节算进首秒速度。
+        val sampler = TransferSampler()
         return try {
             val file = coroutineScope {
                 // WorkManager.setProgress 是 suspend，而下载回调是同步的：
                 // 用独立 ticker 周期性上报进度 Data 与通知栏进度（源实现一致）。
                 val ticker = launch {
-                    var previousBytes = 0L
-                    var previousSampleAtMs = SystemClock.elapsedRealtime()
                     while (isActive) {
                         delay(NOTIFY_INTERVAL_MS)
                         val downloaded = downloadedBytes.get()
                         val total = totalBytes.get()
-                        val nowMs = SystemClock.elapsedRealtime()
-                        val metrics = estimateTransferMetrics(
-                            previousBytes = previousBytes,
-                            previousElapsedMs = previousSampleAtMs,
-                            currentBytes = downloaded,
-                            currentElapsedMs = nowMs,
-                            totalBytes = total,
-                        )
-                        previousBytes = downloaded
-                        previousSampleAtMs = nowMs
                         if (downloaded > 0L) {
+                            val metrics = sampler.sample(downloaded, SystemClock.elapsedRealtime(), total)
                             setProgress(
                                 workDataOf(
                                     UpdateDownloadContract.KEY_DOWNLOADED to downloaded,
@@ -119,7 +112,7 @@ class ReleaseKiteDownloadWorker(
                 }
                 try {
                     val download: suspend () -> File = {
-                        downloader(request).download(
+                        downloader(request, network).download(
                             info = request.info,
                             targetDir = targetDir,
                             filePrefix = request.filePrefix,
@@ -131,10 +124,11 @@ class ReleaseKiteDownloadWorker(
                             },
                             onProgress = { downloaded, total ->
                                 // 下载器内部已单调，Worker 再兜一层：回退/重试时进度只增不减。
-                                downloadedBytes.accumulateAndGet(downloaded) { current, next ->
+                                val current = downloadedBytes.accumulateAndGet(downloaded) { current, next ->
                                     maxOf(current, next)
                                 }
                                 totalBytes.set(total)
+                                sampler.markFirstProgress(current, SystemClock.elapsedRealtime())
                             },
                         )
                     }
@@ -175,7 +169,7 @@ class ReleaseKiteDownloadWorker(
      * Worker 可能在独立进程冷启动，拿不到门面持有的 config：
      * 用输入契约里的 repository/mirrors/requireChecksum 重建下载器配置。
      */
-    private fun downloader(request: DownloadRequest): HttpUpdateDownloader {
+    private fun downloader(request: DownloadRequest, network: NetworkStatus): HttpUpdateDownloader {
         val config = ReleaseKiteConfig(
             repository = request.repository,
             // 镜像通过构造参数显式传入，避免 config 的 https/末尾斜杠校验与 Worker 兜底冲突。
@@ -183,37 +177,43 @@ class ReleaseKiteDownloadWorker(
             requireChecksum = request.requireChecksum,
             userAgent = request.userAgent,
             downloadSegments = request.segments,
+            adaptiveSegmentsUnmeteredOnly = request.adaptiveSegmentsUnmeteredOnly,
         )
         return HttpUpdateDownloader(
             config = config,
             userAgent = request.userAgent,
             mirrorPrefixes = request.mirrors,
-            isUnmeteredNetwork = isUnmeteredNetwork(applicationContext),
-            throughputHintBytesPerSecond = downstreamBandwidthBytesPerSecond(applicationContext),
+            isUnmeteredNetwork = network.isUnmetered,
+            throughputHintBytesPerSecond = network.downstreamBandwidthBytesPerSecond,
         )
     }
 
-    private fun hasInternet(context: Context): Boolean {
-        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return true
-        val network = manager.activeNetwork ?: return false
-        val capabilities = manager.getNetworkCapabilities(network) ?: return false
-        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-    }
+    private data class NetworkStatus(
+        val hasInternet: Boolean,
+        val isUnmetered: Boolean,
+        val downstreamBandwidthBytesPerSecond: Long,
+    )
 
-    /** 0.6.0 自适应分片：仅非计量网络（Wi‑Fi/以太网）默认自动启用。 */
-    private fun isUnmeteredNetwork(context: Context): Boolean {
-        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return true
-        val network = manager.activeNetwork ?: return false
-        val capabilities = manager.getNetworkCapabilities(network) ?: return false
-        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-    }
-
-    /** 下行带宽估计（bytes/s）；设备/网络未提供时返回 0，交给文件大小策略兜底。 */
-    private fun downstreamBandwidthBytesPerSecond(context: Context): Long {
-        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return 0L
-        val network = manager.activeNetwork ?: return 0L
-        val capabilities = manager.getNetworkCapabilities(network) ?: return 0L
-        return capabilities.linkDownstreamBandwidthKbps.toLong() * 1024L / 8L
+    /**
+     * 一次读取当前活跃网络的能力快照：互联网可用性、是否非计量（Wi‑Fi/以太网）与下行带宽估计。
+     * 0.6.0 自适应分片按任务开始时的网络状态确定；下载中途网络切换不重新规划分片（下一次任务生效）。
+     */
+    private fun networkStatus(context: Context): NetworkStatus {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+            ?: return NetworkStatus(hasInternet = true, isUnmetered = true, downstreamBandwidthBytesPerSecond = 0L)
+        val network = manager.activeNetwork
+            ?: return NetworkStatus(hasInternet = false, isUnmetered = false, downstreamBandwidthBytesPerSecond = 0L)
+        val capabilities = manager.getNetworkCapabilities(network)
+            ?: return NetworkStatus(hasInternet = false, isUnmetered = false, downstreamBandwidthBytesPerSecond = 0L)
+        val hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        val isUnmetered = hasInternet &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        val bandwidth = if (hasInternet) {
+            capabilities.linkDownstreamBandwidthKbps.toLong() * 1024L / 8L
+        } else {
+            0L
+        }
+        return NetworkStatus(hasInternet, isUnmetered, bandwidth)
     }
 
     private fun foregroundInfo(notification: Notification): ForegroundInfo =

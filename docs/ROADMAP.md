@@ -11,7 +11,7 @@
 
 ## 0.6.0 当前迭代：下载体验
 
-**状态：M1 下载速度/ETA 与 M2 自适应分片/网络策略完成；M3 文档/门禁/发布待收尾；0.6.0 版本号/tag/Release 尚未开始。**
+**状态：M1 下载速度/ETA 与 M2 自适应分片/网络策略完成并完成复审修复；M3 文档/门禁/发布待收尾；0.6.0 版本号/tag/Release 尚未开始。**
 
 ### 目标
 
@@ -23,8 +23,8 @@
 | 编号 | 内容 | 状态 |
 |---|---|---|
 | D1 | **下载速度/ETA 观测与展示**：`UpdatePhase.Downloading` 与 `DownloadWorkState` 新增 `bytesPerSecond`/`etaSeconds`（默认 0/-1，兼容旧构造）；Worker 用单调时钟按 1s 采样并写入 WorkManager progress（`bytes_per_second`/`eta_seconds`）；Manager 透传；Compose 弹窗显示速度与剩余时间（未知 ETA 只显示速度）。 | [x] |
-| D2 | **自适应分片数与网络策略**：`downloadSegments=0` 自适应（1=关闭、2..16=固定优先）；按非计量网络、文件大小（1MiB 起 2..8 片）与下行带宽估计（慢网收缩 2/4 片）决定；`adaptiveSegmentsUnmeteredOnly` 默认仅 Wi‑Fi/非计量网络启用，计量网络回退单流；Worker 传网络/带宽提示，补策略与集成测试。 | [x] |
-| D3 | **单段重试/线路熔断复核**：验证自适应分片下 2 次有限重试与线路冷却协作，补逐段瞬时失败重试回归与文档。 | [x] |
+| D2 | **自适应分片数与网络策略**：`downloadSegments=0` 自适应（1=关闭、2..16=固定优先）；按非计量网络、文件大小（1MiB 起 2..8 片）与下行带宽估计（慢网收缩 2/4 片）决定；`adaptiveSegmentsUnmeteredOnly` 默认仅 Wi‑Fi/非计量网络启用，计量网络回退单流；Worker 以任务开始快照传网络/带宽提示与开关，补策略与集成测试。 | [x] |
+| D3 | **单段重试/线路熔断复核**：验证自适应分片下每段 2 次有限重试（每片最多 3 次请求）与重试耗尽后线路失败计数/冷却协作，补回归与文档。 | [x] |
 | D4 | **文档、全门禁与发布收尾**：CHANGELOG/TESTING/ARCHITECTURE/API_CONTRACT/README/网站同步，完整门禁与 CI。 | [ ] |
 
 ### Should（争取，不阻塞）
@@ -69,6 +69,16 @@
   三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验）；M3 文档/
   发布待收尾。提交 `225ac73` 已推送 main；CI `52366912726`（首次 attempt 因 Robolectric 依赖下载
   `IOException` 失败，重跑 attempt 2 success）与 Docs site `52366912717` success。
+- **2026-12-29（0.6.0 M1/M2 复审修复）**：修复 `adaptiveSegmentsUnmeteredOnly` 未透传到
+  `DownloadRequest`/Worker input 导致 Android 路径恒为 true；开关经 `adaptive_segments_unmetered_only`
+  默认 true 透传并补契约往返测试；`adaptiveSegmentsUnmeteredOnly` 与 `DownloadWorkState` 速度/ETA
+  字段移到构造器末尾保持位置参数兼容；Worker 合并为任务开始时一次网络快照（互联网/非计量/下行带宽
+  估计一致，下载中切换网络仅下次任务生效）；契约负值段数安全回退 1（不误开自适应），补 0 自适应与
+  越界回退测试；`formatSpeed`/`formatEta` 用于弹窗展示并补中英文 UI 断言；D3 补自适应分片每段重试
+  上限 2 与重试耗尽后线路失败计数/6h 冷却断言；Worker 用 `TransferSampler` 以首个进度为采样基线，
+  避免续传旧字节虚增首秒速度并补纯 JVM 测试；同步 API_CONTRACT/INTEGRATION/ARCHITECTURE/api-usage
+  文档。测试 314 例（core 185 / Android 48 / Compose 81）。本地完整门禁通过（三模块 314 例、sample
+  Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验）。
 
 ## 0.5.2 交付守卫补全（已发布）
 

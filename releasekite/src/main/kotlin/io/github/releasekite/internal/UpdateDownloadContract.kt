@@ -37,6 +37,7 @@ object UpdateDownloadContract {
     const val KEY_REQUIRE_CHECKSUM = "require_checksum"
     const val KEY_TIMEOUT_MS = "timeout_ms"
     const val KEY_SEGMENTS = "segments"
+    const val KEY_ADAPTIVE_SEGMENTS_UNMETERED_ONLY = "adaptive_segments_unmetered_only"
 
     /** WorkManager 进度 Data（仅供 observe() 映射 RUNNING 进度，非持久化输出）。 */
     const val KEY_DOWNLOADED = "downloaded"
@@ -114,6 +115,7 @@ object UpdateDownloadContract {
         .putBoolean(KEY_REQUIRE_CHECKSUM, request.requireChecksum)
         .putLong(KEY_TIMEOUT_MS, request.timeoutMs)
         .putInt(KEY_SEGMENTS, request.segments)
+        .putBoolean(KEY_ADAPTIVE_SEGMENTS_UNMETERED_ONLY, request.adaptiveSegmentsUnmeteredOnly)
         .build()
 
     /** WorkManager 输入 Data → [DownloadRequest]；`version` 缺失视为非法任务数据返回 null。 */
@@ -146,8 +148,15 @@ object UpdateDownloadContract {
                 .orEmpty(),
             requireChecksum = input.getBoolean(KEY_REQUIRE_CHECKSUM, true),
             timeoutMs = input.getLong(KEY_TIMEOUT_MS, UpdateDefaults.DOWNLOAD_TIMEOUT_MS),
-            segments = input.getInt(KEY_SEGMENTS, 1).coerceIn(0, UpdateDefaults.MAX_DOWNLOAD_SEGMENTS),
+            segments = parseSegments(input.getInt(KEY_SEGMENTS, 1)),
+            adaptiveSegmentsUnmeteredOnly = input.getBoolean(KEY_ADAPTIVE_SEGMENTS_UNMETERED_ONLY, true),
         )
+    }
+
+    /** 非法/越界输入安全回退：0=自适应；其余按旧的 1..MAX 钳制（负值回退 1=关闭，避免误开并发）。 */
+    private fun parseSegments(raw: Int): Int = when {
+        raw == 0 -> 0
+        else -> raw.coerceIn(1, UpdateDefaults.MAX_DOWNLOAD_SEGMENTS)
     }
 
     private const val DEFAULT_REPOSITORY = "releasekite/releasekite"
