@@ -9,7 +9,12 @@ import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULES = {"releasekite-core": "jar", "releasekite": "aar", "releasekite-compose": "aar"}
+MODULES = {
+    "releasekite-core": "jar",
+    "releasekite": "aar",
+    "releasekite-compose": "aar",
+    "releasekite-source-gitea": "jar",
+}
 
 
 class PublishWorkflowTest(unittest.TestCase):
@@ -66,7 +71,10 @@ sys.exit(json.loads((p / "state.json").read_text())["gradle_exit"])
     def test_publish_only_missing_modules_after_partial_success(self):
         result, tasks = self.run_workflow({"releasekite-core-0.1.0.pom": "200", "releasekite-core-0.1.0.jar": "200"})
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertEqual([f":{m}:publishReleasePublicationToGitHubPackagesRepository" for m in ("releasekite", "releasekite-compose")], tasks)
+        self.assertEqual(
+            [f":{m}:publishReleasePublicationToGitHubPackagesRepository" for m in ("releasekite", "releasekite-compose", "releasekite-source-gitea")],
+            tasks,
+        )
 
     def test_incomplete_module_aborts_before_any_upload(self):
         for module, binary in MODULES.items():
@@ -94,7 +102,7 @@ sys.exit(json.loads((p / "state.json").read_text())["gradle_exit"])
         result, tasks = self.run_workflow(after={"releasekite-core-0.1.0.jar": "404"})
         self.assertNotEqual(0, result.returncode)
         self.assertIn("Published artifact unavailable", result.stdout)
-        self.assertEqual(3, len(tasks))
+        self.assertEqual(4, len(tasks))
 
     def test_gradle_failure_is_propagated(self):
         result, _ = self.run_workflow(gradle_exit=17)

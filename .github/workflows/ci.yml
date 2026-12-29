@@ -80,7 +80,8 @@ jobs:
           ./gradlew --no-daemon --stacktrace \
             :releasekite-core:test \
             :releasekite:testDebugUnitTest \
-            :releasekite-compose:testDebugUnitTest
+            :releasekite-compose:testDebugUnitTest \
+            :releasekite-source-gitea:test
 
       - name: Debug sample build
         run: ./gradlew --no-daemon --stacktrace :sample:assembleDebug
@@ -98,6 +99,7 @@ jobs:
           ./gradlew --no-daemon --stacktrace \
             :releasekite:assembleRelease \
             :releasekite-compose:assembleRelease \
+            :releasekite-source-gitea:jar \
             :sample:assembleRelease
 
       - name: Release lint
@@ -113,7 +115,8 @@ jobs:
           ./gradlew --no-daemon --stacktrace \
             :releasekite-core:publishToMavenLocal \
             :releasekite:publishToMavenLocal \
-            :releasekite-compose:publishToMavenLocal
+            :releasekite-compose:publishToMavenLocal \
+            :releasekite-source-gitea:publishToMavenLocal
 
       # 发布物消费端冒烟：独立最小 Compose App 仅通过 mavenLocal 坐标依赖，R8 minify+shrink
       # 构建 release；验证 POM/Gradle metadata、Compose api scope 与 consumer ProGuard 规则。

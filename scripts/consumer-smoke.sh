@@ -3,7 +3,7 @@
 # ReleaseKite consumer smoke test
 #
 # 目的：验证「发布产物」而不是源码工程：
-#   1) ./gradlew publishToMavenLocal 产出三个模块；
+#   1) ./gradlew publishToMavenLocal 产出四个模块；
 #   2) 一个独立的最小 Compose App 仅通过 mavenLocal 坐标消费
 #      <GROUP>:releasekite-compose:<VERSION>（GROUP/VERSION 读取 gradle.properties）；
 #   3) 该 App 以 R8 minify + shrinkResources 构建 release，验证 POM/Gradle
@@ -103,6 +103,7 @@ kotlin {
 dependencies {
     // 被测发布物：只从 mavenLocal 取 AAR/POM，不使用 project(":...")。
     implementation("$GROUP:releasekite-compose:$VERSION")
+    implementation("$GROUP:releasekite-source-gitea:$VERSION")
 
     // 一个真实 Compose 宿主自身的依赖（BOM + 编译所需 Compose 栈）。
     implementation(platform("androidx.compose:compose-bom:2026.06.01"))
@@ -141,13 +142,19 @@ package io.github.releasekite.consumer
 import android.app.Application
 import io.github.releasekite.ReleaseKite
 import io.github.releasekite.core.ReleaseKiteConfig
+import io.github.releasekite.gitea.GiteaUpdateSource
 
 class ConsumerApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        val config = ReleaseKiteConfig(repository = "octocat/Hello-World")
         ReleaseKite.initialize(
             context = this,
-            config = ReleaseKiteConfig(repository = "octocat/Hello-World"),
+            config = config,
+            updateSource = GiteaUpdateSource(
+                baseUrl = "https://gitea.example.com",
+                config = config,
+            ),
         )
     }
 }

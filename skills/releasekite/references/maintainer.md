@@ -9,6 +9,7 @@
 releasekite-core/     纯 JVM：版本/策略/灰度/状态机/下载器
 releasekite/          Android 适配：WorkManager/安装/通知/SharedPreferences
 releasekite-compose/  Compose UI：Host/弹窗/设置行/设置区
+releasekite-source-gitea/ 可选纯 JVM：Gitea API v1 Release 发现源
 sample/               可运行示例（metadata 默认关闭，避免演示 App 被强制锁死）
 samples/              宿主发布模板（release.yml / release-policy.json）
 docs/                 canonical 文档（API/接入/发布/安全/测试）
@@ -34,14 +35,14 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ## 3. 门禁命令
 
 ```bash
-# 三个模块单测（core 纯 JVM；android/compose Robolectric）
-./gradlew :releasekite-core:test :releasekite:testDebugUnitTest :releasekite-compose:testDebugUnitTest
+# 四个模块单测（core/gitea 纯 JVM；android/compose Robolectric）
+./gradlew :releasekite-core:test :releasekite:testDebugUnitTest :releasekite-compose:testDebugUnitTest :releasekite-source-gitea:test
 
 # Debug 示例
 ./gradlew :sample:assembleDebug
 
 # Release 门禁：库 AAR + sample R8/minify + resource shrink
-./gradlew :releasekite:assembleRelease :releasekite-compose:assembleRelease :sample:assembleRelease
+./gradlew :releasekite:assembleRelease :releasekite-compose:assembleRelease :releasekite-source-gitea:jar :sample:assembleRelease
 
 # lint（Debug + Release；error 级阻断）
 ./gradlew :releasekite:lintDebug :releasekite-compose:lintDebug :sample:lintDebug \
@@ -49,7 +50,7 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 
 # 发布到 Maven Local（坐标/产物）
 ./gradlew :releasekite-core:publishToMavenLocal :releasekite:publishToMavenLocal \
-          :releasekite-compose:publishToMavenLocal
+          :releasekite-compose:publishToMavenLocal :releasekite-source-gitea:publishToMavenLocal
 
 # 独立 consumer（mavenLocal AAR + R8）与发布元数据测试
 bash scripts/consumer-smoke.sh
@@ -87,19 +88,19 @@ python3 scripts/test-skills.py
 ### JitPack
 
 1. `VERSION_NAME` 更新并提交；
-2. 打 tag：`git tag v0.9.1 && git push origin v0.9.1`；
+2. 打 tag：`git tag v0.10.0 && git push origin v0.10.0`；
 3. JitPack 首次请求 tag 时构建；坐标：
-   `com.github.IAmKings.ReleaseKite:<module>:v0.9.1`；
+   `com.github.IAmKings.ReleaseKite:<module>:v0.10.0`；
 4. 用独立 consumer 验证，不只看 JitPack 页面绿。
 
 ### GitHub Packages
 
 `.github/workflows/publish-github-packages.yml` 在 `workflow_dispatch` 或 Release published 时：
 
-- 用 `GITHUB_TOKEN`（`packages: write`）发布三个模块到
+- 用 `GITHUB_TOKEN`（`packages: write`）发布四个模块到
   `https://maven.pkg.github.com/IAmKings/ReleaseKite`；
 - 版本不可覆盖（409）；同版本已存在时跳过重发并验证制品；
-- 消费端需要 `read:packages` token，artifact 版本是 `0.9.1`（不带 `v`）。
+- 消费端需要 `read:packages` token，artifact 版本是 `0.10.0`（不带 `v`）。
 
 ### Maven Central
 

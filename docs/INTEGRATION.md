@@ -32,7 +32,7 @@ dependencyResolutionManagement {
 dependencies {
     // JitPack 多模块坐标：com.github.IAmKings.ReleaseKite:<module>:<tag>
     // Compose UI + Android 适配层 + core（api 传递依赖，一步到位）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.1")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.0")
 
     // 宿主自己的 Compose 栈（库仅 api 暴露 compose-ui/ui-graphics；
     // BOM/material3/activity-compose 等由宿主按自己的 Compose 版本声明）
@@ -44,24 +44,26 @@ dependencies {
 ```
 
 > **坐标说明**：本仓库 JitPack 坐标为 `com.github.IAmKings.ReleaseKite:<module>:<tag>`
-> （tag 如 `v0.9.1`）；根工程本身不发布制品，不要依赖
+> （tag 如 `v0.10.0`）；根工程本身不发布制品，不要依赖
 > `com.github.IAmKings:ReleaseKite`。
 >
 > 只需要部分模块时使用同样的坐标格式：
 >
 > ```kotlin
 > // Android 适配层（无 Compose UI）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.9.1")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.10.0")
 > // 纯 JVM 引擎（自建平台适配/工具）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.9.1")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.10.0")
+> // Gitea 可选源（仅需要 Gitea 时加，0.10.0）
+> implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.10.0")
 > ```
 >
 > 本地验证/离线场景用 `./gradlew publishToMavenLocal` 发布后走 `mavenLocal()`，
-> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.9.1`（见 §1.2）。
+> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.0`（见 §1.2）。
 
 ### 1.2 本地 Maven 仓库 / GitHub Packages
 
-本仓库的发布配置（`gradle/publishing.gradle.kts`）会把三个模块发布到 Maven Local：
+本仓库的发布配置（`gradle/publishing.gradle.kts`）会把四个库模块（含可选 `releasekite-source-gitea`）发布到 Maven Local：
 
 ```bash
 ./gradlew publishToMavenLocal
@@ -73,8 +75,8 @@ repositories { mavenLocal() }
 
 // app/build.gradle.kts
 dependencies {
-    // mavenLocal artifact 版本为 0.9.1（不带 v；JitPack tag 为 v0.9.1）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.9.1")
+    // mavenLocal artifact 版本为 0.10.0（不带 v；JitPack tag 为 v0.10.0）
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.0")
 }
 ```
 
@@ -96,8 +98,8 @@ repositories {
     }
 }
 
-// app/build.gradle.kts（GitHub Packages artifact 版本 0.9.1）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.9.1")
+// app/build.gradle.kts（GitHub Packages artifact 版本 0.10.0）
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.0")
 ```
 
 若依赖解析报 `401 Unauthorized`，先确认 token 带 `read:packages`（组织包还需检查包的可见性）；
@@ -225,6 +227,48 @@ ReleaseKite.initialize(
 - 完整示例、鉴权源说明与校验工具见
   [`samples/custom-source/README.md`](https://github.com/IAmKings/ReleaseKite/blob/main/samples/custom-source/README.md) 与
   [`scripts/validate-custom-source.py`](https://github.com/IAmKings/ReleaseKite/blob/main/scripts/validate-custom-source.py)。
+
+
+### 2.2 Gitea 可选源（0.10.0）
+
+使用 Gitea（含自托管实例）作为版本源时，单独引入纯 JVM 可选模块：
+
+```kotlin
+// app/build.gradle.kts
+implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.10.0")
+```
+
+```kotlin
+val config = ReleaseKiteConfig(
+    repository = "owner/repo",
+    // 公共/预签名资产走内置下载器时必须列出 Gitea/资产 HTTPS host
+    downloadHostAllowlist = setOf("gitea.example.com"),
+)
+
+ReleaseKite.initialize(
+    context = this,
+    config = config,
+    updateSource = GiteaUpdateSource(
+        baseUrl = "https://gitea.example.com",
+        config = config,
+        // 公共仓库可省略；私有仓库从安全存储/刷新逻辑读取，不写进 config/日志
+        tokenProvider = { secureStore.giteaToken },
+    ),
+)
+```
+
+- 查询端点：`GET {baseUrl}/api/v1/repos/{owner}/{repo}/releases/latest`（Stable）与
+  `GET {baseUrl}/api/v1/repos/{owner}/{repo}/releases?limit=N`（Beta，取非 draft 的最高 SemVer，
+  含 prerelease）；Gitea `latest` 若返回 draft/prerelease 按失败安全处理为 `NoRelease`；
+- 鉴权使用 `Authorization: token <token>`，仅首跳发送、重定向剥离，不持久化/不写日志；API 重定向
+  只允许同一 host；`tokenProvider` 抛出/返回空按无 token 处理（公共仓库可省略）；
+- 资产 URL 必须 HTTPS；单 release 只允许一个匹配 APK；校验值优先 Attachment `digest`（`sha256:<hex>`），
+  缺失时回退同前缀 `.sha256`，默认 `requireChecksum=true`；
+- 可选 `-update.json` 会由 `GiteaUpdateSource` 从受信 host（base host 或 `downloadHostAllowlist`）拉取并
+  合并 rollout/强制字段；仅在 base host 请求时附带 token；拉取/解析失败回退默认 100%/非强制；
+- 私有仓库的**资产下载**仍需鉴权头：请按 §2.1 的私有源路径注入自定义 `downloadScheduler`（下载器
+  `requestHeadersProvider` 返回 token）；Gitea 源自身的 token 只用于 API/metadata；
+- Gitee 当前仍无内置模块，作为后续候选记录在 ROADMAP；可通过自定义 `UpdateSource` 接入。
 
 ## 3. 挂载全局 UI（约 1 分钟）
 

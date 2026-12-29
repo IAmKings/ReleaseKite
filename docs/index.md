@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.9.1 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.10.0 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -58,9 +58,14 @@
 
     ---
 
-    `releasekite-core`（纯 JVM）、`releasekite`（Android）、`releasekite-compose`（UI）按需引入。
+    `releasekite-core`（纯 JVM）、`releasekite`（Android）、`releasekite-compose`（UI）、可选 `releasekite-source-gitea`（Gitea 源）按需引入。
 
 </div>
+
+## 0.10.0 亮点
+
+- 新增可选 `releasekite-source-gitea` 模块：`GiteaUpdateSource` 支持 Gitea API v1 stable/beta、draft/prerelease 过滤、可选 token、digest/`.sha256` 校验与 `-update.json` 合并。
+- Gitea 作为独立可选 artifact 发布，不改变默认 GitHub 源与零服务端用法；测试总数 392 例。
 
 ## 0.9.1 亮点
 
@@ -144,7 +149,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.0")
 ```
 
 ```kotlin
@@ -174,6 +179,7 @@ Box(Modifier.fillMaxSize()) {
 | `releasekite-compose` | Material3 更新弹窗、设置行/设置区、Host | 推荐；api 带入另外两层 |
 | `releasekite` | WorkManager 下载、安装、通知、存储 | 只要 Android 适配，UI 自绘 |
 | `releasekite-core` | 版本/策略/灰度/状态机/下载器 | 纯 JVM 或自建平台适配 |
+| `releasekite-source-gitea` | Gitea API v1 Release 发现源（可选，纯 JVM） | 使用 Gitea 作为版本源 |
 
 ## 发布侧
 

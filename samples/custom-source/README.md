@@ -124,6 +124,9 @@ ReleaseKite.initialize(
 
 ## Gitea / Gitee 说明
 
-0.9.0 没有内置 Gitea/Gitee `UpdateSource`；它们的 API/鉴权/Release 字段和资产 URL 与 GitHub 不完全相同，
-不能直接套用 GitHub parser。可以按路径 A/B 先自己实现 `UpdateSource`；可选源模块的立项与验收标准见
-[ROADMAP 后续候选评估项](../../docs/ROADMAP.md#后续候选评估项090-之后)。
+- **Gitea**：0.10.0 提供可选纯 JVM 模块 `releasekite-source-gitea`（`GiteaUpdateSource`），示例见
+  [`samples/gitea-source/README.md`](../gitea-source/README.md)；私有资产下载仍需按本文路径 B 注入
+  自定义 `downloadScheduler`。
+- **Gitee**：当前仍无内置适配器，其 API/鉴权/Release 字段和资产 URL 与 GitHub 不完全相同，可先按路径 A/B
+  自己实现 `UpdateSource`；可选模块列为后续候选（见
+  [ROADMAP 后续候选评估项](../../docs/ROADMAP.md#后续候选评估项090-之后)）。

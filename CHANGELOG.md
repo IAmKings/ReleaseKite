@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-30
+
+### Added
+
+- 新增可选纯 JVM 源模块 `releasekite-source-gitea`：`GiteaUpdateSource` 支持自托管 Gitea API v1 的
+  `releases/latest`（Stable）与 `releases?limit=N`（Beta 最高 SemVer，过滤 draft）、`Authorization: token`
+  可选鉴权（仅首跳、重定向剥离、不落盘/日志）、Attachment `digest`/`.sha256` 校验、可选 `-update.json`
+  合并（受信任 host、失败回退默认策略）；不进入默认 `releasekite-core`，不增加默认依赖。
+- 四模块发布/接入：JitPack 根 `install`、GitHub Packages workflow、CI、consumer smoke 与文档/示例均加入
+  `releasekite-source-gitea`；新增 `samples/gitea-source/README.md`；测试总数 **392 例**
+  （core 217 / Android 70 / Compose 99 / Gitea 6）。
+
 ## [0.9.1] - 2026-12-30
 
 ### Added

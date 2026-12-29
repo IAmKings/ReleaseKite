@@ -51,15 +51,16 @@ description: 处理 ReleaseKite 的接入、使用与发布：Android/Compose �
 | `releasekite-compose` | 需要现成更新弹窗/设置区（推荐；api 传递 `releasekite` + `releasekite-core`） |
 | `releasekite` | 只要 Android 适配（WorkManager/安装/通知/存储），UI 自绘 |
 | `releasekite-core` | 纯 JVM 引擎，自建平台适配或工具链使用 |
+| `releasekite-source-gitea` | 可选纯 JVM 源，使用 Gitea API v1（0.10.0；公共/预签名资产配合 downloadHostAllowlist） |
 
-当前版本：`v0.9.1`（JitPack tag）/ `0.9.1`（GitHub Packages artifact 版本）。
+当前版本：`v0.10.0`（JitPack tag）/ `0.10.0`（GitHub Packages artifact 版本）。
 
 ```kotlin
 // JitPack
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.0")
 
 // GitHub Packages（消费端需 read:packages token）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.9.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.0")
 ```
 
 环境：JDK 21、minSdk 24、compileSdk/targetSdk 36；`releasekite-compose` 通过 api 暴露 Compose BOM
@@ -78,6 +79,7 @@ implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.9.1")
 - [测试与验收](https://github.com/IAmKings/ReleaseKite/blob/main/docs/TESTING.md)
 - [宿主发布模板](https://github.com/IAmKings/ReleaseKite/blob/main/samples/github-workflows/release.yml)
 - [自定义源示例与校验工具](https://github.com/IAmKings/ReleaseKite/tree/main/samples/custom-source)
+- [Gitea 可选源示例](https://github.com/IAmKings/ReleaseKite/tree/main/samples/gitea-source)
 - [release-policy 示例](https://github.com/IAmKings/ReleaseKite/blob/main/samples/release-policy.json)
 - [可运行示例](https://github.com/IAmKings/ReleaseKite/tree/main/sample)
 

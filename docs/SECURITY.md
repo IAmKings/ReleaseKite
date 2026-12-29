@@ -34,6 +34,9 @@
     InputData、`ReleaseKiteConfig`、SharedPreferences 或日志；库不会记录或上传鉴权头；
   - 默认 GitHub 模式仍不注入任何 token、不带鉴权头；自定义 `UpdateSource` 的信任根、鉴权与隐私由
     宿主自行负责（本库仍执行 SHA-256、APK 包名/versionCode/签名校验）；
+  - 0.10.0 可选模块 `releasekite-source-gitea` 的 `GiteaUpdateSource` 使用 `Authorization: token <token>` 访问
+    Gitea API 与受信 metadata host，token 同样仅首跳发送、重定向剥离、不落盘/日志；资产下载仍按
+    `downloadHostAllowlist` 或自定义 `downloadScheduler` 执行；
 - **镜像威胁模型（默认 GitHub 模式）**：镜像前缀（如 `https://ghproxy.net/`）由宿主配置，镜像 host
   从前缀解析并校验；镜像只处理公开 Release 资产（URL 必须包含本仓库资产路径），镜像不能用于私有仓库；
   镜像被投毒时：API 提供 digest 的资产会被整文件 SHA-256 拒绝；若 Release 只有 `.sha256` 资产且

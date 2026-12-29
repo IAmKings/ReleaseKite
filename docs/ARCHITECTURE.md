@@ -7,7 +7,7 @@
 
 ReleaseKite 是从 [ZhiBox](https://github.com/IAmKings/ZhiBox) 中抽取的可复用 Android
 应用内更新库：以 **GitHub Release 为版本源**，提供「检查 → 更新弹窗 → 下载 → 校验 →
-系统安装器」全链路，并支持后台下载、通知、Beta 通道、灰度分桶与强制更新。
+系统安装器」全链路，并支持后台下载、通知、Beta 通道、灰度分桶与强制更新；0.10.0 起提供可选纯 JVM 模块 `releasekite-source-gitea` 接入 Gitea。
 
 明确**不做**的事：
 
@@ -23,6 +23,8 @@ sample（:sample，io.github.releasekite.sample）
   └── releasekite-compose（:releasekite-compose，Compose UI）
         └── releasekite（:releasekite，Android 适配层）
               └── releasekite-core（:releasekite-core，纯 JVM 领域层）
+
+releasekite-source-gitea（可选纯 JVM 模块，仅依赖 releasekite-core）
 ```
 
 | 模块 | 包 | 类型 | 职责 |
@@ -30,6 +32,7 @@ sample（:sample，io.github.releasekite.sample）
 | `releasekite-core` | `io.github.releasekite.core` | Kotlin/JVM（无 Android 依赖） | 版本比较、模型、解析、状态机、策略/灰度/线路、下载与校验逻辑 |
 | `releasekite` | `io.github.releasekite` / `io.github.releasekite.internal` | Android Library | `ReleaseKite` 门面、WorkManager 调度、SharedPreferences 存储、通知、APK 校验、系统安装器、FileProvider |
 | `releasekite-compose` | `io.github.releasekite.compose` | Android Library（Compose） | 更新弹窗、更新行、设置区；双语资源；无业务逻辑 |
+| `releasekite-source-gitea` | `io.github.releasekite.gitea` | Kotlin/JVM（可选，无 Android 依赖） | 0.10.0 Gitea API v1 Release 发现源 `GiteaUpdateSource`；不进入默认依赖图 |
 | `sample` | `io.github.releasekite.sample` | Android App | 可运行示例 + fake 状态 UI 走查 |
 
 依赖是**单向**的：`core` 不依赖 `releasekite`/`compose`；`releasekite` 不依赖 Compose；
@@ -240,12 +243,12 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 292 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 298 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
    Host 生命周期/多分片下载/取消断连（含建连、响应头与源 body）/并发 Mock 服务端/单入口
    reducer/ETag 条件请求与 304 元数据刷新/ETag 仅首跳与缓存接受后提交/交付守卫与迟到 workId
    隔离/待安装恢复与安装器挂起窗口 token 复验/下载速度与 ETA 采样/自适应分片策略等），当前总计
-   **386**（core 217 / Android 70 / Compose 99）。
+   **392**（core 217 / Android 70 / Compose 99 / Gitea 6）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/

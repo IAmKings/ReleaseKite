@@ -66,4 +66,5 @@ rootProject.name = "ReleaseKite"
 include(":releasekite-core")
 include(":releasekite")
 include(":releasekite-compose")
+include(":releasekite-source-gitea")
 include(":sample")

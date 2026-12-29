@@ -1,6 +1,6 @@
 name: Publish GitHub Packages
 
-# 把三个库模块发布到 GitHub Packages（Maven）。
+# 把四个库模块发布到 GitHub Packages（Maven）。
 # 触发：手动 workflow_dispatch，或 GitHub Release published。
 # 需要 packages: write；使用仓库自带 GITHUB_TOKEN，无需额外 Secrets。
 #
@@ -55,7 +55,7 @@ jobs:
           [ -n "$VERSION" ] && [ -n "$GROUP" ] || { echo "::error::Missing publication coordinates"; exit 1; }
           GROUP_PATH="${GROUP//./\/}"
           BASE="https://maven.pkg.github.com/${GITHUB_REPOSITORY}/${GROUP_PATH}"
-          modules=("releasekite-core:jar" "releasekite:aar" "releasekite-compose:aar")
+          modules=("releasekite-core:jar" "releasekite:aar" "releasekite-compose:aar" "releasekite-source-gitea:jar")
           tasks=()
 
           artifact_code() {

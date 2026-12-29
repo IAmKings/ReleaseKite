@@ -19,8 +19,9 @@
 | `releasekite-compose` | 推荐：需要现成更新弹窗、设置行/设置区；API 传递 `releasekite` + `releasekite-core` |
 | `releasekite` | 只要 Android 适配（WorkManager/下载/安装/通知/存储），UI 自绘 |
 | `releasekite-core` | 纯 JVM 引擎，自建平台适配/工具；不含 Android 实现 |
+| `releasekite-source-gitea` | 可选 Gitea API v1 源（0.10.0，仅使用 Gitea 时加；不替换其它模块） |
 
-三者不要同时重复声明；使用 `releasekite-compose` 时无需再手动加另外两个。
+前三个不要同时重复声明；使用 `releasekite-compose` 时无需再手动加 `releasekite`/`releasekite-core`；Gitea 源按需额外添加。
 
 ## 3. 添加仓库与依赖
 
@@ -36,7 +37,9 @@ dependencyResolutionManagement {
 
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.1")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.0")
+    // 仅使用 Gitea 源时额外添加
+    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.10.0")
 
     // 宿主自己的 Compose 栈（版本按宿主工程；BOM 可用宿主自己的覆盖库传递的约束）
     implementation(platform("androidx.compose:compose-bom:<宿主 BOM 版本>"))
@@ -46,7 +49,7 @@ dependencies {
 }
 ```
 
-GitHub Packages 备选（需要 `read:packages` token；artifact 版本 `0.9.1`）见
+GitHub Packages 备选（需要 `read:packages` token；artifact 版本 `0.10.0`）见
 [release-workflow.md](release-workflow.md) 的“GitHub Packages”一节；本地验证可先
 `./gradlew publishToMavenLocal` 后加 `mavenLocal()`。
 
@@ -90,8 +93,7 @@ class App : Application() {
   - 私有/鉴权源：在 `ReleaseKite.initialize(..., downloadScheduler = myScheduler)` 注入自定义
     `UpdateDownloadScheduler`/Worker，用 `HttpUpdateDownloader(allowedDownloadHosts = ..., requestHeadersProvider = ...)`
     下载；鉴权头仅每次尝试首跳发送、重定向剥离，token 不得写入 `DownloadRequest`/WorkManager Data/日志。
-  - `releasesApiBase` 仍只改变版本检查 API base，不自动放宽下载 host 白名单。Gitee/Gitea 当前未内置
-    适配器，可先实现自定义 `UpdateSource` + 上述下载配置/调度器；可选源模块列为后续候选（见 ROADMAP）。
+  - `releasesApiBase` 仍只改变版本检查 API base，不自动放宽下载 host 白名单。0.10.0 起 Gitea 提供可选纯 JVM 模块 `releasekite-source-gitea`：`GiteaUpdateSource(baseUrl, config, tokenProvider)` 负责 Gitea API v1 stable/beta、draft/prerelease 过滤、Attachment `digest`/`.sha256` 与受信 host `-update.json`；公共资产仍需 `downloadHostAllowlist`，私有资产需自定义 `downloadScheduler`；token（`Authorization: token`）仅首跳、重定向剥离。Gitee 仍无内置适配器，列为后续候选（见 ROADMAP）。
   - 完整示例与校验工具见 `samples/custom-source/README.md` 与 `scripts/validate-custom-source.py`；细节见
     [INTEGRATION §2.1](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#21-自定义更新源--私有-api-base050)。
 

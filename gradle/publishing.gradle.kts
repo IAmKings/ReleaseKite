@@ -14,6 +14,7 @@ val moduleDescription = when (project.name) {
     "releasekite-core" -> "ReleaseKite core: GitHub Release update engine, pure Kotlin/JVM."
     "releasekite" -> "ReleaseKite Android integration: WorkManager download, install, notifications, storage."
     "releasekite-compose" -> "ReleaseKite Compose UI: update dialog, settings row and settings section."
+    "releasekite-source-gitea" -> "ReleaseKite optional Gitea Release update source (pure Kotlin/JVM)."
     else -> "ReleaseKite module ${project.name}."
 }
 

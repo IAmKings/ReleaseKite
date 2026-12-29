@@ -1,13 +1,34 @@
 # ReleaseKite 路线图与发布计划
 
 > 本文件是最新已发布版本（0.9.1）与历史版本（0.9.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.9.1（审查修复与工具更新，已发布）**；最近更新：2026-12-30
+> 最新发布：**0.9.1（审查修复与工具更新，已发布）**；当前发布：**0.10.0（Gitea 可选源模块，发布收尾中）**；最近更新：2026-12-30
 >
 > **当前状态（2026-12-30）**：**0.9.1 已发布**（`VERSION_NAME=0.9.1`、tag `v0.9.1` → `334a5b4`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.9.1）；本地完整门禁通过（386 例），
-> CI `52578838655` / Docs `52578838704` / Packages `52578848232` 均 success（attempt 1）；GitHub Packages
-> 6 个 0.9.1 制品回读 200；JitPack 状态 `ok`（commit `334a5b4`，三模块），9 个制品回读 200；文档站显示
-> 「当前版本 v0.9.1」。0.9.0 发布记录保留在下方。
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.9.1）；0.10.0 Gitea 可选源模块已实现
+> （测试 392 例），版本/CHANGELOG/文档坐标已切 0.10.0；完整本地发布门禁通过（392 例），待 tag `v0.10.0`、
+> GitHub Release 与制品验证；详见下方「0.10.0 Gitea 可选源模块（发布收尾中）」。0.9.1 发布记录保留在下方。
+
+## 0.10.0 Gitea 可选源模块（发布收尾中）
+
+**状态：Gitea 可选源模块与四模块发布接线已实现，完整本地发布门禁通过（392 例）；版本/CHANGELOG/文档坐标已切 0.10.0，待 tag `v0.10.0`、GitHub Release 与制品验证。**
+
+- 新增纯 JVM 可选模块 `releasekite-source-gitea`（不进入默认 core/依赖图）：`GiteaUpdateSource` 支持
+  Gitea API v1 `releases/latest`（Stable）与 `releases?limit=N`（Beta 最高 SemVer、过滤 draft）、可选
+  `tokenProvider`（`Authorization: token` 仅首跳、重定向剥离、不落盘/日志）、Attachment
+  `digest`/`.sha256` 校验与受信 host `-update.json` 合并（失败回退默认策略）。
+- 发布/接入：`settings.gradle.kts`、根 `install`、`gradle/publishing.gradle.kts`、GitHub Packages workflow、
+  CI、consumer smoke 扩到四模块；新增 `samples/gitea-source/README.md`；INTEGRATION/API/ARCHITECTURE/
+  SECURITY/TESTING/README/docs site/skills 同步。
+- 测试：新增 `GiteaUpdateSourceTest` 6 例（Mock HTTPS：stable/beta、SemVer/draft、token 重定向剥离、
+  digest/`.sha256`、metadata 合并、错误映射）；测试总数 392（core 217 / Android 70 / Compose 99 / Gitea 6）。
+- 完整本地发布门禁通过：四模块 392 例（core 217 / Android 70 / Compose 99 / Gitea 6）、sample Debug/Release、三模块 Release、gitea jar、lint Debug+Release、四模块 publishToMavenLocal、consumer smoke、5 个 Python/工具校验。
+- [x] Gitea 可选模块与 6 例测试
+- [x] 四模块发布/CI/consumer smoke 接入
+- [x] Gitea 接入示例与文档/skills/ROADMAP 同步
+- [x] 0.10.0 完整本地发布门禁（392 例）通过
+- [ ] tag `v0.10.0`、GitHub Release 与制品验证
+
+## 0.9.1 审查修复与工具更新（已发布）
 
 ## 0.9.0 下载源扩展与网络策略（已发布）
 
@@ -57,7 +78,7 @@
 | 项 | 优先级 | 状态/决策 | 说明与验收方向 |
 |---|---|---|---|
 | 自定义源接入示例、校验工具、skill 同步 | P1 | **已完成（2026-12-30）** | 新增 `samples/custom-source/`（公共/预签名源示例、鉴权源指引、示例 JSON）与 `scripts/validate-custom-source.py`（manifest/APK/update.json 校验）；同步 `skills/releasekite/references/integration.md`；不改变库 API/版本 |
-| Gitea 可选源模块 `releasekite-source-gitea` | P1（自托管/国内替代优先） | **建议立项（0.10.0 候选）** | 独立可选模块，提供 `GiteaUpdateSource`：可配置 base URL、owner/repo、token；复用 0.9.0 host allowlist/鉴权下载能力；需用真实公开/私有 Gitea 实例验收，不进入默认 core |
+| Gitea 可选源模块 `releasekite-source-gitea` | P1（自托管/国内替代优先） | **已交付（0.10.0，发布收尾中）** | 独立可选模块 `GiteaUpdateSource`：可配置 base URL、owner/repo、token；复用 0.9.0 host allowlist/鉴权下载能力；不进入默认 core；见 0.10.0 章节 |
 | Gitee 可选源模块 `releasekite-source-gitee` | P2（视国内用户需求） | 待 API/鉴权验证后立项 | Gitee Release API/字段/限流/资产 URL 与 GitHub 不同，不能直接复用 GitHub parser；独立可选模块，先验证公开/私有仓库与 token 流程 |
 | Play In-App Updates 可选适配器 | P1（若服务 Google Play）；当前侧载定位为边界 | 待立项 | 独立可选模块/适配器（Play Core 不进入 core）；当前仍按 SECURITY 指引由宿主接入 Play 流程或注入 `UpdateInstaller` |
 | 后台周期检查/推送触发 | P2 | 候选 | 当前只有冷启动 `onAppEntered()` 节流检查与手动 `checkNow()`；需设计周期 Worker、通知与省电策略 |

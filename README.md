@@ -35,6 +35,16 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
 
+## 0.10.0 更新
+
+- **Gitea 可选源模块**：新增纯 JVM 可选模块 `releasekite-source-gitea`，提供 `GiteaUpdateSource`：
+  支持自托管 Gitea API v1（stable/beta、SemVer、draft/prerelease 过滤）、可选 `tokenProvider`
+  （`Authorization: token`，仅首跳、重定向剥离）、Attachment `digest`/`.sha256` 校验与可选
+  `-update.json` 合并；公共资产配置 `downloadHostAllowlist`，私有资产复用自定义鉴权下载调度器。
+- **接入与发布**：新增 `samples/gitea-source/README.md` 与 INTEGRATION/API/SECURITY/TESTING 文档；
+  JitPack/GitHub Packages/CI/consumer smoke 支持四模块发布；测试总数 **392 例**
+  （core 217 / Android 70 / Compose 99 / Gitea 6）。
+
 ## 0.9.1 更新
 
 - 修复 0.9.0 审查发现：补齐 SECURITY/ARCHITECTURE/skill 的 0.9.0 自定义源边界说明，修正自定义源示例的
@@ -170,7 +180,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.0")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -226,6 +236,7 @@ ReleaseKiteSettingsSection(manager = manager)  // 自动检查 / Beta / 线路�
 | `releasekite-compose` | Material3 更新弹窗、设置区、Host | 推荐；一步接入 UI |
 | `releasekite` | WorkManager 下载、安装、通知、存储 | 自绘 UI，只要 Android 适配 |
 | `releasekite-core` | 版本/策略/灰度/状态机/下载器 | 纯 JVM 或自建平台适配 |
+| `releasekite-source-gitea` | 可选 Gitea Release 发现源（纯 JVM，0.10.0） | 使用自托管/公共 Gitea 作为版本源 |
 
 ## 发布一个更新
 
@@ -251,7 +262,8 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 | [发布与资产](docs/RELEASE_PIPELINE.md) | 资产命名、Actions 模板、Beta/灰度/强制、镜像 |
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
-| [路线图](docs/ROADMAP.md) | 0.9.1 补丁更新、0.9.0 下载源扩展与网络策略、后续候选评估项与历史版本归档 |
+| [路线图](docs/ROADMAP.md) | 0.10.0 Gitea 可选源模块、0.9.1 补丁更新与历史版本归档 |
+| [Gitea 源示例](samples/gitea-source/README.md) | Gitea 可选源模块接入示例与鉴权边界 |
 | [自定义源示例](samples/custom-source/README.md) | 公共/私有更新源接入示例、校验工具与安全边界 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
 
@@ -260,12 +272,12 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 需要 JDK 21 和 Android SDK（compileSdk 36）：
 
 ```bash
-# 三个模块单测
-./gradlew :releasekite-core:test :releasekite:testDebugUnitTest :releasekite-compose:testDebugUnitTest
+# 四个模块单测
+./gradlew :releasekite-core:test :releasekite:testDebugUnitTest :releasekite-compose:testDebugUnitTest :releasekite-source-gitea:test
 
 # Debug 示例 + Release 门禁 + lint
 ./gradlew :sample:assembleDebug
-./gradlew :releasekite:assembleRelease :releasekite-compose:assembleRelease :sample:assembleRelease
+./gradlew :releasekite:assembleRelease :releasekite-compose:assembleRelease :releasekite-source-gitea:jar :sample:assembleRelease
 ./gradlew :releasekite:lintDebug :releasekite-compose:lintDebug :sample:lintDebug \
           :releasekite:lintRelease :releasekite-compose:lintRelease :sample:lintRelease
 ```
@@ -295,7 +307,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.9.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.0")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),

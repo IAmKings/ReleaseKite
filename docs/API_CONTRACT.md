@@ -746,21 +746,54 @@ data class ReleaseKiteDialogStyle(
   `io.github.releasekite.compose.ReleaseKiteTestTags` 是 **internal**，不是公开 API，
   宿主不要 import，需要时用字面量或在宿主测试中自建常量。
 
-## 4. 构建/测试命令
+## 4. `releasekite-source-gitea`（可选，0.10.0，包 `io.github.releasekite.gitea`）
+
+纯 JVM 可选模块，`api(project(":releasekite-core"))`，不进入默认依赖图；用于 Gitea API v1。
+
+```kotlin
+class GiteaUpdateSource(
+    baseUrl: String,                              // HTTPS；含可选路径前缀，不得带 query/fragment
+    config: ReleaseKiteConfig,                    // 复用 repository/apkAssetPattern/checksum/metadata/requireChecksum/userAgent/downloadHostAllowlist
+    tokenProvider: (() -> String?)? = null,        // 可选；Authorization: token <token>
+    openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+    perPage: Int = UpdateDefaults.RELEASES_PER_PAGE, // beta 列表 limit，1..100
+) : UpdateSource
+```
+
+- 端点：Stable `GET {baseUrl}/api/v1/repos/{owner}/{repo}/releases/latest`；Beta
+  `GET {baseUrl}/api/v1/repos/{owner}/{repo}/releases?limit=N`，取非 draft 的最高 SemVer（含 prerelease），
+  返回通道按 release.prerelease 标为 BETA/STABLE；
+- 鉴权：`tokenProvider` 非空时发送 `Authorization: token <token>`，仅首跳发送；重定向不转发 token，
+  且 API 重定向只允许同一 base host；token 不落盘、不日志；
+- 资产：`apkAssetPattern` 必须命中恰好一个 APK；`browser_download_url` 必须 `https://`；校验值优先
+  Attachment `digest`（`sha256:<hex>`），回退同前缀 `.sha256`；`requireChecksum=true` 且均无 → `NoChecksum`；
+- 元数据：若 `metadataAssetSuffix != null` 且存在 `-update.json` 资产，源从 `downloadHostAllowlist` +
+  base host 中的受信 HTTPS host 拉取并合并 `UpdateMetaParser`；仅 base host 附带 token；失败/坏 JSON
+  回退默认 100%/非强制，不阻断更新；
+- 错误映射：404 → `NoRelease`；403/429 → `Http(code, rateLimited=429 或 X-RateLimit-Remaining=0)`；
+  其他非 2xx → `Http(code)`；超时/IO → `Timeout`/`Network`；JSON/字段非法 → `Parse`；缺/多 APK →
+  `IncompleteRelease`；
+- 资产下载不在此模块内：公共/预签名资产由 `ReleaseKiteConfig.downloadHostAllowlist` 走内置 Worker；
+  私有资产需宿主注入 `downloadScheduler` + `HttpUpdateDownloader.requestHeadersProvider`；
+- 不实现 ETag/304 条件请求（后续可按需扩展）；`perPage` 仅取列表第一页（默认 10 条），需要更多候选时
+  可提高 `perPage`。
+
+## 5. 构建/测试命令
 
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ./gradlew :releasekite-core:test
 ./gradlew :releasekite:testDebugUnitTest
 ./gradlew :releasekite-compose:testDebugUnitTest
+./gradlew :releasekite-source-gitea:test
 ./gradlew :sample:assembleDebug
 # 发布门禁（CI 同款）
-./gradlew :releasekite:assembleRelease :releasekite-compose:assembleRelease :sample:assembleRelease
+./gradlew :releasekite:assembleRelease :releasekite-compose:assembleRelease :releasekite-source-gitea:jar :sample:assembleRelease
 ./gradlew :releasekite:lintRelease :releasekite-compose:lintRelease :sample:lintRelease
-./gradlew :releasekite-core:publishToMavenLocal :releasekite:publishToMavenLocal :releasekite-compose:publishToMavenLocal
+./gradlew :releasekite-core:publishToMavenLocal :releasekite:publishToMavenLocal :releasekite-compose:publishToMavenLocal :releasekite-source-gitea:publishToMavenLocal
 ```
 
-## 5. 文件所有权
+## 6. 文件所有权
 
 | owner | 写入范围 |
 |---|---|
