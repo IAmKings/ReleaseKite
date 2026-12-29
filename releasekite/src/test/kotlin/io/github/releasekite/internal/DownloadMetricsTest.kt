@@ -1,6 +1,7 @@
 package io.github.releasekite.internal
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** 0.6.0：下载速度/ETA 纯函数采样。 */
@@ -65,5 +66,18 @@ class DownloadMetricsTest {
 
         val complete = estimateTransferMetrics(0L, 0L, 2_000L, 1_000L, 2_000L)
         assertEquals(0L, complete.etaSeconds)
+    }
+
+    @Test
+    fun formatsNotificationSpeedAndEta() {
+        assertEquals("", formatSpeedForNotification(0L))
+        assertEquals("512 B/s", formatSpeedForNotification(512L))
+        assertEquals("1.5 KB/s", formatSpeedForNotification(1536L))
+        assertEquals("2.0 MB/s", formatSpeedForNotification(2L * 1024 * 1024))
+        assertEquals("1.0 GB/s", formatSpeedForNotification(1024L * 1024 * 1024))
+        assertEquals("45s", formatEtaForNotification(45L))
+        assertEquals("2m 5s", formatEtaForNotification(125L))
+        assertEquals("1h 2m", formatEtaForNotification(3720L))
+        assertNull(formatEtaForNotification(-1L))
     }
 }

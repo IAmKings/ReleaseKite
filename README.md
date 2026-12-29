@@ -35,6 +35,11 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
 
+## 0.6.1 更新
+
+- 通知栏下载进度展示速度与 ETA（未知 ETA 只显示速度，无有效样本保持原百分比文案），中英文资源同步。
+- Compose 更新行下载态展示速度/ETA；弹窗补充「正在准备下载…」与校验完整性和签名说明。
+
 ## 0.6.0 更新
 
 - **下载观测**：`UpdatePhase.Downloading` / `DownloadWorkState` 新增下载速度与 ETA；
@@ -85,7 +90,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.6.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.6.1")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -166,7 +171,7 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 | [发布与资产](docs/RELEASE_PIPELINE.md) | 资产命名、Actions 模板、Beta/灰度/强制、镜像 |
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
-| [路线图](docs/ROADMAP.md) | 0.6.0 下载体验、0.5.2 交付守卫与 0.5.0 归档 |
+| [路线图](docs/ROADMAP.md) | 0.6.1 通知文案补丁、0.6.0 下载体验与历史版本归档 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
 
 ## 构建与测试
@@ -209,7 +214,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.6.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.6.1")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),

@@ -337,6 +337,12 @@ private fun DownloadingContent(phase: UpdatePhase.Downloading) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    } else {
+        Text(
+            stringResource(R.string.releasekite_dialog_preparing_download),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     Text(
         stringResource(R.string.releasekite_dialog_downloading_hint),
@@ -349,6 +355,11 @@ private fun DownloadingContent(phase: UpdatePhase.Downloading) {
 @Composable
 private fun VerifyingContent() {
     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    Text(
+        stringResource(R.string.releasekite_dialog_verifying_detail),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     Text(
         stringResource(R.string.releasekite_dialog_verifying_hint),
         style = MaterialTheme.typography.bodySmall,

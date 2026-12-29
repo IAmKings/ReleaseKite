@@ -1,5 +1,7 @@
 package io.github.releasekite.internal
 
+import java.util.Locale
+
 /** 下载速度/ETA 采样结果（0 = 尚无有效速度；-1 = ETA 未知）。 */
 internal data class TransferMetrics(
     val bytesPerSecond: Long,
@@ -65,5 +67,35 @@ internal class TransferSampler {
         baselineBytes = currentBytes
         baselineAtMs = nowMs
         return metrics
+    }
+}
+
+/** 通知栏下载速度：0/负值返回空串；按 B/s、KB/s、MB/s、GB/s 自适应单位。 */
+internal fun formatSpeedForNotification(bytesPerSecond: Long): String {
+    if (bytesPerSecond <= 0L) return ""
+    val units = arrayOf("B/s", "KB/s", "MB/s", "GB/s")
+    var value = bytesPerSecond.toDouble()
+    var unit = 0
+    while (value >= 1024.0 && unit < units.lastIndex) {
+        value /= 1024.0
+        unit++
+    }
+    return if (unit == 0) {
+        "$bytesPerSecond B/s"
+    } else {
+        String.format(Locale.US, "%.1f %s", value, units[unit])
+    }
+}
+
+/** 通知栏剩余时间：负数/未知返回 null；格式 45s / 2m 5s / 1h 2m。 */
+internal fun formatEtaForNotification(etaSeconds: Long): String? {
+    if (etaSeconds < 0L) return null
+    val hours = etaSeconds / 3600L
+    val minutes = (etaSeconds % 3600L) / 60L
+    val seconds = etaSeconds % 60L
+    return when {
+        hours > 0L -> "${hours}h ${minutes}m"
+        minutes > 0L -> "${minutes}m ${seconds}s"
+        else -> "${seconds}s"
     }
 }

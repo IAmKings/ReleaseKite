@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.6.0 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.6.1 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -62,6 +62,11 @@
 
 </div>
 
+## 0.6.1 亮点
+
+- 通知栏与设置行同步展示下载速度/ETA，未知 ETA 只显示速度。
+- 更新弹窗补充准备下载提示与安装包完整性/签名校验说明，中英文资源同步。
+
 ## 0.6.0 亮点
 
 - 下载速度与 ETA 端到端观测：Worker 单调时钟采样、WorkManager progress 透传、Compose 弹窗展示。
@@ -97,7 +102,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.6.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.6.1")
 ```
 
 ```kotlin

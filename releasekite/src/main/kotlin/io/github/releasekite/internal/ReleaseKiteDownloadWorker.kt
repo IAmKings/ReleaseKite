@@ -106,7 +106,13 @@ class ReleaseKiteDownloadWorker(
                                     UpdateDownloadContract.KEY_ETA_SECONDS to metrics.etaSeconds,
                                 ),
                             )
-                            notifier.notifyProgress(request.info, downloaded, total)
+                            notifier.notifyProgress(
+                                request.info,
+                                downloaded,
+                                total,
+                                metrics.bytesPerSecond,
+                                metrics.etaSeconds,
+                            )
                         }
                     }
                 }

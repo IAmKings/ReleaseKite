@@ -5,6 +5,8 @@
     <string name="releasekite_notification_channel_desc">更新下载与安装提醒</string>
     <string name="releasekite_notification_progress_title">正在下载更新</string>
     <string name="releasekite_notification_progress_text">版本 %1$s · %2$d%%</string>
+    <string name="releasekite_notification_progress_text_speed">版本 %1$s · %2$d%% · %3$s</string>
+    <string name="releasekite_notification_progress_text_speed_eta">版本 %1$s · %2$d%% · %3$s · 剩余 %4$s</string>
     <string name="releasekite_notification_complete_title">更新已下载</string>
     <string name="releasekite_notification_complete_text">点击安装 %1$s</string>
 </resources>

@@ -53,6 +53,8 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
         info: UpdateInfo,
         downloadedBytes: Long,
         totalBytes: Long,
+        bytesPerSecond: Long = 0L,
+        etaSeconds: Long = -1L,
     ): Notification {
         prepare()
         val total = totalBytes.takeIf { it > 0 }
@@ -61,16 +63,34 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
         } else {
             0
         }
+        val speedText = formatSpeedForNotification(bytesPerSecond)
+        val etaText = formatEtaForNotification(etaSeconds)
+        val contentText = when {
+            speedText.isNotEmpty() && etaText != null -> appContext.getString(
+                R.string.releasekite_notification_progress_text_speed_eta,
+                info.versionName,
+                pct,
+                speedText,
+                etaText,
+            )
+
+            speedText.isNotEmpty() -> appContext.getString(
+                R.string.releasekite_notification_progress_text_speed,
+                info.versionName,
+                pct,
+                speedText,
+            )
+
+            else -> appContext.getString(
+                R.string.releasekite_notification_progress_text,
+                info.versionName,
+                pct,
+            )
+        }
         return NotificationCompat.Builder(appContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.releasekite_ic_notification)
             .setContentTitle(appContext.getString(R.string.releasekite_notification_progress_title))
-            .setContentText(
-                appContext.getString(
-                    R.string.releasekite_notification_progress_text,
-                    info.versionName,
-                    pct,
-                ),
-            )
+            .setContentText(contentText)
             .setProgress(100, pct, total == null)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
@@ -87,12 +107,24 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
      * 因此这里用 @SuppressLint 声明「已显式检查 + 已处理异常」，而不是把检查内联到 notify 紧邻处重复。
      */
     @SuppressLint("MissingPermission")
-    fun notifyProgress(info: UpdateInfo, downloadedBytes: Long, totalBytes: Long) {
+    fun notifyProgress(
+        info: UpdateInfo,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        bytesPerSecond: Long = 0L,
+        etaSeconds: Long = -1L,
+    ) {
         runCatching {
             if (!canPostNotifications()) return
             NotificationManagerCompat.from(appContext).notify(
                 PROGRESS_NOTIFICATION_ID,
-                progressNotification(info, downloadedBytes, totalBytes),
+                progressNotification(
+                    info,
+                    downloadedBytes,
+                    totalBytes,
+                    bytesPerSecond,
+                    etaSeconds,
+                ),
             )
         }
     }

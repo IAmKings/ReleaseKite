@@ -17,6 +17,8 @@
     <string name="releasekite_row_available">New version %1$s available</string>
     <string name="releasekite_row_rollout_pending">Version %1$s is rolling out (%2$d%%)</string>
     <string name="releasekite_row_downloading">Downloading %1$d%%</string>
+    <string name="releasekite_row_downloading_speed">Downloading %1$d%% · %2$s</string>
+    <string name="releasekite_row_downloading_speed_eta">Downloading %1$d%% · %2$s · ETA %3$s</string>
     <string name="releasekite_row_verifying">Verifying package…</string>
     <string name="releasekite_row_permission">Waiting for install permission</string>
     <string name="releasekite_row_install_not_completed">Installation not completed</string>
@@ -68,7 +70,9 @@
     <string name="releasekite_dialog_progress">%1$d%% · %2$s / %3$s</string>
     <string name="releasekite_dialog_progress_speed">%1$s · ETA %2$s</string>
     <string name="releasekite_dialog_size_unknown">Unknown size</string>
+    <string name="releasekite_dialog_preparing_download">Preparing download…</string>
     <string name="releasekite_dialog_downloading_hint">The system installer opens automatically when the download completes</string>
+    <string name="releasekite_dialog_verifying_detail">Checking package integrity and signature…</string>
     <string name="releasekite_dialog_verifying_hint">The system installer opens automatically after verification</string>
     <string name="releasekite_dialog_permission_message">Allow installing unknown apps to finish updating. Installation continues automatically when you return.</string>
     <string name="releasekite_dialog_install_not_completed_message">No new version was detected after returning from the installer. If the system asked to scan the app, update again and choose “Install anyway” instead of “Scan app”; Play Protect may otherwise block the installation.</string>

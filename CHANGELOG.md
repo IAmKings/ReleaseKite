@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-29
+
+### Added
+
+- 通知栏下载进度新增速度/ETA 展示：`AndroidUpdateNotifier.progressNotification()/notifyProgress()`
+  追加可选 `bytesPerSecond`/`etaSeconds` 参数（默认 0/-1，兼容旧调用）；未知 ETA 只显示速度，
+  无速度样本保持原有版本+百分比文案；中英文资源同步。
+- Compose 设置行下载态展示速度与 ETA（无 ETA 只显示速度）；下载弹窗在尚无速度样本时显示
+  「正在准备下载…」，校验态新增完整性与签名校验说明；同步中英文资源与 UI 断言。
+
 ## [0.6.0] - 2026-12-29
 
 ### Added

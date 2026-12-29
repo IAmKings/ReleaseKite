@@ -15,6 +15,8 @@
     <string name="releasekite_row_available">发现新版本 %1$s</string>
     <string name="releasekite_row_rollout_pending">新版本 %1$s 正在分批推送（%2$d%%）</string>
     <string name="releasekite_row_downloading">正在下载 %1$d%%</string>
+    <string name="releasekite_row_downloading_speed">正在下载 %1$d%% · %2$s</string>
+    <string name="releasekite_row_downloading_speed_eta">正在下载 %1$d%% · %2$s · 剩余 %3$s</string>
     <string name="releasekite_row_verifying">正在校验安装包…</string>
     <string name="releasekite_row_permission">等待安装权限</string>
     <string name="releasekite_row_install_not_completed">安装未完成</string>
@@ -66,7 +68,9 @@
     <string name="releasekite_dialog_progress">%1$d%% · %2$s / %3$s</string>
     <string name="releasekite_dialog_progress_speed">%1$s · 剩余 %2$s</string>
     <string name="releasekite_dialog_size_unknown">未知大小</string>
+    <string name="releasekite_dialog_preparing_download">正在准备下载…</string>
     <string name="releasekite_dialog_downloading_hint">下载完成后将自动打开系统安装界面</string>
+    <string name="releasekite_dialog_verifying_detail">正在校验安装包完整性与签名…</string>
     <string name="releasekite_dialog_verifying_hint">校验通过后将自动打开系统安装界面</string>
     <string name="releasekite_dialog_permission_message">系统需要你允许安装未知应用，才能完成更新。授权后返回应用会自动继续安装。</string>
     <string name="releasekite_dialog_install_not_completed_message">从安装界面返回后未检测到新版本。若系统提示「扫描应用」，请重新更新并在安装页选择「仍要安装 / 继续安装」，不要选择「扫描应用」，否则可能被 Play Protect 拦截。</string>

@@ -13,7 +13,7 @@
 | Compose UI | `releasekite-compose/src/test` | Robolectric + `createComposeRule` | 弹窗各 phase/按钮/取消规则/testTag、设置行、设置区、中英文案、格式化 |
 | 真机 | 宿主应用（或接入发布链路的 sample） | 人工 | 系统安装器、未知来源权限、通知、弱网/镜像、跨进程续传、OEM 差异 |
 
-## 2. 自动化矩阵（当前 314 个用例 = 94 个迁移 + 220 个新增）
+## 2. 自动化矩阵（当前 322 个用例 = 94 个迁移 + 228 个新增）
 
 ### 2.1 迁移用例（94，逐条对应 ZhiBox 行为，详见 [`MIGRATION_ZHIBOX.md`](MIGRATION_ZHIBOX.md)）
 
@@ -29,7 +29,7 @@
 | `:releasekite` `SharedPrefsUpdateStoreTest` | 2 | 缓存元数据 save→read 往返、旧缓存无 schema 标记未知、target prefs 独立绑定/恢复 |
 | `:releasekite-compose` `ReleaseKiteUpdateDialogTest` | 10 | 弹窗 5 态、强制/失败逃生、设置行状态、testTag、空 notes、按钮回调 |
 
-### 2.2 新增用例（220，ReleaseKite 泛化、加固与 UI 细节）
+### 2.2 新增用例（228，ReleaseKite 泛化、加固与 UI 细节）
 
 | 测试类 | 数量 | 覆盖 |
 |---|---|---|
@@ -37,7 +37,8 @@
 | `:releasekite-core` `InMemoryUpdateStoreTest` | 7 | 测试 store 的接口契约（默认值/可初始化/缓存时间/routeHealth 替换、按通道 ETag 与 clearCache 清理） |
 | `:releasekite-core` `SafeHttpClientTest` | 8 | 统一安全 HTTP：相对重定向、逐跳 host 白名单、Range/Accept/UA 头注入、镜像 host 归一化、最多 5 跳、304 不当作重定向、仅首跳校验器、初始请求专属头只发首跳（ETag 不随重定向） |
 | `:releasekite-core` `UpdateDeliveryGuardTest` | 4 | 0.5.1 交付守卫：delivery token 失效/单次交付/确认关窗/撤销、退休 workId 有界与更新 |
-| `:releasekite` `DownloadMetricsTest` | 5 | 0.6.0 下载速度/ETA 采样纯函数：速度与向上取整 ETA、未知总大小/空闲/回退/非正时间差、完成归零、续传首样本基线（旧字节不计入首秒速度） |
+| `:releasekite` `DownloadMetricsTest` | 6 | 0.6.0/0.6.1 下载速度/ETA 采样与通知格式化：速度与向上取整 ETA、未知总大小/空闲/回退/非正时间差、完成归零、续传首样本基线、速度/ETA 文案格式 |
+| `:releasekite` `AndroidUpdateNotifierTest` | 4 | 0.6.1 通知栏进度文案：速度+ETA、仅速度（未知 ETA）、无样本仅百分比、中文「剩余」文案 |
 | `:releasekite-core` `AdaptiveSegmentPolicyTest` | 3 | 0.6.0 自适应分片策略：文件大小分档、非计量网络默认、慢带宽收缩、未知带宽兜底 |
 | `:releasekite-core` `UpdateConfigGeneralizationTest` | 12 | 自定义 APK pattern/checksum/metadata 后缀、可选 checksum（大小校验）、自定义超时/间隔、UA/镜像透传 |
 | `:releasekite-core` `UpdateApiAndDownloaderTest` 新增部分 | 36 | 安全链负向、超时/取消语义、单链接多分片（重组/续传/回退/失效/重试/进度单调/清理/空间/只读目录）；0.5.0 新增并发服务端、真正并行分片、416/缺失/非法 `Content-Range` 回退单流、损坏分片重下、SHA 失败清理分段、慢速单流/分片取消断连、**建连/重定向/响应头阶段取消断连**、ETag `If-None-Match`/304 复用缓存、**304 后刷新 `-update.json`**、无缓存 304 失败、源 Release/元数据慢速响应体取消不吞成 Network/默认值、304 元数据失败回退默认 100%/非强制、ETag 仅在 Manager 接受新缓存后提交、0.6.0 自适应分片（非计量网络/大小/带宽估计、计量网络回退单流、逐段重试上限 2 与失败线路冷却） |
@@ -51,9 +52,9 @@
 | `:releasekite` `ReleaseKiteDownloadWorkerForegroundTest` | 3 | Android 12+ FGS 启动异常降级、不把通知失败误报成 Network、取消语义 |
 | `:releasekite` `ReleaseKiteForegroundTrackerTest` | 3 | 多 Activity 引用计数：A/B 重叠保持前台、全部 stop 后后台、clamp 不为负 |
 | `:releasekite-compose` `ReleaseKiteUpdateDialogTest` 新增部分 | 15 | testTag、空 notes 占位、无 publishedAt、按钮回调、失败文案全覆盖、安装未完成引导、下载速度/ETA 与仅速度分支 |
-| `:releasekite-compose` `ReleaseKiteUpdateRowTest` | 13 | 行内 phase 文案、下载/校验/待安装权限不可点、点击触发检查 |
+| `:releasekite-compose` `ReleaseKiteUpdateRowTest` | 15 | 行内 phase 文案、下载速度/ETA 与仅速度分支、下载/校验/待安装权限不可点、点击触发检查 |
 | `:releasekite-compose` `ReleaseKiteSettingsSectionTest` | 8 | 两个开关回调、Beta 隐藏、重置线路、线路健康文案 |
-| `:releasekite-compose` `ReleaseKiteUpdateDialogZhTest` | 12 | 中文资源：弹窗/强制/失败/权限/安装未完成/行/设置区、下载速度与「剩余」ETA |
+| `:releasekite-compose` `ReleaseKiteUpdateDialogZhTest` | 13 | 中文资源：弹窗/强制/失败/权限/安装未完成/行/设置区、下载速度与「剩余」ETA、校验详情、准备提示、设置行速度/ETA |
 | `:releasekite-compose` `ReleaseKiteFormattingTest` | 6 | 字节/日期/速度/ETA 格式化、进度百分比边界 |
 | `:releasekite-compose` `ReleaseKiteUpdateDialogCancellationTest` | 15 | 取消规则闭环：DialogProperties 语义、不可取消负向交互、可取消正相对照（返回键/点外部真实事件） |
 
@@ -220,12 +221,12 @@ CI（`.github/workflows/ci.yml`）在每次 push/PR 执行：JDK 21 + Android SD
 - **示例 demo 关闭元数据**：sample 的 `metadataAssetSuffix = null` 是防止 `0.0.1` 命中
   真实仓库 `minSupportedVersion` 而被强制锁死；真实接入不要照抄。
 
-## 6. 当前自动化基线（0.6.0）
+## 6. 当前自动化基线（0.6.1）
 
 - `:releasekite-core:test`：185 例（纯 JVM，秒级；0.5.x 基线 177 + 0.6.0 新增 8：M1 Manager 1 + M2 自适应策略 3、下载器集成 3、复审重试上限/冷却 1）
-- `:releasekite:testDebugUnitTest`：48 例（Robolectric/WorkManager；0.5.x 基线 41 + 0.6.0 新增 7：M1 DownloadMetrics 4、续传采样器 1 + M2/复审 Contract 2）
-- `:releasekite-compose:testDebugUnitTest`：81 例（Robolectric Compose，中英双语；0.5.x 基线 77 + 0.6.0 新增 4：格式化 1 + 弹窗英文 2 + 中文 1）；
-- 合计 314 例，0 失败为门禁。
+- `:releasekite:testDebugUnitTest`：53 例（Robolectric/WorkManager；0.5.x 基线 41 + 0.6.0 新增 7 + 0.6.1 新增 5：通知文案 4、通知格式化 1）
+- `:releasekite-compose:testDebugUnitTest`：84 例（Robolectric Compose，中英双语；0.5.x 基线 77 + 0.6.0 新增 4 + 0.6.1 新增 3：设置行英文 2 + 中文 1）；
+- 合计 322 例，0 失败为门禁。
 
 > 用例数随实现演进可能增加；以测试源码中的 `@Test` 计数与 CI 报告为准。
 

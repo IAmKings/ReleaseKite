@@ -90,6 +90,7 @@ class ReleaseKiteUpdateDialogTest {
         composeRule.onNodeWithText("Downloading update").assertExists()
         composeRule.onNodeWithText("50% · 35.0 MB / 70.0 MB").assertExists()
         composeRule.onNodeWithContentDescription("Update download progress").assertExists()
+        composeRule.onNodeWithText("Preparing download…").assertExists()
         composeRule.onNodeWithText("The system installer opens automatically when the download completes")
             .assertExists()
         composeRule.onNodeWithText("Update now").assertDoesNotExist()
@@ -128,6 +129,7 @@ class ReleaseKiteUpdateDialogTest {
     fun verifyingHasNoActionButtons() {
         render(UpdatePhase.Verifying(ReleaseKiteTestData.info()))
         composeRule.onNodeWithText("Verifying package").assertExists()
+        composeRule.onNodeWithText("Checking package integrity and signature…").assertExists()
         composeRule.onNodeWithText("The system installer opens automatically after verification")
             .assertExists()
         composeRule.onNodeWithText("Update now").assertDoesNotExist()

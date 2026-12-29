@@ -78,6 +78,7 @@ class ReleaseKiteUpdateDialogZhTest {
         )
         composeRule.onNodeWithText("正在下载更新").assertExists()
         composeRule.onNodeWithText("50% · 35.0 MB / 70.0 MB").assertExists()
+        composeRule.onNodeWithText("正在准备下载…").assertExists()
         composeRule.onNodeWithText("下载完成后将自动打开系统安装界面").assertExists()
         composeRule.onNodeWithTag(ReleaseKiteTestTags.UPDATE_NOW).assertDoesNotExist()
         composeRule.onNodeWithTag(ReleaseKiteTestTags.LATER).assertDoesNotExist()
@@ -87,6 +88,7 @@ class ReleaseKiteUpdateDialogZhTest {
     fun verifyingShowsChineseTexts() {
         render(UpdatePhase.Verifying(ReleaseKiteTestData.info()))
         composeRule.onNodeWithText("正在校验安装包").assertExists()
+        composeRule.onNodeWithText("正在校验安装包完整性与签名…").assertExists()
         composeRule.onNodeWithText("校验通过后将自动打开系统安装界面").assertExists()
         composeRule.onNodeWithTag(ReleaseKiteTestTags.RETRY).assertDoesNotExist()
     }
@@ -178,6 +180,28 @@ class ReleaseKiteUpdateDialogZhTest {
         composeRule.onNodeWithText("已是最新版本（0.1.6）").assertExists()
         composeRule.onNodeWithText("发现新版本 0.1.7").assertExists()
         composeRule.onNodeWithText("新版本 0.1.7 正在分批推送（35%）").assertExists()
+    }
+
+    @Test
+    fun updateRowShowsChineseSpeedAndEta() {
+        composeRule.setContent {
+            MaterialTheme {
+                ReleaseKiteUpdateRow(
+                    state = ReleaseKiteTestData.state(
+                        UpdatePhase.Downloading(
+                            ReleaseKiteTestData.info(),
+                            35L * 1024 * 1024,
+                            70L * 1024 * 1024,
+                            bytesPerSecond = 2L * 1024 * 1024,
+                            etaSeconds = 125L,
+                        ),
+                    ),
+                    onClick = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("正在下载 50% · 2.0 MB/s · 剩余 2m 5s").assertExists()
     }
 
     @Test

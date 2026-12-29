@@ -87,6 +87,34 @@ class ReleaseKiteUpdateRowTest {
     }
 
     @Test
+    fun downloadingShowsSpeedAndEtaInRow() {
+        render(
+            UpdatePhase.Downloading(
+                ReleaseKiteTestData.info(),
+                35L * 1024 * 1024,
+                70L * 1024 * 1024,
+                bytesPerSecond = 2L * 1024 * 1024,
+                etaSeconds = 125L,
+            ),
+        )
+        composeRule.onNodeWithText("Downloading 50% · 2.0 MB/s · ETA 2m 5s").assertExists()
+    }
+
+    @Test
+    fun downloadingShowsSpeedOnlyInRowWhenEtaUnknown() {
+        render(
+            UpdatePhase.Downloading(
+                ReleaseKiteTestData.info(),
+                35L * 1024 * 1024,
+                70L * 1024 * 1024,
+                bytesPerSecond = 2L * 1024 * 1024,
+                etaSeconds = -1L,
+            ),
+        )
+        composeRule.onNodeWithText("Downloading 50% · 2.0 MB/s").assertExists()
+    }
+
+    @Test
     fun verifyingIsNotClickable() {
         render(UpdatePhase.Verifying(ReleaseKiteTestData.info()))
         composeRule.onNodeWithText("Verifying package…").assertExists()

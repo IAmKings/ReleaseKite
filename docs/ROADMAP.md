@@ -1,13 +1,35 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新版本（0.6.0）与历史版本（0.5.2 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前版本：**0.6.0（下载体验，已发布）**；最近更新：2026-12-29
+> 本文件是最新版本（0.6.1）与历史版本（0.6.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 当前版本：**0.6.1（通知栏与文案补丁，发布收尾中）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：**0.6.0 已发布**：`VERSION_NAME=0.6.0`、tag `v0.6.0` → 提交 `3fb60e7`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.6.0 ；本地完整门禁通过（314 例），
-> CI `52427076575`、Docs site `52427076597`、Publish GitHub Packages `52427110061` 均 success（attempt 1）；
-> GitHub Packages 6 个 0.6.0 制品回读 200；JitPack 构建状态 `ok`（三模块 POM/module/jar/aar 共 9 个制品回读 200）；
-> 文档站已显示「当前版本 v0.6.0」。0.6.0 内容见下方。
+> **当前状态（2026-12-29）**：0.6.0 已发布（`VERSION_NAME=0.6.0`、tag `v0.6.0`、GitHub Release
+> https://github.com/IAmKings/ReleaseKite/releases/tag/v0.6.0 、314 例门禁通过、CI/Docs/Packages 均 success、
+> JitPack 9 个制品 200）；0.6.1 正在发布收尾（见下方「0.6.1」章节）。
+
+## 0.6.1 通知栏与文案补丁（发布收尾中）
+
+**状态：实现与测试完成（322 例），文档/版本坐标已切 0.6.1，待完整发布门禁、tag 与 Release。**
+
+### 范围
+
+| 编号 | 内容 | 状态 |
+|---|---|---|
+| P1 | **通知栏速度/ETA**：`AndroidUpdateNotifier.progressNotification()/notifyProgress()` 追加可选 `bytesPerSecond`/`etaSeconds`；Worker 透传采样结果；未知 ETA 只显示速度，无样本保持版本+百分比；中英文资源同步。 | [x] |
+| P2 | **Compose 设置行速度/ETA**：下载态展示速度与 ETA（无 ETA 只显示速度，无速度保持百分比）。 | [x] |
+| P3 | **Compose 更多文案**：弹窗下载态无速度样本显示「正在准备下载…」；校验态新增完整性与签名说明；中英文同步。 | [x] |
+| P4 | **测试、文档与发布收尾**：Android 通知/格式化测试、Compose 中英文 UI 测试；CHANGELOG/TESTING/ARCHITECTURE/API_CONTRACT/README/网站坐标同步；门禁、tag、Release 与制品验证。 | [ ] |
+
+### 明确不进 0.6.1
+
+- 暂停/恢复、限速、per-chunk 摘要、多源分片（继续作为 0.6.0 未做 Should，在后续版本评估）；
+- 0.7.0「安装与生态」功能（另立章节与里程碑）。
+
+### 0.6.1 进度记录
+
+- **2026-12-29**：实现通知栏速度/ETA 与 Compose 速度/格式化文案；新增 `AndroidUpdateNotifierTest` 4 例、
+  `DownloadMetricsTest` 格式化 1 例、`ReleaseKiteUpdateRowTest` 2 例、`ReleaseKiteUpdateDialogZhTest` 1 例；
+  三模块测试 322 例（core 185 / Android 53 / Compose 84）。
 
 ## 0.6.0 下载体验（已发布）
 
