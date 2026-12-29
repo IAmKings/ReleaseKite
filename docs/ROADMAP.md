@@ -1,15 +1,17 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新已发布版本（0.7.2）与当前迭代（0.8.0 规划）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.7.2（复审修复，已发布）**；当前迭代：**0.8.0（下载控制与限速，规划完成，待实施）**；最近更新：2026-12-29
+> 本文件是最新版本（0.8.0）与历史版本（0.7.2 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 当前版本：**0.8.0（下载控制与限速，已发布）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：0.7.2 已发布（`VERSION_NAME=0.7.2`、tag `v0.7.2` → `8ca59f8`，342 例门禁、
-> CI `52453814618` / Docs `52453814659` / Packages `52453821941` success、GitHub Packages 6 制品与 JitPack 9 制品 200）；
-> 0.8.0 已完成规划（目标、D1–D4、M0–M4、验收标准与任务树建立），尚未开始实现。
+> **当前状态（2026-12-29）**：**0.8.0 已发布**：`VERSION_NAME=0.8.0`、tag `v0.8.0` → 提交 `3e79e70`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.8.0 ；本地完整门禁通过（367 例），
+> CI `52482015547`、Docs site `52482015503`、Publish GitHub Packages `52482022387` 均 success（attempt 1）；
+> GitHub Packages 6 个 0.8.0 制品回读 200；JitPack 构建状态 `ok`，三模块 POM/module/jar/aar 共 9 个制品回读 200；
+> 文档站已显示「当前版本 v0.8.0」。0.7.2 发布记录保留在下方。
 
-## 0.8.0 当前迭代：下载控制与限速
+## 0.8.0 下载控制与限速（已发布）
 
-**状态：M0–M3 完成；M4 文档、真机冒烟、版本坐标与本地完整门禁已完成（2026-12-29，367 例），待 tag 与 Release。**
+**状态：0.8.0 已发布（2026-12-29）；D1–D4 / M0–M4 完成，367 例测试、完整发布门禁与真机冒烟通过。**
 
 ### 目标
 
@@ -25,7 +27,7 @@
 | D1 | **暂停/恢复状态机与持久化**：`UpdateManager` 新增 `pauseDownload()` / `resumeDownload()`；暂停时及时取消当前 Work 并保留 `.part`/`.segments`，以持久化暂停快照跨进程恢复；继续时重建下载任务并从已下载字节续传。`UpdatePhase.Downloading` 以可选 `paused` 字段表达暂停态（不新增 sealed 子类、不破坏既有构造器/when）；`UpdateStore` 增带默认实现的暂停快照读写，旧自定义 Store 无需改动；并发暂停/恢复/开始新下载/看门狗/迟到 WorkState 必须幂等且不误判为失败。 | [x] |
 | D2 | **全局下载限速**：`ReleaseKiteConfig` 末尾新增 `downloadMaxBytesPerSecond: Long = 0L`（0=不限速，负数构造时拒绝）；`DownloadRequest`/Worker input 契约透传 `max_bytes_per_second`（缺省 0）；core 实现单流/分片共享的令牌桶限速器（单调时钟、取消可中断、空闲无额外开销），`HttpUpdateDownloader` 对 APK 响应体按上限读取，多分片合计不超过配置上限；不限速时走原路径不增加延迟/分配。 | [x] |
 | D3 | **Compose 控制入口与文案**：暂停态弹窗/设置行展示「已暂停」与已下载字节/总大小；`ReleaseKiteActions` 末尾新增可选 `onPause`/`onResume`（默认 no-op，保持旧构造调用兼容），`ReleaseKiteHost` 接线 `manager.pauseDownload()/resumeDownload()`；中英文资源与可访问性文案同步；暂停状态不可被误当作错误/可取消关闭。 | [x] |
-| D4 | **文档、全门禁、真机验收与发布收尾**：CHANGELOG/API_CONTRACT/ARCHITECTURE/INTEGRATION/TESTING/README/网站/skill 坐标同步；完整门禁与 CI；真机验证暂停/恢复（保留 `.part`/分片进度）与限速行为；tag `v0.8.0`、GitHub Release、GitHub Packages 与 JitPack 制品验证。 | [ ] |
+| D4 | **文档、全门禁、真机验收与发布收尾**：CHANGELOG/API_CONTRACT/ARCHITECTURE/INTEGRATION/TESTING/README/网站/skill 坐标同步；完整门禁与 CI；真机验证暂停/恢复（保留 `.part`/分片进度）与限速行为；tag `v0.8.0`、GitHub Release、GitHub Packages 与 JitPack 制品验证。 | [x] |
 
 ### Should（争取，不阻塞）
 
@@ -72,7 +74,7 @@
 - [x] **M1 Core 暂停/恢复状态机与持久化**：D1 模型、Manager 动作、暂停快照存储、续传/并发回归测试。
 - [x] **M2 全局限速与 Worker/契约**：D2 限速器、单流/分片接入、Config/Request/Worker 契约与确定性测试。
 - [x] **M3 Compose 控制入口与文案**：D3 暂停态 UI、Actions/Host 接线、中英文与交互回归测试。
-- **M4 文档、全门禁、真机验收与发布收尾**：D4 文档同步、完整门禁、真机冒烟、tag `v0.8.0` 与发布验证。
+- [x] **M4 文档、全门禁、真机验收与发布收尾**：D4 文档同步、完整门禁、真机冒烟、tag `v0.8.0` 与发布验证。
 
 ### 0.8.0 进度记录
 
@@ -130,6 +132,12 @@
   - 版本与文档已切 0.8.0；完整本地发布门禁通过：三模块 367 例（core 208 / Android 64 / Compose 95）、
     sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验。
   - 待 tag `v0.8.0`、GitHub Release 与制品验证。
+- **2026-12-29（0.8.0 发布）**：`VERSION_NAME=0.8.0`、CHANGELOG `[0.8.0] - 2026-12-29`；README/文档站/
+  INTEGRATION/TESTING/skill 坐标切到 0.8.0 / v0.8.0；提交 `3e79e70` `chore(release): 发布 0.8.0`；
+  tag `v0.8.0` → `3e79e70`；GitHub Release
+  https://github.com/IAmKings/ReleaseKite/releases/tag/v0.8.0 （Latest，非 draft/prerelease）。
+  CI `52482015547`、Docs site `52482015503`、Publish GitHub Packages `52482022387` 均 attempt 1 success；
+  GitHub Packages 6 个 0.8.0 制品回读 200；JitPack 构建 `ok` 且三模块 9 个制品回读 200；文档站显示 v0.8.0。
 
 ## 0.7.2 复审修复（已发布）
 
