@@ -1,12 +1,13 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新已发布版本（0.9.0）与历史版本（0.8.2 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.9.0（下载源扩展与网络策略，已发布）**；当前发布：**0.9.1（审查修复与工具更新，发布收尾中）**；最近更新：2026-12-30
+> 本文件是最新已发布版本（0.9.1）与历史版本（0.9.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 最新发布：**0.9.1（审查修复与工具更新，已发布）**；最近更新：2026-12-30
 >
-> **当前状态（2026-12-30）**：**0.9.0 已发布**（`VERSION_NAME=0.9.0`、tag `v0.9.0` → `fd9d1c6`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.9.0）；0.9.1 审查修复与工具更新已提交，
-> 版本/CHANGELOG/文档坐标已切 0.9.1；完整本地发布门禁通过（386 例），待 tag `v0.9.1`、GitHub Release 与制品验证；
-> 详见下方「0.9.1 审查修复与工具更新（发布收尾中）」。0.8.2 发布记录保留在下方。
+> **当前状态（2026-12-30）**：**0.9.1 已发布**（`VERSION_NAME=0.9.1`、tag `v0.9.1` → `334a5b4`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.9.1）；本地完整门禁通过（386 例），
+> CI `52578838655` / Docs `52578838704` / Packages `52578848232` 均 success（attempt 1）；GitHub Packages
+> 6 个 0.9.1 制品回读 200；JitPack 状态 `ok`（commit `334a5b4`，三模块），9 个制品回读 200；文档站显示
+> 「当前版本 v0.9.1」。0.9.0 发布记录保留在下方。
 
 ## 0.9.0 下载源扩展与网络策略（已发布）
 
@@ -67,9 +68,9 @@
 | Maven Central 发布 | P3（发行渠道） | 待凭据 | 非更新功能；需要命名空间、GPG 签名密钥与 Secrets |
 | 更多 UI 语言 | P3 | 候选 | 当前英文 + 简体中文 |
 
-## 0.9.1 审查修复与工具更新（发布收尾中）
+## 0.9.1 审查修复与工具更新（已发布）
 
-**状态：审查修复与工具更新完成，完整本地发布门禁通过（386 例）；版本/CHANGELOG/文档坐标已切 0.9.1，待 tag `v0.9.1`、GitHub Release 与制品验证。**
+**状态：0.9.1 已发布（2026-12-30）；审查修复与工具更新完成，386 例测试、完整发布门禁与制品验证通过。**
 
 - 工具与文档：新增 `samples/custom-source/`（公共/预签名源示例、`JsonUpdateSource.kt`、可编译鉴权调度器/Worker 骨架 `sample/.../CustomSourceAuthExample.kt`、示例 manifest 与 README）与 `scripts/validate-custom-source.py`（带 4 例工具测试并接入 CI）；`skills/releasekite` 同步 0.9.0 自定义源能力；`ROADMAP` 新增后续候选评估项表。
 - 文档同步：`docs/SECURITY.md`、`docs/ARCHITECTURE.md` §12、`skills/releasekite/SKILL.md` 补充 0.9.0 自定义/私有源安全边界与默认 GitHub 匿名 API 定位。
@@ -77,7 +78,19 @@
 - 测试补齐：新增 `ReleaseKiteDownloadWorkerCustomSourceTest`（Worker 计量网络策略拦截、自定义 host 白名单接线）；新增下载器重定向到白名单外 host 拒绝、自定义源模式不使用内置镜像测试；测试总数 386（core 217 / Android 70 / Compose 99）。
 - 结构收敛：host 校验/归一化收拢为 `isValidDownloadHost`/`normalizeDownloadHosts`（Worker 契约过滤规则同步）；`effectiveMirrorPrefixes` 去重。
 - [x] 完整本地发布门禁（386 例、sample Debug/Release、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、5 个 Python/工具校验）通过
-- [ ] tag `v0.9.1`、GitHub Release 与制品验证
+- [x] tag `v0.9.1`、GitHub Release 与制品验证
+
+### 0.9.1 发布记录
+
+- 版本：`0.9.1`（`VERSION_NAME=0.9.1`）；CHANGELOG `[0.9.1] - 2026-12-30`。
+- 发布提交：`334a5b4 chore(release): 发布 0.9.1`；tag `v0.9.1` → `334a5b4`；
+  GitHub Release：https://github.com/IAmKings/ReleaseKite/releases/tag/v0.9.1（非 draft、非 prerelease）。
+- 本地完整门禁通过：三模块 386 例（core 217 / Android 70 / Compose 99）、sample Debug、三模块 Release、
+  lint Debug+Release、publishToMavenLocal、consumer smoke、5 个 Python/工具校验。
+- CI `52578838655`、Docs site `52578838704`、Publish GitHub Packages `52578848232` 均 success（attempt 1）。
+- GitHub Packages 6 个 0.9.1 制品（releasekite-core pom/jar、releasekite pom/aar、releasekite-compose pom/aar）回读 200。
+- JitPack `v0.9.1` 构建状态 `ok`（commit `334a5b4`，modules 三模块）；三模块 pom/module/jar|aar 共 9 个制品回读 200。
+- 文档站已显示「当前版本 v0.9.1」。
 
 ## 0.8.2 复审修复（已发布）
 
