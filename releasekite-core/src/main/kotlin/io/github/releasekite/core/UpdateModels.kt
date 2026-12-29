@@ -181,5 +181,4 @@ data class PausedDownload(
     val info: UpdateInfo,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = info.apkSizeBytes,
-    val pausedAtMillis: Long = 0L,
 )

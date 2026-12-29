@@ -1,13 +1,32 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新版本（0.8.0）与历史版本（0.7.2 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前版本：**0.8.0（下载控制与限速，已发布）**；最近更新：2026-12-29
+> 本文件是最新已发布版本（0.8.0）与待发布复审修复（0.8.1）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 最新发布：**0.8.0（下载控制与限速，已发布）**；复审修复：**0.8.1（待发布）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：**0.8.0 已发布**：`VERSION_NAME=0.8.0`、tag `v0.8.0` → 提交 `3e79e70`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.8.0 ；本地完整门禁通过（367 例），
-> CI `52482015547`、Docs site `52482015503`、Publish GitHub Packages `52482022387` 均 success（attempt 1）；
-> GitHub Packages 6 个 0.8.0 制品回读 200；JitPack 构建状态 `ok`，三模块 POM/module/jar/aar 共 9 个制品回读 200；
-> 文档站已显示「当前版本 v0.8.0」。0.7.2 发布记录保留在下方。
+> **当前状态（2026-12-29）**：0.8.0 已发布（`VERSION_NAME=0.8.0`、tag `v0.8.0` → `3e79e70`，367 例门禁、
+> CI `52482015547` / Docs `52482015503` / Packages `52482022387` success、GitHub Packages 6 制品与 JitPack 9 制品 200）；
+> 0.8.0 复审发现修复完成（369 例），待 0.8.1 门禁与发布确认。
+
+## 0.8.1 复审修复（待发布）
+
+**状态：复审发现修复完成（2026-12-29，369 例），待完整发布门禁、版本切换与发布确认。**
+
+- **暂停文件 7 天清理冲突**：`cleanupOldDownloadCache` 跳过暂停快照对应版本的 `.part`/分片，避免暂停超过
+  7 天后文件被删而快照仍恢复导致从 0 重下；补回归测试。
+- **设置行补全字节/总大小**：暂停态设置行改为 `Download paused · N% · downloaded / total` /
+  `下载已暂停 · N% · downloaded / total`，对齐 ROADMAP D3；中英文测试同步。
+- **限速确定性测试补齐**：新增虚拟时钟下 1/2/4 分片端到端共享限速测试（断言合计吞吐受 300KB/s 等上限
+  约束且不过度限速），`TokenBucketRateLimiterTest` 保留。
+- **名实与坏味道收敛**：移除未使用的 `PausedDownload.pausedAtMillis`；`UpdateManager` 抽取
+  `abortActiveDownload` 与暂停相位归一化 helper；暂停快照 `UpdateInfo` JSON 编解码收敛到
+  `UpdateInfoJsonCodec`。
+- **文档/真机口径修正**：`SECURITY.md` 补 `paused_download` 持久化说明；`TESTING.md` 补 R-11/R-12 真机
+  验收项；README/ROADMAP 澄清限速为「长期平均不超过上限（允许首秒 1 秒容量突发）」；真机 3s 窗口
+  采样 309–315KB/s 不能作为严格上限证明（未精确扣除 adb 开销且含突发），真机仅验证共享限速器工作，
+  严格上限由虚拟时钟测试验证。
+- 本地完整门禁通过：三模块 369 例（core 210 / Android 64 / Compose 95）、sample Debug、三模块 Release、
+  lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验。版本号仍为 0.8.0，
+  待 0.8.1 版本切换与发布确认。
 
 ## 0.8.0 下载控制与限速（已发布）
 
@@ -126,8 +145,11 @@
     67.2 MB /「继续下载」，4 个分片文件合计 4,050,374B 保留。
   - 恢复续传：点击「继续下载」后进入「正在下载更新」，暂停快照清除；分片从 4,050,374B 增长到 9,755,910B
     （4 个分片均有增长）并继续到 23MB+，确认从既有分片续传而不是从 0 重下。
-  - 限速：4 分片共享 300,000B/s 上限；稳定下载阶段用 3s 窗口采样分片合计字节为 309,589 / 315,392 B/s
-    （adb 命令开销计入墙钟，换算约 300KB/s 上限），未见多分片并发突破合计上限。
+  - 限速冒烟（非严格上限证明）：4 分片共享 300,000B/s 令牌桶；3s 固定 sleep 窗口采样分片合计字节为
+    309,589 / 315,392 B/s（计算分母仅用 3s，未扣除 adb shell 命令耗时，真实墙钟略大于 3s；且令牌桶允许
+    1 秒容量突发，该采样值略高于 300,000B/s，不能据此断言「未突破上限」）。本轮真机仅验证 4 分片共享
+    限速器工作、下载持续进行且吞吐在约 300KB/s 量级；严格上限由虚拟时钟确定性测试（令牌桶 +
+    1/2/4 分片端到端）覆盖。
   - 验证后已恢复普通 sample 配置并重装 sample debug（versionCode 1 / versionName 0.0.1），临时配置未保留。
   - 版本与文档已切 0.8.0；完整本地发布门禁通过：三模块 367 例（core 208 / Android 64 / Compose 95）、
     sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验。

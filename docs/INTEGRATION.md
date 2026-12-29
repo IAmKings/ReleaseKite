@@ -143,7 +143,7 @@ class App : Application() {
   由 `adaptiveSegmentsUnmeteredOnly = true` 控制；按文件大小与下行带宽估计选 1..8 片），分段进度
   落盘支持断点续传（详见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1）；
 - `downloadMaxBytesPerSecond` 默认 0（不限速）；>0 时对 APK 响应体启用令牌桶限速，单流、线路重试与
-  所有并行分片共享同一上限（首秒可突发 1 秒配额）；负数在构造配置时拒绝；
+  所有并行分片共享同一上限（长期平均不超过上限，桶容量 1 秒配额允许首秒突发）；负数在构造配置时拒绝；
 - 下载暂停/恢复通过 `ReleaseKite.manager.pauseDownload()` / `resumeDownload()` 或 Compose 弹窗的
   暂停/继续按钮触发；暂停保留 `.part`/分片进度并持久化暂停快照，跨进程恢复后不会自动续传，
   切通道、开始新下载、`dismiss()` 或失败会清理暂停快照；

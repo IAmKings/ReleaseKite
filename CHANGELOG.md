@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- 0.8.0 复审修复：`cleanupOldDownloadCache` 跳过暂停快照对应版本，避免暂停超过 7 天后分片被删但快照仍恢复
+  导致从 0 重下；暂停态设置行展示已下载/总大小（`Download paused · N% · downloaded / total`）；
+  移除未使用的 `PausedDownload.pausedAtMillis`；`UpdateManager` 抽取 `abortActiveDownload` 与暂停相位
+  归一化 helper；暂停快照 `UpdateInfo` JSON 编解码收敛到 `UpdateInfoJsonCodec`；补充虚拟时钟下
+  1/2/4 分片端到端合计吞吐测试与暂停文件保留测试；修正真机限速记录口径（3s 窗口采样含突发/开销，
+  不能作为上限证明），`SECURITY.md`/`INTEGRATION.md` 同步 `paused_download` 与 7 天清理说明。
+
 ## [0.8.0] - 2026-12-29
 
 ### Added

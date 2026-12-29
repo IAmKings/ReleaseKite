@@ -1011,6 +1011,59 @@ class UpdateApiAndDownloaderTest {
         }
     }
 
+    @Test
+    fun downloader_sharedRateLimitPacesSingleAndMultiSegmentsWithVirtualClock() = runBlocking {
+        val payload = largePayload
+        val rate = 262_144L
+        rangeAwareServer(payload).use { server ->
+            listOf(1, 2, 4).forEach { segmentCount ->
+                val dir = createTempDir("update-dl-vclock-$segmentCount")
+                try {
+                    val virtualNanos = AtomicLong(0L)
+                    val downloader = HttpUpdateDownloader(
+                        config = config.copy(
+                            downloadSegments = segmentCount,
+                            downloadMaxBytesPerSecond = rate,
+                        ),
+                        testAllowedHosts = setOf("127.0.0.1"),
+                        freeBytes = { Long.MAX_VALUE },
+                    )
+                    downloader.throttleFactory = { configuredRate ->
+                        assertEquals(rate, configuredRate)
+                        TokenBucketRateLimiter(
+                            bytesPerSecond = configuredRate,
+                            clockNanos = { virtualNanos.get() },
+                            sleepNanos = { nanos -> virtualNanos.addAndGet(nanos) },
+                        )
+                    }
+                    val file = downloader.download(
+                        info = testInfo(
+                            apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                            size = payload.size.toLong(),
+                            sha = sha256(payload),
+                        ),
+                        targetDir = dir,
+                        filePrefix = "releasekite",
+                    )
+                    assertArrayEquals(payload, file.readBytes())
+                    // 初始桶容量 = 1 秒配额；其余字节按 rate 补充，虚拟时间下界为理论最小耗时。
+                    val minimumNanos = (payload.size - rate) * 1_000_000_000L / rate
+                    val elapsed = virtualNanos.get()
+                    assertTrue(
+                        "segments=$segmentCount 合计吞吐不得超过上限：elapsed=$elapsed min=$minimumNanos",
+                        elapsed >= minimumNanos,
+                    )
+                    assertTrue(
+                        "segments=$segmentCount 不应过度限速：elapsed=$elapsed min=$minimumNanos",
+                        elapsed <= minimumNanos + 2_000_000_000L,
+                    )
+                } finally {
+                    dir.deleteRecursively()
+                }
+            }
+        }
+    }
+
     private val largePayload = ByteArray(1_100_000) { (97 + (it % 26)).toByte() }
 
     /** Range 服务器：解析 `bytes=start-end` 返回 206 切片；无 Range 返回 200 整包。 */

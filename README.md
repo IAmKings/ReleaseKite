@@ -41,7 +41,7 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
   不弹出失败、不自动恢复；暂停快照持久化到 `UpdateStore`，冷启动恢复暂停态，继续后从已下载字节续传。
 - **全局限速**：`ReleaseKiteConfig.downloadMaxBytesPerSecond`（默认 0 不限速、负数拒绝）；经
   `DownloadRequest`/Worker `max_bytes_per_second` 透传；单流、线路重试与全部分片共享一个令牌桶，
-  合计吞吐不超过上限；0 值不创建限速器。
+  长期平均吞吐不超过上限（桶容量为 1 秒配额，允许首秒突发）；0 值不创建限速器。
 - **Compose 控制入口**：下载弹窗提供「暂停」与暂停态「继续下载」按钮，设置行显示暂停进度；
   `ReleaseKiteActions` 末尾新增可选 `onPause`/`onResume`，Host 自动接线 Manager；中英文文案同步。
 - **真机验证（Android 14 / 23078PND5G）**：4 分片 + 300KB/s 限速下暂停使分片字节冻结、杀进程后

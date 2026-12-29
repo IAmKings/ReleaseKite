@@ -19,7 +19,7 @@
     <string name="releasekite_row_downloading">Downloading %1$d%%</string>
     <string name="releasekite_row_downloading_speed">Downloading %1$d%% · %2$s</string>
     <string name="releasekite_row_downloading_speed_eta">Downloading %1$d%% · %2$s · ETA %3$s</string>
-    <string name="releasekite_row_paused">Download paused · %1$d%%</string>
+    <string name="releasekite_row_paused">Download paused · %1$d%% · %2$s / %3$s</string>
     <string name="releasekite_row_verifying">Verifying package…</string>
     <string name="releasekite_row_permission">Waiting for install permission</string>
     <string name="releasekite_row_install_not_completed">Installation not completed</string>

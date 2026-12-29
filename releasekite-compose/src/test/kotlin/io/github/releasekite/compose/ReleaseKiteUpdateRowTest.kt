@@ -157,7 +157,7 @@ class ReleaseKiteUpdateRowTest {
                 paused = true,
             ),
         ) { clicks++ }
-        composeRule.onNodeWithText("Download paused · 50%").assertExists()
+        composeRule.onNodeWithText("Download paused · 50% · 35.0 MB / 70.0 MB").assertExists()
         composeRule.onNodeWithText("2.0 MB/s · ETA 17s").assertDoesNotExist()
         composeRule.onNodeWithTag(ReleaseKiteTestTags.ROW).assertIsNotEnabled()
         composeRule.onNodeWithTag(ReleaseKiteTestTags.ROW).performClick()

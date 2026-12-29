@@ -130,7 +130,6 @@ class SharedPrefsUpdateStoreTest {
             info = info,
             downloadedBytes = 750L,
             totalBytes = 2_000L,
-            pausedAtMillis = 1_700_000_000_000L,
         )
         val store = SharedPrefsUpdateStore(context)
         store.savePausedDownload(paused)

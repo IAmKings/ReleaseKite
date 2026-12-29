@@ -11,7 +11,6 @@ import io.github.releasekite.core.UpdateInfo
 import io.github.releasekite.core.UpdateStore
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -201,32 +200,12 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
         val raw = prefs.getString(KEY_PAUSED_DOWNLOAD, null) ?: return null
         return runCatching {
             val obj = json.parseToJsonElement(raw).jsonObject
-            val version = obj["versionName"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                ?: return null
-            val info = UpdateInfo(
-                versionName = version,
-                tagName = obj["tagName"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                notes = obj["notes"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                publishedAt = obj["publishedAt"]?.jsonPrimitive?.contentOrNull,
-                htmlUrl = obj["htmlUrl"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                apkUrl = obj["apkUrl"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                apkSizeBytes = obj["apkSizeBytes"]?.jsonPrimitive?.longOrNull ?: 0L,
-                sha256 = obj["sha256"]?.jsonPrimitive?.contentOrNull,
-                sha256Url = obj["sha256Url"]?.jsonPrimitive?.contentOrNull,
-                channel = when (obj["channel"]?.jsonPrimitive?.contentOrNull) {
-                    UpdateChannel.BETA.name -> UpdateChannel.BETA
-                    else -> UpdateChannel.STABLE
-                },
-                rolloutPercent = (obj["rolloutPercent"]?.jsonPrimitive?.intOrNull ?: 100).coerceIn(0, 100),
-                minSupportedVersion = obj["minSupportedVersion"]?.jsonPrimitive?.contentOrNull,
-                metaUrl = obj["metaUrl"]?.jsonPrimitive?.contentOrNull,
-            )
+            val infoJson = obj["info"]?.jsonObject ?: return null
+            val info = UpdateInfoJsonCodec.decode(infoJson.toString()) ?: return null
             PausedDownload(
                 info = info,
                 downloadedBytes = obj["downloadedBytes"]?.jsonPrimitive?.longOrNull ?: 0L,
                 totalBytes = obj["totalBytes"]?.jsonPrimitive?.longOrNull ?: info.apkSizeBytes,
-                pausedAtMillis = obj["pausedAtMillis"]?.jsonPrimitive?.longOrNull ?: 0L,
             )
         }.getOrNull()
     }
@@ -238,23 +217,9 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
         }
         val info = paused.info
         val payload = buildJsonObject {
-            put("versionName", info.versionName)
-            put("tagName", info.tagName)
-            put("title", info.title)
-            put("notes", info.notes)
-            put("publishedAt", info.publishedAt)
-            put("htmlUrl", info.htmlUrl)
-            put("apkUrl", info.apkUrl)
-            put("apkSizeBytes", info.apkSizeBytes)
-            put("sha256", info.sha256)
-            put("sha256Url", info.sha256Url)
-            put("channel", info.channel.name)
-            put("rolloutPercent", info.rolloutPercent.coerceIn(0, 100))
-            put("minSupportedVersion", info.minSupportedVersion)
-            put("metaUrl", info.metaUrl)
+            put("info", Json.parseToJsonElement(UpdateInfoJsonCodec.encode(info)).jsonObject)
             put("downloadedBytes", paused.downloadedBytes)
             put("totalBytes", paused.totalBytes)
-            put("pausedAtMillis", paused.pausedAtMillis)
         }
         commitOrThrow(prefs.edit().putString(KEY_PAUSED_DOWNLOAD, payload.toString()), "paused_download")
     }

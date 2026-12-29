@@ -2336,7 +2336,7 @@ class AppUpdateManagerTest {
     @Test
     fun pausedSnapshotRestoresOnInitWithoutAutoResumeOrAutoCheck() = runTest {
         val store = FakeStore().apply {
-            paused = PausedDownload(info("0.1.7"), downloadedBytes = 100L, totalBytes = 1_000L, pausedAtMillis = 123L)
+            paused = PausedDownload(info("0.1.7"), downloadedBytes = 100L, totalBytes = 1_000L)
         }
         val source = FakeSource(mutableListOf(Result.success(info("0.1.8"))))
         val scheduler = FakeScheduler()
@@ -2462,4 +2462,45 @@ class AppUpdateManagerTest {
         assertEquals(UpdateChannel.BETA, manager.state.value.channel)
         assertNull(store.paused)
     }
+
+    @Test
+    fun cleanupOldDownloadCacheKeepsPausedVersionEvenWhenOlderThanSevenDays() = runTest {
+        val now = 1_700_000_000_000L
+        val old = now - 8L * 24 * 60 * 60 * 1_000L
+        val workDir = tempFolder.newFolder()
+        val pausedPart = File(workDir, "releasekite-0.1.7.apk.part").apply {
+            writeBytes(ByteArray(16))
+            setLastModified(old)
+        }
+        val pausedSegDir = File(workDir, "releasekite-0.1.7.apk.part.segments").apply {
+            mkdirs()
+            File(this, "segment-0").apply {
+                writeBytes(ByteArray(8))
+                setLastModified(old)
+            }
+            setLastModified(old)
+        }
+        val staleOther = File(workDir, "releasekite-0.1.5.apk.part").apply {
+            writeBytes(ByteArray(16))
+            setLastModified(old)
+        }
+        val store = FakeStore().apply {
+            paused = PausedDownload(info("0.1.7"), downloadedBytes = 16L, totalBytes = 16L)
+        }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            workDir = workDir,
+            currentVersionName = "0.1.6",
+            now = now,
+        )
+        manager.onAppEntered()
+        advanceUntilIdle()
+
+        assertTrue("暂停快照对应版本的 .part 即使超过 7 天也不能清理", pausedPart.isFile)
+        assertTrue("暂停快照对应版本的分片目录即使超过 7 天也不能清理", pausedSegDir.isDirectory)
+        assertTrue(File(pausedSegDir, "segment-0").isFile)
+        assertFalse("其它过期版本残留仍应清理", staleOther.exists())
+    }
+
 }

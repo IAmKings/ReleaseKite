@@ -164,7 +164,7 @@ class ReleaseKiteUpdateDialogZhTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("下载已暂停 · 50%").assertExists()
+        composeRule.onNodeWithText("下载已暂停 · 50% · 35.0 MB / 70.0 MB").assertExists()
     }
 
     @Test

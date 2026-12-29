@@ -17,7 +17,7 @@
     <string name="releasekite_row_downloading">正在下载 %1$d%%</string>
     <string name="releasekite_row_downloading_speed">正在下载 %1$d%% · %2$s</string>
     <string name="releasekite_row_downloading_speed_eta">正在下载 %1$d%% · %2$s · 剩余 %3$s</string>
-    <string name="releasekite_row_paused">下载已暂停 · %1$d%%</string>
+    <string name="releasekite_row_paused">下载已暂停 · %1$d%% · %2$s / %3$s</string>
     <string name="releasekite_row_verifying">正在校验安装包…</string>
     <string name="releasekite_row_permission">等待安装权限</string>
     <string name="releasekite_row_install_not_completed">安装未完成</string>

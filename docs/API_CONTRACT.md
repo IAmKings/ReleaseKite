@@ -207,8 +207,8 @@ data class UpdateUiState(
 ```
 - **0.8.0 暂停/恢复**：`UpdatePhase.Downloading.paused=true` 表示用户暂停态（速度/ETA 归零，进度保留）；
   `pauseDownload()` 取消当前 Work 并保留 `.part`/分片，`resumeDownload()` 按当前配置重新入队续传；
-  `PausedDownload(info, downloadedBytes, totalBytes, pausedAtMillis)` 通过 `UpdateStore.pausedDownload()`/
-  `savePausedDownload()` 持久化，冷启动只恢复暂停态、不自动续传；旧自定义 Store 默认不持久化但仍可
+  `PausedDownload(info, downloadedBytes, totalBytes)` 通过 `UpdateStore.pausedDownload()`/
+  `savePausedDownload()` 持久化，冷启动只恢复暂停态、不自动续传；暂停态对应版本的 `.part`/分片不被 7 天缓存清理删除；旧自定义 Store 默认不持久化但仍可
   进程内暂停/恢复。暂停会递增下载代际并忽略迟到的旧 Work 状态；`startDownload()`/切通道/`dismiss()`
   清理暂停快照，暂停态不产生 `DownloadFailed` 事件。
 - `routeHealth` 是本地线路健康的只读快照：初始化时从 `UpdateStore` 读一次，并在每次下载终态
@@ -704,7 +704,7 @@ data class ReleaseKiteDialogStyle(
 @Composable fun ReleaseKiteSettingsSection(manager: UpdateManager, modifier: Modifier = Modifier)
 ```
 - 可见 phase 与取消规则、按钮、进度、失败文案、设置行状态与 ZhiBox `AppUpdateDialog.kt` 完全一致。
-- `ReleaseKiteHost` 负责 `onAppEntered`（每进程一次）、`onAppResumed`、前后台、通知权限请求；UI 只用 `stringResource`，资源前缀 `releasekite_`；0.6.1 起设置行下载态展示速度/ETA，弹窗下载态在无速度样本时展示准备提示、校验态展示完整性与签名说明；0.7.0 起 `InstallNotCompleted` 按 `reason`（取消/拦截/失败/未知）展示对应中英文文案，并在有 `detail` 时展示系统诊断文本；0.8.0 起暂停态展示标题「Download paused / 下载已暂停」、暂停提示、进度与「Resume download / 继续下载」按钮，非暂停下载态提供「Pause / 暂停」按钮（`onPause`/`onResume` 默认 no-op，Host 自动接 Manager）；暂停态不可通过返回键/点外部关闭，设置行显示「Download paused · N% / 下载已暂停 · N%」。
+- `ReleaseKiteHost` 负责 `onAppEntered`（每进程一次）、`onAppResumed`、前后台、通知权限请求；UI 只用 `stringResource`，资源前缀 `releasekite_`；0.6.1 起设置行下载态展示速度/ETA，弹窗下载态在无速度样本时展示准备提示、校验态展示完整性与签名说明；0.7.0 起 `InstallNotCompleted` 按 `reason`（取消/拦截/失败/未知）展示对应中英文文案，并在有 `detail` 时展示系统诊断文本；0.8.0 起暂停态展示标题「Download paused / 下载已暂停」、暂停提示、进度与「Resume download / 继续下载」按钮，非暂停下载态提供「Pause / 暂停」按钮（`onPause`/`onResume` 默认 no-op，Host 自动接 Manager）；暂停态不可通过返回键/点外部关闭，设置行显示「Download paused · N% · downloaded / total / 下载已暂停 · N% · downloaded / total」。
 - 默认英文，`values-zh-rCN` 中文；失败原因全覆盖；`testTag` 字符串：
   `releasekite_update_dialog`、`releasekite_update_now`、`releasekite_update_later`、
   `releasekite_update_retry`、`releasekite_update_settings`、`releasekite_update_row`；

@@ -240,12 +240,12 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 273 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 275 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
    Host 生命周期/多分片下载/取消断连（含建连、响应头与源 body）/并发 Mock 服务端/单入口
    reducer/ETag 条件请求与 304 元数据刷新/ETag 仅首跳与缓存接受后提交/交付守卫与迟到 workId
    隔离/待安装恢复与安装器挂起窗口 token 复验/下载速度与 ETA 采样/自适应分片策略等），当前总计
-   **367**（core 208 / Android 64 / Compose 95）。
+   **369**（core 210 / Android 64 / Compose 95）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/
@@ -329,7 +329,7 @@ Activity（或根 Composable）
   `etaSeconds` 之后，默认 `false`），不新增 `UpdatePhase`/`UpdateEvent` sealed 子类；暂停态通过同一个
   `Downloading` 类型表达，避免破坏宿主的穷举 `when`。
 - **暂停快照**：core 新增 `data class PausedDownload(val info: UpdateInfo, val downloadedBytes: Long = 0L,
-  val totalBytes: Long = info.apkSizeBytes, val pausedAtMillis: Long = 0L)`。`UpdateStore` 增带默认实现的
+  val totalBytes: Long = info.apkSizeBytes)`。`UpdateStore` 增带默认实现的
   `pausedDownload()` / `savePausedDownload(paused: PausedDownload?)`；`InMemoryUpdateStore` 与
   `SharedPrefsUpdateStore` 实现（键统一 `paused_*` 前缀，写入 `releasekite_update`；旧自定义 Store
   默认不持久化，但 Manager 内仍保持暂停快照，进程内暂停/恢复可用）。
@@ -350,7 +350,8 @@ Activity（或根 Composable）
     则清理快照，否则恢复 `Downloading(paused=true, ...)`，暂停态同样阻止冷启动检查/重复入队覆盖；
     用户须显式 `resumeDownload()`（不自动恢复下载）。`startDownload()`/切换通道/新检查产生新目标/
     `dismiss` 清理暂停快照；通道切换同时取消可能存在的旧 Work。
-  - **保留进度**：单流 `.part` 与分片 `segment-<i>` 在取消时保留（现状已支持）；恢复时 Worker 复用既有
+  - **保留进度**：单流 `.part` 与分片 `segment-<i>` 在取消时保留（现状已支持），且 `cleanupOldDownloadCache`
+    跳过暂停快照对应版本（覆盖 7 天过期规则）；恢复时 Worker 复用既有
     续传逻辑，不删除半包；若配置变更导致分片 plan 资产身份/分段数不匹配，按现有 SegmentStore 规则
     重新规划（不静默混用旧分片）。Worker 取消路径负责清理前台进度通知（`cancelProgress()`），不留僵尸通知。
   - **通知/错误语义**：暂停不是 `DownloadFailed`/`Cancelled` 错误；`retry` 仅作用于失败态，暂停态由
@@ -365,7 +366,7 @@ Activity（或根 Composable）
   容量/突发取 1 秒配额（首秒可突发，长期平均不超过上限），以单调时钟补充令牌。读取 APK 响应体每块前/
   后（按实际读取字节）申请配额，不足时挂起等待（`delay` 可被取消/超时中断）；等待期间不持状态锁。
 - **共享粒度**：一次 `HttpUpdateDownloader.download()` 创建/持有一个限速器实例，单流尝试、线路重试与
-  `SegmentDownloader` 的所有并发分片共用同一实例，保证多分片合计吞吐不超过上限；`.sha256`/元数据等
+  `SegmentDownloader` 的所有并发分片共用同一实例，保证多分片长期平均吞吐不超过上限（容量 1 秒配额允许首秒突发）；`.sha256`/元数据等
   小文件请求不限速。`downloadMaxBytesPerSecond=0` 时不创建限速器、不增加延迟/内存分配；负数在配置
   构造期拒绝。
 - **可测试性**：限速器的单调时钟与挂起等待函数可注入（测试用虚拟时钟/调度器，生产默认

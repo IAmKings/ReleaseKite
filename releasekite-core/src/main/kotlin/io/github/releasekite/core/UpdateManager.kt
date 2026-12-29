@@ -1,5 +1,6 @@
 package io.github.releasekite.core
 
+import io.github.releasekite.core.internal.sanitizeFileComponent
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -337,21 +338,13 @@ class UpdateManager(
             val restored = snapshot.pausedDownload
             if (restored != null && isNewerVersion(restored.info.versionName, environment.currentVersionName)) {
                 pausedDownload = restored
-                val total = restored.totalBytes.takeIf { it > 0L } ?: restored.info.apkSizeBytes
                 _state.update {
                     it.copy(
                         autoCheckEnabled = snapshot.autoCheckEnabled,
                         channel = snapshot.channel,
                         betaChannelEnabled = config.betaChannelEnabled,
                         routeHealth = snapshot.routeHealth,
-                        phase = UpdatePhase.Downloading(
-                            info = restored.info,
-                            downloadedBytes = restored.downloadedBytes.coerceAtLeast(0L),
-                            totalBytes = total,
-                            bytesPerSecond = 0L,
-                            etaSeconds = -1L,
-                            paused = true,
-                        ),
+                        phase = phaseFromPaused(restored, paused = true),
                     )
                 }
             } else {
@@ -399,13 +392,7 @@ class UpdateManager(
             deliveryGuard.revokeDelivery()
             val wasDownloading = _state.value.phase is UpdatePhase.Downloading
             clearPausedSnapshot(effects)
-            if (wasDownloading) {
-                cancelDownloadWatchdog()
-                downloadGeneration++
-                downloadActiveInProcess = false
-                activeDownloadWorkId = null
-                effects.add { scheduler.cancel() }
-            }
+            if (wasDownloading) abortActiveDownload(effects)
             _state.update { it.copy(channel = channel, phase = UpdatePhase.Idle) }
         }
 
@@ -941,24 +928,43 @@ class UpdateManager(
         }
     }
 
+    private fun pausedTotalBytes(info: UpdateInfo, totalBytes: Long): Long =
+        totalBytes.takeIf { it > 0L } ?: info.apkSizeBytes
+
+    private fun snapshotFromDownloading(phase: UpdatePhase.Downloading): PausedDownload =
+        PausedDownload(
+            info = phase.info,
+            downloadedBytes = phase.downloadedBytes.coerceAtLeast(0L),
+            totalBytes = pausedTotalBytes(phase.info, phase.totalBytes),
+        )
+
+    private fun phaseFromPaused(snapshot: PausedDownload, paused: Boolean): UpdatePhase.Downloading =
+        UpdatePhase.Downloading(
+            info = snapshot.info,
+            downloadedBytes = snapshot.downloadedBytes.coerceAtLeast(0L),
+            totalBytes = pausedTotalBytes(snapshot.info, snapshot.totalBytes),
+            bytesPerSecond = 0L,
+            etaSeconds = -1L,
+            paused = paused,
+        )
+
+    /** 中止当前下载（暂停/切通道/关闭暂停态共用）：代际失效、看门狗与旧 Work 清理。 */
+    private fun abortActiveDownload(effects: Effects, workId: String? = activeDownloadWorkId) {
+        deliveryGuard.revokeDelivery()
+        deliveryGuard.retireWorkId(workId)
+        cancelDownloadWatchdog()
+        downloadGeneration++
+        downloadActiveInProcess = false
+        activeDownloadWorkId = null
+        effects.add { scheduler.cancel(workId) }
+    }
+
     /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
     private fun pauseDownloadInternal(effects: Effects) {
         val phase = _state.value.phase as? UpdatePhase.Downloading ?: return
         if (phase.paused) return
-        val snapshot = PausedDownload(
-            info = phase.info,
-            downloadedBytes = phase.downloadedBytes.coerceAtLeast(0L),
-            totalBytes = phase.totalBytes.takeIf { it > 0L } ?: phase.info.apkSizeBytes,
-            pausedAtMillis = clock(),
-        )
-        pausedDownload = snapshot
-        cancelDownloadWatchdog()
-        downloadGeneration++
-        downloadActiveInProcess = false
-        val workId = activeDownloadWorkId
-        activeDownloadWorkId = null
-        deliveryGuard.revokeDelivery()
-        deliveryGuard.retireWorkId(workId)
+        pausedDownload = snapshotFromDownloading(phase)
+        abortActiveDownload(effects)
         _state.update { current ->
             val p = current.phase as? UpdatePhase.Downloading ?: return@update current
             if (p.paused) {
@@ -969,7 +975,6 @@ class UpdateManager(
                 )
             }
         }
-        effects.add { scheduler.cancel(workId) }
         persistPausedSnapshot(effects)
     }
 
@@ -977,19 +982,13 @@ class UpdateManager(
     private fun resumeDownloadInternal(effects: Effects) {
         val phase = _state.value.phase as? UpdatePhase.Downloading ?: return
         if (!phase.paused) return
-        val snapshot = pausedDownload ?: PausedDownload(
-            info = phase.info,
-            downloadedBytes = phase.downloadedBytes.coerceAtLeast(0L),
-            totalBytes = phase.totalBytes.takeIf { it > 0L } ?: phase.info.apkSizeBytes,
-            pausedAtMillis = clock(),
-        ).also { pausedDownload = it }
+        val snapshot = pausedDownload ?: snapshotFromDownloading(phase).also { pausedDownload = it }
         if (!isNewerVersion(snapshot.info.versionName, environment.currentVersionName)) {
             pausedDownload = null
             persistPausedSnapshot(effects)
             _state.update { it.copy(phase = UpdatePhase.Idle) }
             return
         }
-        val total = snapshot.totalBytes.takeIf { it > 0L } ?: snapshot.info.apkSizeBytes
         downloadActiveInProcess = true
         activeDownloadWorkId = null
         cancelDownloadWatchdog()
@@ -997,14 +996,7 @@ class UpdateManager(
             UpdateRollout.isForced(snapshot.info, environment.currentVersionName)
         _state.update {
             it.copy(
-                phase = UpdatePhase.Downloading(
-                    info = snapshot.info,
-                    downloadedBytes = snapshot.downloadedBytes.coerceAtLeast(0L),
-                    totalBytes = total,
-                    bytesPerSecond = 0L,
-                    etaSeconds = -1L,
-                    paused = false,
-                ),
+                phase = phaseFromPaused(snapshot, paused = false),
                 forcedEscapeAllowed = false,
             )
         }
@@ -1469,11 +1461,14 @@ class UpdateManager(
             phase is UpdatePhase.Verifying ||
             phase is UpdatePhase.NeedInstallPermission
 
-    /** 清理已安装/过期的 APK 缓存（5f598bb：安装后清理）；活跃下载（.part 或更高版本）保留。 */
+    /** 清理已安装/过期的 APK 缓存（5f598bb：安装后清理）；更高版本、暂停快照对应版本保留（含超过 7 天）。 */
     private fun cleanupOldDownloadCache() {
         val files = environment.workDir.listFiles() ?: return
         val now = clock()
         val prefix = config.sanitizedDownloadFilePrefix + "-"
+        val pausedVersion = (pausedDownload ?: runCatching { store.pausedDownload() }.getOrNull())
+            ?.info?.versionName
+            ?.let { sanitizeFileComponent(it).ifBlank { "unknown" } }
         files.forEach { file ->
             val name = file.name
             val version = name
@@ -1481,6 +1476,7 @@ class UpdateManager(
                 .removeSuffix(".segments")
                 .removeSuffix(".part")
                 .removeSuffix(".apk")
+            if (pausedVersion != null && version == pausedVersion) return@forEach
             val keepForUpdate = version.isNotBlank() &&
                 isNewerVersion(version, environment.currentVersionName)
             val tooOld = now - file.lastModified() >= 7L * 24 * 60 * 60 * 1_000L
@@ -1602,14 +1598,7 @@ class UpdateManager(
             is UpdatePhase.Downloading -> {
                 if (!phase.paused) return
                 clearPausedSnapshot(effects)
-                cancelDownloadWatchdog()
-                downloadGeneration++
-                downloadActiveInProcess = false
-                val workId = activeDownloadWorkId
-                activeDownloadWorkId = null
-                deliveryGuard.revokeDelivery()
-                deliveryGuard.retireWorkId(workId)
-                effects.add { scheduler.cancel(workId) }
+                abortActiveDownload(effects)
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
             }
 
