@@ -1,19 +1,17 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新已发布版本（0.8.1）与历史版本（0.8.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.8.1（复审修复，已发布）**；当前发布：**0.8.2（复审修复，发布收尾中）**；最近更新：2026-12-29
+> 本文件是最新已发布版本（0.8.2）与历史版本（0.8.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 最新发布：**0.8.2（复审修复，已发布）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：**0.8.1 已发布**（`VERSION_NAME=0.8.1`、tag `v0.8.1` → `bed9216`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.8.1）；本地完整门禁通过（369 例），
-> CI `52496470465` / Docs `52496470630` / Packages `52496482380` 均 success（attempt 1）；
-> GitHub Packages 6 个 0.8.1 制品回读 200；JitPack 状态 `ok`，三模块 9 个制品回读 200；文档站显示
-> 「当前版本 v0.8.1」。0.8.2 复审修复已提交（`3065ed7`），版本/CHANGELOG/文档坐标已切 0.8.2；完整
-> 本地发布门禁通过（371 例），待 tag `v0.8.2`、GitHub Release 与制品验证；详见下方「0.8.2 复审修复
-> （发布收尾中）」。
+> **当前状态（2026-12-29）**：**0.8.2 已发布**（`VERSION_NAME=0.8.2`、tag `v0.8.2` → `cd4a2a9`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.8.2）；本地完整门禁通过（371 例），
+> CI `52532510827` / Docs `52532510825` / Packages `52532521170` 均 success（attempt 1）；GitHub Packages
+> 6 个 0.8.2 制品回读 200；JitPack 状态 `ok`（commit `cd4a2a9`，三模块），9 个制品回读 200；文档站显示
+> 「当前版本 v0.8.2」。0.8.1 发布记录保留在下方。
 
-## 0.8.2 复审修复（发布收尾中）
+## 0.8.2 复审修复（已发布）
 
-**状态：兼容性与文档修复已提交（`3065ed7`，二次两轴审查通过）；版本/CHANGELOG/文档坐标已切 0.8.2；完整本地发布门禁通过（371 例），待 tag `v0.8.2`、GitHub Release 与制品验证。**
+**状态：0.8.2 已发布（2026-12-29）；兼容性与文档修复完成，二次两轴审查通过，371 例测试、完整发布门禁与制品验证通过。**
 
 - **暂停快照兼容**：`SharedPrefsUpdateStore.pausedDownload()` 同时读取 0.8.0 扁平 JSON 与 0.8.1+ 嵌套
   `info` JSON；修复 0.8.1 只读嵌套格式导致 0.8.0 暂停态升级后静默丢失、`.part` 变孤儿的问题；新增两条
@@ -29,7 +27,7 @@
   README/ROADMAP/INTEGRATION/ReleaseKiteConfig KDoc 残留限速表述统一为「长期平均不超过上限（桶容量
   1 秒配额，允许首秒突发）」；虚拟时钟吞吐测试速率更正为 262,144 B/s（256 KiB/s）；修正 0.8.0 M4
   「待 tag v0.8.0」与发布记录矛盾；GitHub v0.8.1 Release notes 更正吞吐与兼容性描述。
-- 此前本地完整门禁通过：三模块 371 例（core 210 / Android 66 / Compose 95）、sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 Python 校验；二次两轴审查通过（无阻塞；非阻塞项已闭合），修复提交 `3065ed7`。版本/CHANGELOG/文档坐标已切 0.8.2；完整本地发布门禁通过（sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 Python 校验）；待 tag `v0.8.2`、GitHub Release 与制品验证。
+- 完整本地发布门禁通过：三模块 371 例（core 210 / Android 66 / Compose 95）、sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 Python 校验；二次两轴审查通过（无阻塞；非阻塞项已闭合）。
 
 ### 0.8.2 复审修复检查清单
 
@@ -40,7 +38,20 @@
 - [x] 文档/限速口径/发布记录与虚拟时钟测试速率修正
 - [x] 完整本地门禁（371 例 + sample Debug / 三模块 Release / lint / consumer smoke / 4 个 Python 校验）
 - [x] 二次两轴审查通过（无阻塞；非阻塞项已闭合）并提交代码
-- [ ] 完整发布门禁、tag `v0.8.2`、GitHub Release 与制品验证
+- [x] 完整发布门禁、tag `v0.8.2`、GitHub Release 与制品验证
+
+### 0.8.2 发布记录
+
+- 版本：`0.8.2`（`VERSION_NAME=0.8.2`）；CHANGELOG `[0.8.2] - 2026-12-29`。
+- 发布提交：`cd4a2a9 chore(release): 发布 0.8.2`；tag `v0.8.2` → `cd4a2a9`；
+  GitHub Release：https://github.com/IAmKings/ReleaseKite/releases/tag/v0.8.2（非 draft、非 prerelease）。
+- 修复提交：`3065ed7 fix(core): 修复 0.8.1 二次复审发现的问题`（二次两轴审查通过）。
+- 本地完整门禁通过：三模块 371 例（core 210 / Android 66 / Compose 95）、sample Debug、三模块 Release、
+  lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验。
+- CI `52532510827`、Docs site `52532510825`、Publish GitHub Packages `52532521170` 均 success（attempt 1）。
+- GitHub Packages 6 个 0.8.2 制品（releasekite-core pom/jar、releasekite pom/aar、releasekite-compose pom/aar）回读 200。
+- JitPack `v0.8.2` 构建状态 `ok`（commit `cd4a2a9`，modules 三模块）；三模块 pom/module/jar|aar 共 9 个制品回读 200。
+- 文档站已显示「当前版本 v0.8.2」。
 
 ## 0.8.1 复审修复（已发布）
 
