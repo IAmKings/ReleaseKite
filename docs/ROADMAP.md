@@ -1,15 +1,17 @@
 # ReleaseKite 路线图与发布计划
 
 > 本文件是最新版本（0.7.2）与历史版本（0.7.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前版本：**0.7.2（复审修复，发布收尾中）**；最近更新：2026-12-29
+> 当前版本：**0.7.2（复审修复，已发布）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：0.7.1 已发布（`VERSION_NAME=0.7.1`、tag `v0.7.1` → `4c23863`，337 例门禁、
-> CI `52443553343` / Docs `52443553440` / Packages `52443559902` success、GitHub Packages 6 制品与 JitPack 9 制品 200）；
-> 复审修复已完成并切到 0.7.2，测试 342 例，待完整门禁、tag 与 Release。
+> **当前状态（2026-12-29）**：**0.7.2 已发布**：`VERSION_NAME=0.7.2`、tag `v0.7.2` → 提交 `8ca59f8`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.7.2 ；本地完整门禁通过（342 例），
+> CI `52453814618`、Docs site `52453814659`、Publish GitHub Packages `52453821941` 均 success（attempt 1）；
+> GitHub Packages 6 个 0.7.2 制品回读 200；JitPack 构建状态 `ok`，三模块 POM/module/jar/aar 共 9 个制品回读 200；
+> 文档站已显示「当前版本 v0.7.2」。0.7.1 发布记录保留在下方。
 
-## 0.7.2 复审修复（发布收尾中）
+## 0.7.2 复审修复（已发布）
 
-**状态：Standards/Spec 复审发现修复完成（342 例），版本/CHANGELOG/文档坐标已切 0.7.2，待完整发布门禁、tag 与 Release。**
+**状态：0.7.2 已发布（2026-12-29）；Standards/Spec 复审发现修复完成，342 例测试与完整发布门禁通过。**
 
 ### 已修复
 
@@ -31,7 +33,13 @@
   `UpdateManager` 的 Divergent Change 属于跨公开模型/状态机的结构性重构，本补丁未改变公开构造器签名，
   留待后续版本评估。
 - **门禁**：完整本地发布门禁通过（三模块 342 例、sample Debug、三模块 Release、lint Debug+Release、
-  publishToMavenLocal、consumer smoke、4 个 python 校验）；版本号仍为 0.7.1，0.7.2 版本切换/tag/Release 待确认。
+  publishToMavenLocal、consumer smoke、4 个 python 校验）。
+- **2026-12-29（0.7.2 发布）**：`VERSION_NAME=0.7.2`、CHANGELOG `[0.7.2] - 2026-12-29`；README/文档站/
+  INTEGRATION/TESTING/skill 坐标切到 0.7.2 / v0.7.2。提交 `8ca59f8` `chore(release): 发布 0.7.2`；
+  tag `v0.7.2` → `8ca59f8`；GitHub Release
+  https://github.com/IAmKings/ReleaseKite/releases/tag/v0.7.2 （Latest，非 draft/prerelease）。
+  CI `52453814618`、Docs site `52453814659`、Publish GitHub Packages `52453821941` 均 attempt 1 success；
+  GitHub Packages 6 个 0.7.2 制品回读 200；JitPack `ok` 且三模块 9 个制品回读 200；文档站显示 v0.7.2。
 
 ## 0.7.1 安装结果回调修复（已发布）
 
