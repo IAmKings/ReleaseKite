@@ -1,16 +1,17 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新已发布版本（0.10.0）与历史版本（0.9.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.10.0（Gitea 可选源模块，已发布）**；当前发布：**0.10.1（审查修复，发布收尾中）**；最近更新：2026-12-30
+> 本文件是最新已发布版本（0.10.1）与历史版本（0.10.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 最新发布：**0.10.1（审查修复，已发布）**；最近更新：2026-12-30
 >
-> **当前状态（2026-12-30）**：**0.10.0 已发布**（`VERSION_NAME=0.10.0`、tag `v0.10.0` → `edf66d8`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.10.0）；0.10.1 审查修复与二次两轴审查
-> 已通过（无阻塞），版本/CHANGELOG/文档坐标已切 0.10.1；完整本地发布门禁通过（四模块 407 例），待 tag `v0.10.1`、
-> GitHub Release 与制品验证；详见下方「0.10.1 审查修复（发布收尾中）」。0.9.1 发布记录保留在下方。
+> **当前状态（2026-12-30）**：**0.10.1 已发布**（`VERSION_NAME=0.10.1`、tag `v0.10.1` → `c80f3da`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.10.1）；完整本地发布门禁通过（407 例），
+> 二次 Standards/Spec 两轴审查（基准 `v0.9.1`）通过且无阻塞；CI `52602646801` / Docs `52602646702` /
+> Packages `52602668784` 均 success（attempt 1）；GitHub Packages 8 个 0.10.1 制品回读 200；JitPack 状态
+> `ok`（commit `c80f3da`，四模块），12 个制品回读 200；文档站显示「当前版本 v0.10.1」。0.10.0 发布记录保留在下方。
 
-## 0.10.1 审查修复（发布收尾中）
+## 0.10.1 审查修复（已发布）
 
-**状态：0.10.0 二次审查发现的问题已修复，二次两轴审查通过（无阻塞）；版本/CHANGELOG/文档坐标已切 0.10.1，完整本地发布门禁通过（407 例），待 tag `v0.10.1`、GitHub Release 与制品验证。**
+**状态：0.10.1 已发布（2026-12-30）；0.10.0 二次审查发现的问题已修复，二次两轴审查通过（无阻塞），407 例测试、完整发布门禁与制品验证通过。**
 
 - 网络架构：`GiteaUpdateSource` API/metadata 请求复用 core `SafeHttpClient`（统一重定向/HTTPS/host 白名单），新增 `SafeHttpClient.readBody`，在连接、响应头、响应体阶段取消/超时立即 `disconnect`；删除自建 HTTP 循环与重复 body 读取。
 - 行为修复：`tokenProvider` 抛异常/空白/未提供按无 token 处理；Beta 列表非 draft 候选 `tag_name` 全部不可解析改映射 `Parse`（部分非法仍取最高合法）；Stable 明确拒绝 draft/prerelease；文档统一“Beta 含 prerelease 取最高、Stable 拒绝 prerelease/draft、draft 始终忽略”。
@@ -22,7 +23,25 @@
 - [x] 真实 Gitea 公开/私有端到端验证
 - [x] 二次两轴审查通过
 - [x] 0.10.1 完整本地发布门禁（四模块 407 例、sample Debug/Release、三模块 Release + gitea jar、lint Debug+Release、四模块 publishToMavenLocal、consumer smoke、5 个 Python/工具校验）通过
-- [ ] tag `v0.10.1`、GitHub Release 与制品验证
+- [x] tag `v0.10.1`、GitHub Release 与制品验证
+
+### 0.10.1 发布记录
+
+- 版本：`0.10.1`（`VERSION_NAME=0.10.1`）；CHANGELOG `[0.10.1] - 2026-12-30`。
+- 发布提交：`c80f3da chore(release): 发布 0.10.1`；tag `v0.10.1` → `c80f3da`；
+  GitHub Release：https://github.com/IAmKings/ReleaseKite/releases/tag/v0.10.1（非 draft、非 prerelease）。
+- 本地完整门禁通过：四模块 407 例（core 217 / Android 70 / Compose 99 / Gitea 21）、sample Debug/Release、
+  三模块 Release + `releasekite-source-gitea:jar`、lint Debug+Release、四模块 publishToMavenLocal、consumer smoke、
+  5 个 Python/工具校验。
+- 二次 Standards/Spec 两轴审查（固定基准 `v0.9.1`）均通过、无阻塞；真实 Gitea 1.24.6 公开/私有端到端验证记录见
+  `docs/TESTING.md` §4.3.1。
+- CI `52602646801`、Docs site `52602646702`、Publish GitHub Packages `52602668784` 均 success（attempt 1）。
+- GitHub Packages 8 个 0.10.1 制品（四个模块各 pom + jar/aar）回读 200。
+- JitPack `v0.10.1` 构建状态 `ok`（commit `c80f3da`，modules 四模块：releasekite、releasekite-compose、
+  releasekite-core、releasekite-source-gitea）；四模块 pom/module/jar|aar 共 12 个制品回读 200。
+- 文档站已显示「当前版本 v0.10.1」。
+
+## 0.10.0 Gitea 可选源模块（已发布）
 
 ## 0.10.0 Gitea 可选源模块（已发布）
 
