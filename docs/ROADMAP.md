@@ -1,15 +1,17 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新已发布版本（0.8.0）与待发布复审修复（0.8.1）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.8.0（下载控制与限速，已发布）**；复审修复：**0.8.1（待发布）**；最近更新：2026-12-29
+> 本文件是最新已发布版本（0.8.1）与历史版本（0.8.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 最新发布：**0.8.1（复审修复，已发布）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：0.8.0 已发布（`VERSION_NAME=0.8.0`、tag `v0.8.0` → `3e79e70`，367 例门禁、
-> CI `52482015547` / Docs `52482015503` / Packages `52482022387` success、GitHub Packages 6 制品与 JitPack 9 制品 200）；
-> 0.8.0 复审发现修复完成（369 例），待 0.8.1 门禁与发布确认。
+> **当前状态（2026-12-29）**：**0.8.1 已发布**（`VERSION_NAME=0.8.1`、tag `v0.8.1` → `bed9216`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.8.1）；本地完整门禁通过（369 例），
+> CI `52496470465` / Docs `52496470630` / Packages `52496482380` 均 success（attempt 1）；
+> GitHub Packages 6 个 0.8.1 制品回读 200；JitPack 状态 `ok`，三模块 9 个制品回读 200；文档站显示
+> 「当前版本 v0.8.1」。0.8.0 发布记录保留在下方。
 
-## 0.8.1 复审修复（发布收尾中）
+## 0.8.1 复审修复（已发布）
 
-**状态：复审发现修复完成（2026-12-29，369 例），版本/CHANGELOG/文档坐标已切 0.8.1，待完整发布门禁、tag 与 Release。**
+**状态：0.8.1 已发布（2026-12-29）；复审发现全部修复，369 例测试、完整发布门禁与制品验证通过。**
 
 - **暂停文件 7 天清理冲突**：`cleanupOldDownloadCache` 跳过暂停快照对应版本的 `.part`/分片，避免暂停超过
   7 天后文件被删而快照仍恢复导致从 0 重下；补回归测试。
@@ -35,7 +37,19 @@
 - [x] `PausedDownload.pausedAtMillis` 移除、`abortActiveDownload`/相位 helper、`UpdateInfoJsonCodec` 收敛
 - [x] `SECURITY.md`/`TESTING.md` R-11/R-12/README/ROADMAP 文档与限速口径修正
 - [x] 版本/CHANGELOG/文档坐标切到 0.8.1
-- [ ] 完整发布门禁、tag `v0.8.1`、GitHub Release 与制品验证
+- [x] 完整发布门禁、tag `v0.8.1`、GitHub Release 与制品验证
+
+### 0.8.1 发布记录
+
+- 版本：`0.8.1`（`VERSION_NAME=0.8.1`）；CHANGELOG `[0.8.1] - 2026-12-29`。
+- 发布提交：`bed9216 chore(release): 发布 0.8.1`；tag `v0.8.1` → `bed9216`；
+  GitHub Release：https://github.com/IAmKings/ReleaseKite/releases/tag/v0.8.1（非 draft、非 prerelease）。
+- 本地完整门禁通过：三模块 369 例（core 210 / Android 64 / Compose 95）、sample Debug、三模块 Release、
+  lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验。
+- CI `52496470465`、Docs site `52496470630`、Publish GitHub Packages `52496482380` 均 success（attempt 1）。
+- GitHub Packages 6 个 0.8.1 制品（releasekite-core pom/jar、releasekite pom/aar、releasekite-compose pom/aar）回读 200。
+- JitPack `v0.8.1` 构建状态 `ok`；三模块 pom/module/jar|aar 共 9 个制品回读 200。
+- 文档站已显示「当前版本 v0.8.1」。
 
 ## 0.8.0 下载控制与限速（已发布）
 
