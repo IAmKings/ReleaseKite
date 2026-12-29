@@ -1155,8 +1155,16 @@ class UpdateApiAndDownloaderTest {
                 }.exceptionOrNull()
                 assertTrue("应抛出 Network：$error", error is UpdateException)
                 assertEquals(UpdateFailure.Network, (error as UpdateException).failure)
-                // 1.1 MiB 自适应 = 2 片；每片 1 次初试 + 2 次重试 = 3 请求/片，共 6。
-                assertEquals(6, server.requests.size)
+                // 1.1 MiB 自适应 = 2 片；每片 1 次初试 + 最多 2 次重试（3 请求/片）。
+                // 两个分片并发：先失败的分片抛错后会取消仍在退避的兄弟分片，因此总请求数不固定；
+                // 按 Range 的 end（每个分片固定不变）分组，验证每片不超过 3 次且至少一片耗尽重试。
+                val requestsBySegmentEnd = server.requests.groupBy { req ->
+                    val range = req.headers["range"] ?: error("expected range request")
+                    Regex("""bytes=\d+-(\d+)""").matchEntire(range)!!.groupValues[1].toInt()
+                }
+                val counts = requestsBySegmentEnd.mapValues { it.value.size }
+                assertTrue("每个分片最多 3 次请求（1 初试 + 2 重试）：$counts", counts.values.all { it <= 3 })
+                assertTrue("至少一个分片应耗尽 2 次重试：$counts", counts.values.any { it == 3 })
                 val health = recorded.single()
                 assertEquals(UpdateRouteSelector.DIRECT_ID, health.id)
                 assertEquals(2, health.consecutiveFailures)

@@ -77,8 +77,10 @@
   越界回退测试；`formatSpeed`/`formatEta` 用于弹窗展示并补中英文 UI 断言；D3 补自适应分片每段重试
   上限 2 与重试耗尽后线路失败计数/6h 冷却断言；Worker 用 `TransferSampler` 以首个进度为采样基线，
   避免续传旧字节虚增首秒速度并补纯 JVM 测试；同步 API_CONTRACT/INTEGRATION/ARCHITECTURE/api-usage
-  文档。测试 314 例（core 185 / Android 48 / Compose 81）。本地完整门禁通过（三模块 314 例、sample
-  Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验）。
+  文档。测试 314 例（core 185 / Android 48 / Compose 81）。D3 回归按分片 Range 端点分组断言
+  「每片 ≤3 请求且至少一片耗尽 2 次重试」，避免并发取消导致总请求数抖动。本地完整门禁通过（三模块
+  314 例、sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、
+  4 个 python 校验）。
 
 ## 0.5.2 交付守卫补全（已发布）
 
