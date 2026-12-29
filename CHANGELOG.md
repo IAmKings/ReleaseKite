@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-29
+
 ### Added
 
 - 0.6.0 M1 下载观测：`UpdatePhase.Downloading` 与 `DownloadWorkState` 新增 `bytesPerSecond`/`etaSeconds`

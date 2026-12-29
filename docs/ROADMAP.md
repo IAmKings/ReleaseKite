@@ -1,7 +1,7 @@
 # ReleaseKite 路线图与发布计划
 
 > 本文件是当前迭代（0.6.0）与已发布版本（0.5.2 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前迭代：**0.6.0（下载体验，进行中）**；最近更新：2026-12-29
+> 当前迭代：**0.6.0（下载体验，发布收尾中）**；最近更新：2026-12-29
 >
 > **当前状态（2026-12-29）**：**0.5.2 已发布**：`VERSION_NAME=0.5.2`、tag `v0.5.2` → 提交 `25284c6`，
 > Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.5.2 ；本地完整门禁通过（295 例），
@@ -11,7 +11,7 @@
 
 ## 0.6.0 当前迭代：下载体验
 
-**状态：M1 下载速度/ETA 与 M2 自适应分片/网络策略完成并完成复审修复；M3 文档/门禁/发布待收尾；0.6.0 版本号/tag/Release 尚未开始。**
+**状态：M1 下载速度/ETA 与 M2 自适应分片/网络策略完成并完成复审修复；M3 版本切换与发布进行中（VERSION_NAME/CHANGELOG/文档坐标已切 0.6.0，待完整门禁、tag 与 Release）。**
 
 ### 目标
 
@@ -50,7 +50,7 @@
 - [x] **M0 基线固化**：0.5.2 发布状态；基线门禁与测试计数（295 例：core 177 / Android 41 / Compose 77）。
 - [x] **M1 下载速度/ETA 观测与展示**：D1 实现、Worker 采样、Compose 展示与测试。
 - [x] **M2 自适应分片与网络策略**：D2 + D3。
-- **M3 文档/门禁/发布**：D4（版本号/tag/Release 待确认）。
+- **M3 文档/门禁/发布**：D4（版本号/CHANGELOG/文档坐标已切换；待完整门禁与 tag/Release）。
 
 ### 0.6.0 进度记录
 
@@ -82,6 +82,9 @@
   314 例、sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、
   4 个 python 校验）。提交 `e3bda46`（审查修复）与 `ec6b96c`（稳定 D3 并发断言）已推送 main；
   CI `52424569104` 与 Docs site `52424569099` 均 attempt 1 success。0.6.0 版本号/tag/Release 尚未执行。
+- **2026-12-29（0.6.0 发布准备）**：`VERSION_NAME=0.6.0`；CHANGELOG 切 `[0.6.0] - 2026-12-29`；
+  README、文档站首页、INTEGRATION、TESTING 与 skill 坐标切到 0.6.0 / v0.6.0，并补充 0.6.0 更新亮点；
+  ROADMAP 更新为发布收尾中；下一步运行完整发布门禁后提交、tag `v0.6.0` 与 GitHub Release。
 
 ## 0.5.2 交付守卫补全（已发布）
 

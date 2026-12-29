@@ -220,7 +220,7 @@ CI（`.github/workflows/ci.yml`）在每次 push/PR 执行：JDK 21 + Android SD
 - **示例 demo 关闭元数据**：sample 的 `metadataAssetSuffix = null` 是防止 `0.0.1` 命中
   真实仓库 `minSupportedVersion` 而被强制锁死；真实接入不要照抄。
 
-## 6. 当前自动化基线（0.6.0 开发中）
+## 6. 当前自动化基线（0.6.0）
 
 - `:releasekite-core:test`：185 例（纯 JVM，秒级；0.5.x 基线 177 + 0.6.0 新增 8：M1 Manager 1 + M2 自适应策略 3、下载器集成 3、复审重试上限/冷却 1）
 - `:releasekite:testDebugUnitTest`：48 例（Robolectric/WorkManager；0.5.x 基线 41 + 0.6.0 新增 7：M1 DownloadMetrics 4、续传采样器 1 + M2/复审 Contract 2）

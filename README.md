@@ -30,10 +30,20 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
   0.5.0 起也可以可选注入自定义 `UpdateSource` 或覆盖 `releasesApiBase` 接入兼容的自建源。
 - **安全闭环**：HTTPS + host 白名单 → SHA-256 → 包名/versionCode/签名校验 → 系统安装器，
   不做静默安装。
-- **后台与弱网**：WorkManager 唯一任务、通知、跨进程 `.part` 续传、可选单链接多分片并发下载（`downloadSegments`，设为 0 时按 Wi‑Fi/文件大小/带宽估计自适应）、镜像/线路回退。
+- **后台与弱网**：WorkManager 唯一任务、通知、跨进程 `.part` 续传、可选单链接多分片并发下载（`downloadSegments`，设为 0 时按 Wi‑Fi/文件大小/带宽估计自适应）、下载速度/ETA 观测展示、镜像/线路回退。
 - **策略完整**：Beta 通道、灰度分桶、强制更新、缓存与失败逃生阈值。
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
+
+## 0.6.0 更新
+
+- **下载观测**：`UpdatePhase.Downloading` / `DownloadWorkState` 新增下载速度与 ETA；
+  Worker 用单调时钟按 1s 采样并写入 WorkManager progress，Compose 弹窗展示速度与剩余时间
+  （未知 ETA 时仅显示速度）。
+- **自适应分片**：`downloadSegments = 0` 启用自适应，按非计量网络、文件大小（1MiB 起 2..8 片）
+  与下行带宽估计选择分片数；默认仅 Wi‑Fi/以太网自动分片（`adaptiveSegmentsUnmeteredOnly`），
+  `1` 关闭、`2..16` 固定。开关经 Worker 契约透传，网络状态在任务开始时取一次快照。
+- **可靠性**：自适应分片每段 2 次有限重试与线路冷却回归覆盖，续传首样本不再把已有字节计入速度。
 
 ## 0.5.2 更新
 
@@ -75,7 +85,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.2")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.6.0")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -156,7 +166,7 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 | [发布与资产](docs/RELEASE_PIPELINE.md) | 资产命名、Actions 模板、Beta/灰度/强制、镜像 |
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
-| [路线图](docs/ROADMAP.md) | 0.5.2 修复、0.5.1 状态机交付守卫与 0.5.0 归档 |
+| [路线图](docs/ROADMAP.md) | 0.6.0 下载体验、0.5.2 交付守卫与 0.5.0 归档 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
 
 ## 构建与测试
@@ -199,7 +209,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.2")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.6.0")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),

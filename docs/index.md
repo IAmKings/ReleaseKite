@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.5.2 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.6.0 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -62,6 +62,12 @@
 
 </div>
 
+## 0.6.0 亮点
+
+- 下载速度与 ETA 端到端观测：Worker 单调时钟采样、WorkManager progress 透传、Compose 弹窗展示。
+- 自适应分片（`downloadSegments = 0`）：非计量网络 + 文件大小 + 带宽估计决定 1..8 片；提供 `adaptiveSegmentsUnmeteredOnly` 开关。
+- 单段重试上限与线路冷却回归、续传首样本速度基线修正。
+
 ## 0.5.2 亮点
 
 - 交付守卫补全到待安装恢复与安装器挂起窗口：强类型 `DeliveryToken`、启动前后复验、旧回调不写标记/不覆盖状态。
@@ -91,7 +97,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.5.2")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.6.0")
 ```
 
 ```kotlin
