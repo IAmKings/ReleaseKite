@@ -1,13 +1,83 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新版本（0.7.2）与历史版本（0.7.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前版本：**0.7.2（复审修复，已发布）**；最近更新：2026-12-29
+> 本文件是最新已发布版本（0.7.2）与当前迭代（0.8.0 规划）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 最新发布：**0.7.2（复审修复，已发布）**；当前迭代：**0.8.0（下载控制与限速，规划完成，待实施）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：**0.7.2 已发布**：`VERSION_NAME=0.7.2`、tag `v0.7.2` → 提交 `8ca59f8`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.7.2 ；本地完整门禁通过（342 例），
-> CI `52453814618`、Docs site `52453814659`、Publish GitHub Packages `52453821941` 均 success（attempt 1）；
-> GitHub Packages 6 个 0.7.2 制品回读 200；JitPack 构建状态 `ok`，三模块 POM/module/jar/aar 共 9 个制品回读 200；
-> 文档站已显示「当前版本 v0.7.2」。0.7.1 发布记录保留在下方。
+> **当前状态（2026-12-29）**：0.7.2 已发布（`VERSION_NAME=0.7.2`、tag `v0.7.2` → `8ca59f8`，342 例门禁、
+> CI `52453814618` / Docs `52453814659` / Packages `52453821941` success、GitHub Packages 6 制品与 JitPack 9 制品 200）；
+> 0.8.0 已完成规划（目标、D1–D4、M0–M4、验收标准与任务树建立），尚未开始实现。
+
+## 0.8.0 当前迭代：下载控制与限速
+
+**状态：规划完成（2026-12-29）；M0 待开始；0.8.0 版本号/tag/Release 尚未开始。**
+
+### 目标
+
+在 0.7.x 的安装可观测性与 PackageInstaller 路径之上，把下载从「可观测、可自适应」升级为「可控」：
+用户可以暂停/恢复下载（跨进程保留 `.part` 与分片进度），宿主可以设置全局下载带宽上限（单流与并行
+分片共享），并在 Compose 弹窗提供控制入口。默认 `downloadMaxBytesPerSecond=0`（不限速）、
+`downloadSegments=1`、默认 `installMode=LEGACY_INTENT` 与既有公开 API 保持源码兼容。
+
+### 范围（Must）
+
+| 编号 | 内容 | 状态 |
+|---|---|---|
+| D1 | **暂停/恢复状态机与持久化**：`UpdateManager` 新增 `pauseDownload()` / `resumeDownload()`；暂停时及时取消当前 Work 并保留 `.part`/`.segments`，以持久化暂停快照跨进程恢复；继续时重建下载任务并从已下载字节续传。`UpdatePhase.Downloading` 以可选 `paused` 字段表达暂停态（不新增 sealed 子类、不破坏既有构造器/when）；`UpdateStore` 增带默认实现的暂停快照读写，旧自定义 Store 无需改动；并发暂停/恢复/开始新下载/看门狗/迟到 WorkState 必须幂等且不误判为失败。 | [ ] |
+| D2 | **全局下载限速**：`ReleaseKiteConfig` 末尾新增 `downloadMaxBytesPerSecond: Long = 0L`（0=不限速，负数构造时拒绝）；`DownloadRequest`/Worker input 契约透传 `max_bytes_per_second`（缺省 0）；core 实现单流/分片共享的令牌桶限速器（单调时钟、取消可中断、空闲无额外开销），`HttpUpdateDownloader` 对 APK 响应体按上限读取，多分片合计不超过配置上限；不限速时走原路径不增加延迟/分配。 | [ ] |
+| D3 | **Compose 控制入口与文案**：暂停态弹窗/设置行展示「已暂停」与已下载字节/总大小；`ReleaseKiteActions` 末尾新增可选 `onPause`/`onResume`（默认 no-op，保持旧构造调用兼容），`ReleaseKiteHost` 接线 `manager.pauseDownload()/resumeDownload()`；中英文资源与可访问性文案同步；暂停状态不可被误当作错误/可取消关闭。 | [ ] |
+| D4 | **文档、全门禁、真机验收与发布收尾**：CHANGELOG/API_CONTRACT/ARCHITECTURE/INTEGRATION/TESTING/README/网站/skill 坐标同步；完整门禁与 CI；真机验证暂停/恢复（保留 `.part`/分片进度）与限速行为；tag `v0.8.0`、GitHub Release、GitHub Packages 与 JitPack 制品验证。 | [ ] |
+
+### Should（争取，不阻塞）
+
+- **通知栏暂停/恢复动作**：需先解决广播 receiver 在无进程内 Manager 配置时如何安全重建配置/恢复任务；
+  设计通过后纳入，否则留在 0.8.x。
+- **运行时调整限速/显示当前限速**：评估在不重建 Work 的前提下更新令牌桶速率；未确认前不承诺。
+- **结构性坏味道收敛**：0.7.2 复审保留的 `UpdatePhase.Downloading`/`DownloadWorkState` 四元组
+  Data Clumps 与 `UpdateManager` Divergent Change；评估在不破坏公开构造器签名前提下的值对象抽取/
+  职责拆分，作为独立小步提交，不阻塞 D1–D4。
+- **Maven Central**：仍需确认命名空间、GPG 签名密钥与 Secrets；未确认前继续不阻塞发布。
+
+### 明确不做（0.8.0）
+
+- 无发布端 per-chunk 摘要协议时的段级校验（依赖上游协议，继续延后）；
+- 跨线路多源分片（单链接方案稳定后再评估）；
+- OkHttp/HTTP2 替换、Play Core 依赖、静默安装、默认镜像策略变更、新增语种；
+- 不改变默认行为：`downloadSegments=1`、`downloadMaxBytesPerSecond=0`、`installMode=LEGACY_INTENT`。
+
+### 验收标准
+
+1. **基线不回退**：0.7.2 的 342 个测试全部继续通过；默认 `downloadSegments=1`、不限速与既有安装/
+   下载/取消/重试语义不变；所有新增公开参数在末尾且有默认值，旧位置构造调用与旧自定义
+   `UpdateStore`/`UpdateInstaller` 源码兼容。
+2. **暂停/恢复正确性**：暂停后状态为暂停态并尽快停止网络写入，`.part`/分片文件保留；继续时从已下载
+   字节续传（单流与分片均覆盖）；暂停状态跨进程重启可恢复；暂停过程中不产生错误弹窗，迟到 WorkState
+   不覆盖暂停态；恢复后进度/速度/ETA 继续正常。
+3. **限速正确性**：单流与 2/4 分片在配置上限下合计吞吐不超过上限（模拟时钟可确定性测试）；0 或负数
+   边界符合契约（0=不限速，负数构造拒绝）；取消/超时及时中断限速等待；无有效速度样本/流结束不显示
+   错误进度。
+4. **UI/事件与 API 兼容**：暂停态中英文文案、按钮回调、不可误关闭规则与可访问性断言通过；旧
+   `ReleaseKiteActions` 位置调用可编译；`UpdateManager.events` 不新增破坏穷举 `when` 的 sealed 子类
+   （暂停态通过 `state` 观测，或仅在确认兼容后扩展）。
+5. **门禁与发布**：三模块单测、sample Debug、三模块 Release、lint Debug+Release、`publishToMavenLocal`、
+   consumer smoke、4 个 Python 校验全绿；CI、Docs site、GitHub Packages、JitPack 制品验证通过；真机
+   完成暂停→杀进程→恢复与限速冒烟记录。
+6. **文档与进度**：CHANGELOG/API_CONTRACT/ARCHITECTURE/INTEGRATION/TESTING/README/文档站/skill 与
+   本页范围 checkbox、里程碑、进度记录同步。
+
+### 里程碑
+
+- **M0 基线固化与设计评审**：确认 0.7.2 发布状态与干净工作树；记录 342 例基线；在 `ARCHITECTURE.md`
+  记录暂停/恢复状态机、暂停快照持久化、WorkManager 取消/重建时序与令牌桶限速设计；明确 API 兼容边界。
+- **M1 Core 暂停/恢复状态机与持久化**：D1 模型、Manager 动作、暂停快照存储、续传/并发回归测试。
+- **M2 全局限速与 Worker/契约**：D2 限速器、单流/分片接入、Config/Request/Worker 契约与确定性测试。
+- **M3 Compose 控制入口与文案**：D3 暂停态 UI、Actions/Host 接线、中英文与交互回归测试。
+- **M4 文档、全门禁、真机验收与发布收尾**：D4 文档同步、完整门禁、真机冒烟、tag `v0.8.0` 与发布验证。
+
+### 0.8.0 进度记录
+
+- **2026-12-29**：建立 0.8.0「下载控制与限速」规划与 M0–M4 任务树；确定 D1 暂停/恢复、D2 全局限速、
+  D3 Compose 控制入口、D4 文档/门禁/真机验收/发布；明确默认不限速与源码兼容边界，per-chunk 摘要与
+  多源分片继续延后。下一步从 M0 基线固化与设计评审开始。
 
 ## 0.7.2 复审修复（已发布）
 
@@ -577,6 +647,12 @@ Should 项（暂停/恢复、限速、段级摘要、多源分片）在该节跟
   `ACTION_MY_PACKAGE_REPLACED` / `PackageInstaller` 路径；
 - Play In-App Updates 指南、可移除 `REQUEST_INSTALL_PACKAGES` 的变体；
 - Maven Central 发布、多语言、宿主可观测事件回调、示例与文档站完善。
+
+### 0.8.0：下载控制与限速
+
+计划与里程碑见页面上方「0.8.0 当前迭代：下载控制与限速」；聚焦暂停/恢复（跨进程保留 `.part`/分片
+进度）、单流/分片共享的全局限速、Compose 控制入口及文档/门禁/真机验收/发布。per-chunk 摘要与多源
+分片继续延后，Maven Central 仍为凭据条件项。
 
 ## 进度记录
 
