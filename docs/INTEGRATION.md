@@ -222,8 +222,9 @@ ReleaseKite.initialize(
   仍校验包名/versionCode/签名证书连续性；
 - 自定义 `UpdateStore` 如需跨进程 ETag，可实现新增的 `cachedEtag(channel)` /
   `saveCachedEtag(channel, etag)`；接口提供默认实现，旧自定义 Store 不改也能编译（仅不做条件请求）；
-- 完整示例、鉴权源说明与校验工具见 [`samples/custom-source/README.md`](../samples/custom-source/README.md) 与
-  [`scripts/validate-custom-source.py`](../scripts/validate-custom-source.py)。
+- 完整示例、鉴权源说明与校验工具见
+  [`samples/custom-source/README.md`](https://github.com/IAmKings/ReleaseKite/blob/main/samples/custom-source/README.md) 与
+  [`scripts/validate-custom-source.py`](https://github.com/IAmKings/ReleaseKite/blob/main/scripts/validate-custom-source.py)。
 
 ## 3. 挂载全局 UI（约 1 分钟）
 
