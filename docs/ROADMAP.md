@@ -80,7 +80,8 @@
   文档。测试 314 例（core 185 / Android 48 / Compose 81）。D3 回归按分片 Range 端点分组断言
   「每片 ≤3 请求且至少一片耗尽 2 次重试」，避免并发取消导致总请求数抖动。本地完整门禁通过（三模块
   314 例、sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、
-  4 个 python 校验）。
+  4 个 python 校验）。提交 `e3bda46`（审查修复）与 `ec6b96c`（稳定 D3 并发断言）已推送 main；
+  CI `52424569104` 与 Docs site `52424569099` 均 attempt 1 success。0.6.0 版本号/tag/Release 尚未执行。
 
 ## 0.5.2 交付守卫补全（已发布）
 
