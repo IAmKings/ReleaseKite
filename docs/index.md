@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.7.2 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.8.0 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -61,6 +61,12 @@
     `releasekite-core`（纯 JVM）、`releasekite`（Android）、`releasekite-compose`（UI）按需引入。
 
 </div>
+
+## 0.8.0 亮点
+
+- 下载暂停/恢复：暂停保留 `.part`/分片进度，跨进程恢复暂停态，继续后从断点续传。
+- 全局限速：单流与多分片共享令牌桶，`downloadMaxBytesPerSecond` 统一控制总吞吐。
+- Compose 弹窗/设置行提供暂停与继续入口，中英文资源与取消保护同步。
 
 ## 0.7.2 亮点
 
@@ -118,7 +124,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.2")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.0")
 ```
 
 ```kotlin

@@ -35,6 +35,18 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
 
+## 0.8.0 更新
+
+- **下载暂停/恢复**：`UpdateManager.pauseDownload()`/`resumeDownload()`；暂停保留 `.part` 与分片进度，
+  不弹出失败、不自动恢复；暂停快照持久化到 `UpdateStore`，冷启动恢复暂停态，继续后从已下载字节续传。
+- **全局限速**：`ReleaseKiteConfig.downloadMaxBytesPerSecond`（默认 0 不限速、负数拒绝）；经
+  `DownloadRequest`/Worker `max_bytes_per_second` 透传；单流、线路重试与全部分片共享一个令牌桶，
+  合计吞吐不超过上限；0 值不创建限速器。
+- **Compose 控制入口**：下载弹窗提供「暂停」与暂停态「继续下载」按钮，设置行显示暂停进度；
+  `ReleaseKiteActions` 末尾新增可选 `onPause`/`onResume`，Host 自动接线 Manager；中英文文案同步。
+- **真机验证（Android 14 / 23078PND5G）**：4 分片 + 300KB/s 限速下暂停使分片字节冻结、杀进程后
+  恢复暂停态与分片、点击继续后从断点增长（4.05MB→9.75MB+），实测合计吞吐约 300KB/s 上限。
+
 ## 0.7.2 更新
 
 - 复审修复：`DownloadCompleted` 事件改为经 `dispatch`/`Effects` 发送，保持事件与状态迁移顺序一致。
@@ -115,7 +127,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.2")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.0")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -196,7 +208,7 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 | [发布与资产](docs/RELEASE_PIPELINE.md) | 资产命名、Actions 模板、Beta/灰度/强制、镜像 |
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
-| [路线图](docs/ROADMAP.md) | 0.7.2 复审修复、0.7.0 安装与生态与历史版本归档 |
+| [路线图](docs/ROADMAP.md) | 0.8.0 下载控制与限速、0.7.2 复审修复与历史版本归档 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
 
 ## 构建与测试
@@ -239,7 +251,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.2")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.0")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),

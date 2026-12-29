@@ -32,7 +32,7 @@ dependencyResolutionManagement {
 dependencies {
     // JitPack 多模块坐标：com.github.IAmKings.ReleaseKite:<module>:<tag>
     // Compose UI + Android 适配层 + core（api 传递依赖，一步到位）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.2")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.8.0")
 
     // 宿主自己的 Compose 栈（库仅 api 暴露 compose-ui/ui-graphics；
     // BOM/material3/activity-compose 等由宿主按自己的 Compose 版本声明）
@@ -44,20 +44,20 @@ dependencies {
 ```
 
 > **坐标说明**：本仓库 JitPack 坐标为 `com.github.IAmKings.ReleaseKite:<module>:<tag>`
-> （tag 如 `v0.7.2`）；根工程本身不发布制品，不要依赖
+> （tag 如 `v0.8.0`）；根工程本身不发布制品，不要依赖
 > `com.github.IAmKings:ReleaseKite`。
 >
 > 只需要部分模块时使用同样的坐标格式：
 >
 > ```kotlin
 > // Android 适配层（无 Compose UI）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.7.2")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.8.0")
 > // 纯 JVM 引擎（自建平台适配/工具）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.7.2")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.8.0")
 > ```
 >
 > 本地验证/离线场景用 `./gradlew publishToMavenLocal` 发布后走 `mavenLocal()`，
-> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.7.2`（见 §1.2）。
+> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.8.0`（见 §1.2）。
 
 ### 1.2 本地 Maven 仓库 / GitHub Packages
 
@@ -73,8 +73,8 @@ repositories { mavenLocal() }
 
 // app/build.gradle.kts
 dependencies {
-    // mavenLocal artifact 版本为 0.7.2（不带 v；JitPack tag 为 v0.7.2）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.7.2")
+    // mavenLocal artifact 版本为 0.8.0（不带 v；JitPack tag 为 v0.8.0）
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.8.0")
 }
 ```
 
@@ -96,8 +96,8 @@ repositories {
     }
 }
 
-// app/build.gradle.kts（GitHub Packages artifact 版本 0.7.2）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.7.2")
+// app/build.gradle.kts（GitHub Packages artifact 版本 0.8.0）
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.8.0")
 ```
 
 若依赖解析报 `401 Unauthorized`，先确认 token 带 `read:packages`（组织包还需检查包的可见性）；
@@ -122,6 +122,8 @@ class App : Application() {
                 // 想只走直连传 emptyList()，想用自己的镜像则整体替换（https:// 且以 / 结尾）
                 // 可选：单链接多分片并发下载（默认 1 关闭；4=固定分片；0=自适应：仅非计量网络大文件按大小/带宽选片）
                 // downloadSegments = 0,
+                // 可选：全局限速（bytes/s，默认 0 不限速；>0 时单流/分片/线路重试合计不超过该值）
+                // downloadMaxBytesPerSecond = 300_000,
             ),
         )
     }
@@ -140,6 +142,11 @@ class App : Application() {
 - `downloadSegments` 默认 1（单流）；设为 2..16 固定分片，设为 0 开启自适应分片（默认仅非计量网络，
   由 `adaptiveSegmentsUnmeteredOnly = true` 控制；按文件大小与下行带宽估计选 1..8 片），分段进度
   落盘支持断点续传（详见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1）；
+- `downloadMaxBytesPerSecond` 默认 0（不限速）；>0 时对 APK 响应体启用令牌桶限速，单流、线路重试与
+  所有并行分片共享同一上限（首秒可突发 1 秒配额）；负数在构造配置时拒绝；
+- 下载暂停/恢复通过 `ReleaseKite.manager.pauseDownload()` / `resumeDownload()` 或 Compose 弹窗的
+  暂停/继续按钮触发；暂停保留 `.part`/分片进度并持久化暂停快照，跨进程恢复后不会自动续传，
+  切通道、开始新下载、`dismiss()` 或失败会清理暂停快照；
 - 其余节流/超时/缓存参数都有默认值，见 [`API_CONTRACT.md`](API_CONTRACT.md) §1.1。
 
 ### 2.1 自定义更新源 / 私有 API base（0.5.0）

@@ -9,7 +9,7 @@
 
 ## 0.8.0 当前迭代：下载控制与限速
 
-**状态：M0/M1/M2/M3 完成（2026-12-29，367 例）；M3 Compose 控制入口与文案完成；M4 文档/全门禁/真机验收/发布待开始；0.8.0 版本号/tag/Release 尚未开始。**
+**状态：M0–M3 完成；M4 文档、真机冒烟、版本坐标与本地完整门禁已完成（2026-12-29，367 例），待 tag 与 Release。**
 
 ### 目标
 
@@ -115,6 +115,21 @@
   中英文资源同步。新增 7 例测试：弹窗暂停/继续回调 2、取消保护 2、设置行 1、中文弹窗/行 2；三模块测试
   367 例（core 208 / Android 64 / Compose 95）。本地完整门禁通过（367 例、sample Debug、三模块 Release、
   lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验）。M4 待开始。
+- **2026-12-29（M4 真机冒烟）**：设备 23078PND5G（Android 14 / API 34，简体中文）；`sample` 临时配置
+  `downloadSegments=4`、`downloadMaxBytesPerSecond=300_000`，下载公开 ZhiBox v0.1.17 APK（70,445,669B）。
+  - 暂停：下载到分片合计 4,050,374B（UI 5% · 3.6 MB / 67.2 MB）点击「暂停」后，2s 采样分片字节保持
+    4,050,374 不变；UI 显示「下载已暂停 / 下载已暂停，继续后将从中断处恢复。 / 继续下载」；`paused_download`
+    快照落库（downloadedBytes=3,772,262）。
+  - 跨进程恢复：强杀 `io.github.releasekite.sample` 后重新打开，仍显示「下载已暂停」与 5% · 3.6 MB /
+    67.2 MB /「继续下载」，4 个分片文件合计 4,050,374B 保留。
+  - 恢复续传：点击「继续下载」后进入「正在下载更新」，暂停快照清除；分片从 4,050,374B 增长到 9,755,910B
+    （4 个分片均有增长）并继续到 23MB+，确认从既有分片续传而不是从 0 重下。
+  - 限速：4 分片共享 300,000B/s 上限；稳定下载阶段用 3s 窗口采样分片合计字节为 309,589 / 315,392 B/s
+    （adb 命令开销计入墙钟，换算约 300KB/s 上限），未见多分片并发突破合计上限。
+  - 验证后已恢复普通 sample 配置并重装 sample debug（versionCode 1 / versionName 0.0.1），临时配置未保留。
+  - 版本与文档已切 0.8.0；完整本地发布门禁通过：三模块 367 例（core 208 / Android 64 / Compose 95）、
+    sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验。
+  - 待 tag `v0.8.0`、GitHub Release 与制品验证。
 
 ## 0.7.2 复审修复（已发布）
 
