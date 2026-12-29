@@ -16,7 +16,9 @@ import kotlinx.coroutines.ensureActive
  * 供下载器、GitHub API 与 `-update.json` 元数据抓取共用，避免同一套重定向/白名单逻辑多处漂移。
  * 调用方负责按场景传入初始跳与后续跳允许的 host 集合，以及可选的初始 URL 路径校验。
  */
-internal class SafeHttpClient(
+// 公开供同仓库可选源模块（releasekite-source-gitea）复用统一重定向/白名单/取消语义；
+// 位于 .internal 包，不属于面向宿主的稳定 API 契约。
+class SafeHttpClient(
     private val userAgent: String,
     private val openConnection: (URL) -> HttpURLConnection,
 ) {
@@ -77,6 +79,14 @@ internal class SafeHttpClient(
         }
         throw UpdateException(UpdateFailure.IncompleteRelease, "重定向次数过多")
     }
+
+    /**
+     * 读取响应体并强制 [maxBytes] 上限；逐块检查协程取消，取消/超时时立即断连以打断阻塞读。
+     */
+    suspend fun readBody(connection: HttpURLConnection, maxBytes: Int): String =
+        connection.withDisconnectOnCancel {
+            connection.inputStream.use { input -> readLimited(input, maxBytes) }
+        }
 
     private fun isRedirect(code: Int): Boolean =
         code == 301 || code == 302 || code == 303 || code == 307 || code == 308

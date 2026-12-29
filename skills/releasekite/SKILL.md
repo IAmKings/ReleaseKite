@@ -53,14 +53,14 @@ description: 处理 ReleaseKite 的接入、使用与发布：Android/Compose �
 | `releasekite-core` | 纯 JVM 引擎，自建平台适配或工具链使用 |
 | `releasekite-source-gitea` | 可选纯 JVM 源，使用 Gitea API v1（0.10.0；公共/预签名资产配合 downloadHostAllowlist） |
 
-当前版本：`v0.10.0`（JitPack tag）/ `0.10.0`（GitHub Packages artifact 版本）。
+当前版本：`v0.10.1`（JitPack tag）/ `0.10.1`（GitHub Packages artifact 版本）。
 
 ```kotlin
 // JitPack
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.1")
 
 // GitHub Packages（消费端需 read:packages token）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.1")
 ```
 
 环境：JDK 21、minSdk 24、compileSdk/targetSdk 36；`releasekite-compose` 通过 api 暴露 Compose BOM

@@ -31,7 +31,7 @@ import javax.net.ssl.X509TrustManager
  * 与 `LlmProviderMockHttpsTest` 内私有实现同源；本文件供 B11 SSE 测试复用（测试代码重复可接受，
  * 避免改动已验证的 B8/B9 测试文件）。
  */
-internal object TestTlsSupport {
+object TestTlsSupport {
 
     const val KEYSTORE_PASSWORD: String = "zhibox-mock"
 
@@ -102,14 +102,14 @@ internal object TestTlsSupport {
     }
 }
 
-internal data class RecordedRequest(
+data class RecordedRequest(
     val method: String,
     val path: String,
     val headers: Map<String, String>,
     val body: String,
 )
 
-internal data class MockResponse(
+data class MockResponse(
     val status: Int,
     val body: String,
     val contentType: String = "application/json; charset=utf-8",
@@ -121,7 +121,7 @@ internal data class MockResponse(
     val headerDelayMs: Long = 0L,
 )
 
-internal class MockHttpsServer(
+class MockHttpsServer(
     private val responder: (RecordedRequest) -> MockResponse,
 ) : Closeable {
 

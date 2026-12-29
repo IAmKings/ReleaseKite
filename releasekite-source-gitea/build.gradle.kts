@@ -15,14 +15,13 @@ kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
-    // 复用 core 的 Mock HTTPS 测试基础设施，不复制自签证书测试代码。
-    sourceSets["test"].kotlin.srcDir("../releasekite-core/src/test/kotlin/io/github/releasekite/core/testing")
 }
 
 dependencies {
     api(project(":releasekite-core"))
     implementation(libs.kotlinx.serialization.json)
 
+    testImplementation(testFixtures(project(":releasekite-core")))
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }

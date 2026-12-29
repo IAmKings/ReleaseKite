@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.10.0 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.10.1 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -62,9 +62,14 @@
 
 </div>
 
+## 0.10.1 亮点
+
+- Gitea 源复用 core 安全 HTTP 客户端（统一重定向/HTTPS/host 白名单与取消立即断连），`tokenProvider` 异常/空白按无 token，Beta 全非法非 draft tag→`Parse`，Stable 拒绝 draft/prerelease。
+- 测试增至 407 例（Gitea 21 例）；真实 Gitea 1.24.6 HTTPS 实例公开匿名/私有 token 验证通过，详见 [测试与验收](TESTING.md)。
+
 ## 0.10.0 亮点
 
-- 新增可选 `releasekite-source-gitea` 模块：`GiteaUpdateSource` 支持 Gitea API v1 stable/beta、draft/prerelease 过滤、可选 token、digest/`.sha256` 校验与 `-update.json` 合并。
+- 新增可选 `releasekite-source-gitea` 模块：`GiteaUpdateSource` 支持 Gitea API v1 stable/beta（Stable 拒绝 draft/prerelease；Beta 忽略 draft 并取含 prerelease 的最高 SemVer）、可选 token、digest/`.sha256` 校验与 `-update.json` 合并。
 - Gitea 作为独立可选 artifact 发布，不改变默认 GitHub 源与零服务端用法；测试总数 392 例。
 
 ## 0.9.1 亮点
@@ -149,7 +154,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.1")
 ```
 
 ```kotlin

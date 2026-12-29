@@ -37,9 +37,9 @@ dependencyResolutionManagement {
 
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.0")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.1")
     // 仅使用 Gitea 源时额外添加
-    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.10.0")
+    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.10.1")
 
     // 宿主自己的 Compose 栈（版本按宿主工程；BOM 可用宿主自己的覆盖库传递的约束）
     implementation(platform("androidx.compose:compose-bom:<宿主 BOM 版本>"))
@@ -49,7 +49,7 @@ dependencies {
 }
 ```
 
-GitHub Packages 备选（需要 `read:packages` token；artifact 版本 `0.10.0`）见
+GitHub Packages 备选（需要 `read:packages` token；artifact 版本 `0.10.1`）见
 [release-workflow.md](release-workflow.md) 的“GitHub Packages”一节；本地验证可先
 `./gradlew publishToMavenLocal` 后加 `mavenLocal()`。
 
@@ -93,7 +93,7 @@ class App : Application() {
   - 私有/鉴权源：在 `ReleaseKite.initialize(..., downloadScheduler = myScheduler)` 注入自定义
     `UpdateDownloadScheduler`/Worker，用 `HttpUpdateDownloader(allowedDownloadHosts = ..., requestHeadersProvider = ...)`
     下载；鉴权头仅每次尝试首跳发送、重定向剥离，token 不得写入 `DownloadRequest`/WorkManager Data/日志。
-  - `releasesApiBase` 仍只改变版本检查 API base，不自动放宽下载 host 白名单。0.10.0 起 Gitea 提供可选纯 JVM 模块 `releasekite-source-gitea`：`GiteaUpdateSource(baseUrl, config, tokenProvider)` 负责 Gitea API v1 stable/beta、draft/prerelease 过滤、Attachment `digest`/`.sha256` 与受信 host `-update.json`；公共资产仍需 `downloadHostAllowlist`，私有资产需自定义 `downloadScheduler`；token（`Authorization: token`）仅首跳、重定向剥离。Gitee 仍无内置适配器，列为后续候选（见 ROADMAP）。
+  - `releasesApiBase` 仍只改变版本检查 API base，不自动放宽下载 host 白名单。0.10.0 起 Gitea 提供可选纯 JVM 模块 `releasekite-source-gitea`：`GiteaUpdateSource(baseUrl, config, tokenProvider)` 负责 Gitea API v1 stable/beta（Stable 拒绝 draft/prerelease；Beta 忽略 draft 并取含 prerelease 的最高 SemVer）、Attachment `digest`/`.sha256` 与受信 host `-update.json`；公共资产仍需 `downloadHostAllowlist`，私有资产需自定义 `downloadScheduler`；token（`Authorization: token`）仅首跳、重定向剥离。Gitee 仍无内置适配器，列为后续候选（见 ROADMAP）。
   - 完整示例与校验工具见 `samples/custom-source/README.md` 与 `scripts/validate-custom-source.py`；细节见
     [INTEGRATION §2.1](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#21-自定义更新源--私有-api-base050)。
 

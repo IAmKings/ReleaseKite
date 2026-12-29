@@ -6,8 +6,8 @@
 ## 1. 添加依赖
 
 ```kotlin
-// app/build.gradle.kts（JitPack tag 版本；GitHub Packages/mavenLocal 用不带 v 的 0.10.0）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.10.0")
+// app/build.gradle.kts（JitPack tag 版本；GitHub Packages/mavenLocal 用不带 v 的 0.10.1）
+implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.10.1")
 ```
 
 ## 2. 初始化（公共仓库/公共资产或预签名 URL）
@@ -34,7 +34,7 @@ ReleaseKite.initialize(
 
 公共仓库的 Release 资产必须可由内置下载器直接访问（`browser_download_url` 为 HTTPS，host 在
 `downloadHostAllowlist` 中；工具自动使用自定义源模式，不要求 GitHub release 路径）。Gitea API 的
-stable/beta、过滤 draft/prerelease、`digest`/`.sha256` 校验与 `-update.json` 合并由模块处理。
+stable/beta（Stable 拒绝 draft/prerelease；Beta 忽略 draft 并取含 prerelease 的最高 SemVer）、`digest`/`.sha256` 校验与 `-update.json` 合并由模块处理。
 
 ## 3. 私有仓库（需要 API token）
 
@@ -71,7 +71,7 @@ ReleaseKite.initialize(
 
 ## 4. 端点与行为要点
 
-- Stable：`GET {baseUrl}/api/v1/repos/{owner}/{repo}/releases/latest`；
+- Stable：`GET {baseUrl}/api/v1/repos/{owner}/{repo}/releases/latest`；若返回 draft/prerelease 按 `NoRelease` 失败安全处理；
 - Beta：`GET {baseUrl}/api/v1/repos/{owner}/{repo}/releases?limit=N`（默认 N=10，可通过 `perPage` 调整，
   1..100；只取第一页），忽略 draft，按 SemVer 选最高版本（含 prerelease）；
 - 资产：单 release 必须恰好命中一个匹配 `apkAssetPattern` 的 APK；`browser_download_url` 必须 HTTPS；
@@ -80,7 +80,7 @@ ReleaseKite.initialize(
 - 元数据：`-update.json` 只从 base host 或 `downloadHostAllowlist` 列出的受信 HTTPS host 拉取；
   仅在 base host 请求时带 token；拉取/解析失败回退 100%/非强制，不阻断更新；
 - 错误：404 → `NoRelease`；403/429 → `Http(code, rateLimited=...)`；超时/IO → `Timeout`/`Network`；
-  缺/多 APK → `IncompleteRelease`；缺校验值 → `NoChecksum`；坏 JSON/字段 → `Parse`。
+  缺/多 APK → `IncompleteRelease`；缺校验值 → `NoChecksum`；坏 JSON/字段 → `Parse`（含 Beta 非 draft tag 全不可解析）。
 - 模块不实现 ETag/304 缓存；如 Gitea 实例限流，可提高宿主刷新策略或自行包装 `UpdateSource`。
 
 相关文档：[INTEGRATION §2.2](../../docs/INTEGRATION.md#22-gitea-可选源0100)、

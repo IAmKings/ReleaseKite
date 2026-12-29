@@ -5,6 +5,19 @@
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-30
+
+### Fixed
+
+- Gitea 可选源修复（0.10.1 审查）：`GiteaUpdateSource` 的 API/metadata 请求改为复用 core `SafeHttpClient` 与新增 `readBody`，统一重定向/HTTPS/host 白名单，并在连接、响应头与响应体阶段支持取消/超时立即断连；`tokenProvider` 抛异常、空白或未提供均按无 token 处理；Beta 列表非 draft 候选 `tag_name` 全部不可解析时改映射为 `Parse`（部分可解析仍取最高合法版本），与 API 契约/GitHub 源对齐。
+- 测试基础设施将 `MockHttpsServer`/`TestTlsSupport` 迁至 `releasekite-core` `testFixtures`，供 Gitea 模块测试复用，移除跨模块测试源目录引用。
+- 同步 `ARCHITECTURE`/`TESTING`/`INTEGRATION`/`API_CONTRACT`/`README`/docs site/`samples/gitea-source`/skills 与 CI 注释/步骤名中的四模块、Gitea 鉴权/通道与测试计数表述。
+
+### Tests
+
+- Gitea 测试由 6 例增至 21 例：新增 tokenProvider 异常/空白/未提供、Stable 拒绝 draft/prerelease、Beta 全部非法 tag→`Parse`、Beta 仅 draft→`NoRelease`、403/429/500 限流映射、坏 JSON/非法 tag、缺 APK、重定向越界 host、metadata host 拒绝/失败回退/外部 host 去 token、慢响应头/慢 body 取消断连；总测试数 407（core 217 / Android 70 / Compose 99 / Gitea 21）。
+- 真实 Gitea 1.24.6 HTTPS 实例验证记录（公开仓库匿名、私有仓库 token/无 token、`.sha256` 回退、`-update.json` 合并、附件鉴权）见 `docs/TESTING.md` R-15；验证用自签证书/凭据未提交。
+
 ## [0.10.0] - 2026-12-30
 
 ### Added

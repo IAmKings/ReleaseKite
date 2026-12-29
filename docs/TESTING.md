@@ -8,12 +8,13 @@
 
 | 层 | 位置 | 技术 | 覆盖 |
 |---|---|---|---|
-| 纯 JVM 领域层 | `releasekite-core/src/test` | JUnit4 + `kotlinx-coroutines-test` + 自签 Mock HTTPS（`testing/TestTlsSupport.kt`） | 版本/解析/策略/灰度/线路/下载/状态机/代际/看门狗 |
+| 纯 JVM 领域层 | `releasekite-core/src/test` | JUnit4 + `kotlinx-coroutines-test` + core `testFixtures` 中的自签 Mock HTTPS（`releasekite-core/src/testFixtures/kotlin/io/github/releasekite/core/testing/TestTlsSupport.kt`） | 版本/解析/策略/灰度/线路/下载/状态机/代际/看门狗 |
+| 可选 Gitea 源 | `releasekite-source-gitea/src/test` | JUnit4 + `kotlinx-coroutines-test` + core `testFixtures` Mock HTTPS | Gitea API stable/beta、SemVer/draft/prerelease、token 首跳/重定向剥离、digest/`.sha256`、metadata 合并/回退、限流/Parse/超限/取消断连 |
 | Android 适配层 | `releasekite/src/test` | Robolectric + WorkManager test + `kotlinx-coroutines-test` | SharedPreferences 持久化、Worker 数据契约、调度器、门面初始化 |
 | Compose UI | `releasekite-compose/src/test` | Robolectric + `createComposeRule` | 弹窗各 phase/按钮/取消规则/testTag、设置行、设置区、中英文案、格式化 |
 | 真机 | 宿主应用（或接入发布链路的 sample） | 人工 | 系统安装器、未知来源权限、通知、弱网/镜像、跨进程续传、OEM 差异 |
 
-## 2. 自动化矩阵（当前 392 个用例 = 94 个迁移 + 298 个新增）
+## 2. 自动化矩阵（当前 407 个用例 = 94 个迁移 + 313 个新增）
 
 ### 2.1 迁移用例（94，逐条对应 ZhiBox 行为，详见 [`MIGRATION_ZHIBOX.md`](MIGRATION_ZHIBOX.md)）
 
@@ -29,7 +30,7 @@
 | `:releasekite` `SharedPrefsUpdateStoreTest` | 2 | 缓存元数据 save→read 往返、旧缓存无 schema 标记未知、target prefs 独立绑定/恢复 |
 | `:releasekite-compose` `ReleaseKiteUpdateDialogTest` | 10 | 弹窗 5 态、强制/失败逃生、设置行状态、testTag、空 notes、按钮回调 |
 
-### 2.2 新增用例（298，ReleaseKite 泛化、加固与 UI 细节）
+### 2.2 新增用例（313，ReleaseKite 泛化、加固与 UI 细节）
 
 | 测试类 | 数量 | 覆盖 |
 |---|---|---|
@@ -42,7 +43,7 @@
 | `:releasekite-core` `TokenBucketRateLimiterTest` | 4 | 0.8.0 令牌桶：首秒突发与稳态速率、大请求切片、并发申请共享桶、取消中断等待（虚拟时钟） |
 | `:releasekite-core` `AdaptiveSegmentPolicyTest` | 3 | 0.6.0 自适应分片策略：文件大小分档、非计量网络默认、慢带宽收缩、未知带宽兜底 |
 | `:releasekite-core` `UpdateConfigGeneralizationTest` | 12 | 自定义 APK pattern/checksum/metadata 后缀、可选 checksum（大小校验）、自定义超时/间隔、UA/镜像透传 |
-| `:releasekite-source-gitea` `GiteaUpdateSourceTest` | 6 | Gitea API stable/beta、SemVer/draft/prerelease 过滤、digest/`.sha256`、token 首跳/重定向剥离、metadata 合并、NoChecksum/IncompleteRelease/NoRelease 等失败映射 |
+| `:releasekite-source-gitea` `GiteaUpdateSourceTest` | 21 | Gitea API stable/beta、Beta 取非 draft 最高 SemVer（含 prerelease）、Stable 拒绝 draft/prerelease；token 首跳/重定向剥离、异常/空白/缺省 provider 按无 token、digest/`.sha256`、metadata 合并/受信 host/失败回退、403/429/5xx、坏 JSON/非法 tag/全非法 Beta tag→Parse、缺/多 APK、重定向越界、慢响应头/慢 body 取消断连 |
 | `:releasekite-core` `UpdateApiAndDownloaderTest` 新增部分 | 43 | 安全链负向、超时/取消语义、单链接多分片（重组/续传/回退/失效/重试/进度单调/清理/空间/只读目录）；0.5.0 新增并发服务端、真正并行分片、416/缺失/非法 `Content-Range` 回退单流、损坏分片重下、SHA 失败清理分段、慢速单流/分片取消断连、**建连/重定向/响应头阶段取消断连**、ETag `If-None-Match`/304 复用缓存、**304 后刷新 `-update.json`**、无缓存 304 失败、源 Release/元数据慢速响应体取消不吞成 Network/默认值、304 元数据失败回退默认 100%/非强制、ETag 仅在 Manager 接受新缓存后提交、0.6.0 自适应分片（非计量网络/大小/带宽估计、计量网络回退单流、逐段重试上限 2 与失败线路冷却）、0.8.0 限速（单流与 1/2/4 分片共享限速器、0 值不创建限速器）；0.8.1 虚拟时钟 1/2/4 分片端到端合计吞吐 |
 | `:releasekite-core` `AppUpdateManagerTest` | 42 | 下载终态从 store 刷新 `routeHealth`；后台完成通知；NoRelease 撤回强制缓存；恢复下载失败保持强制；禁用 Beta 不展示旧 Beta 缓存；冷启动/恢复身份竞争；状态管道异常恢复；看门狗/代际回归；安装结果可观测；并发 startDownload 仅入队一次；0.5.0 新增强制校验结果不得覆盖下载态、校验中并发 `onAppResumed` 不重复安装、冷启动立即 checkNow 使用持久化 BETA 通道、失败任务迟到成功忽略、校验中切换通道丢弃旧交付、待安装恢复校验中切通道不安装、安装器挂起返回后旧 Launched 不写标记、旧 Failed 不覆盖新状态、RUNNING 携带速度/ETA 透传；0.7.0 新增安装结果取消/拦截/成功消费、宿主事件流（CheckCompleted/InstallFinished）与安装器版本名传递；0.7.1 新增冷启动重复消费幂等回归 1；0.7.2 同步安装失败发出 InstallFinished(FAILED) 1；0.8.0 M1 暂停/恢复 8（保存进度与取消任务、迟到 Work 隔离、恢复入队与快照清理、重复暂停幂等/dismiss/setChannel 清理、冷启动恢复不自动续传、已安装丢弃快照、暂停拦截未绑定入队、旧 Store 进程内暂停恢复）；0.8.0 M2 DownloadRequest 透传限速 1；0.8.1 暂停版本文件跳过 7 天清理 1 |
 | `:releasekite` `SharedPrefsUpdateStoreTest` | 9 | `cache_meta_schema`/`cached_at` 持久化清理、`cached_meta_url`、target prefs 绑定与不串版本、安装器标记原子持久化与清理、按通道 ETag 持久化与 `clearCache` 清除、0.8.0 `PausedDownload` 跨实例往返/清理、0.8.0 扁平与 0.8.1 嵌套暂停快照迁移回归 2 |
@@ -159,7 +160,14 @@ CI（`.github/workflows/ci.yml`）在每次 push/PR 执行：JDK 21 + Android SD
 | R-12 全局限速（0.8.0） | 配置 `downloadMaxBytesPerSecond=300000`、`downloadSegments=4` 下载大文件 | 4 分片共享令牌桶，长期平均受上限约束（允许首秒 1 秒配额突发）；0 值走不限速路径；严格上限以虚拟时钟确定性测试为准 |
 | R-13 下载网络策略（0.9.0） | 配置 `downloadNetworkPolicy=UNMETERED_ONLY`，在移动网络点「立即更新」，再切 Wi‑Fi 重试 | 移动网络不启动下载/不消耗流量，弹窗/设置行显示 Wi‑Fi 专属提示；强制更新不计入失败逃生次数；切 Wi‑Fi 重试后正常开始 |
 | R-14 自定义/私有源（0.9.0） | 配置自定义 `UpdateSource` + `downloadHostAllowlist`（公共/预签名源），或注入 `downloadScheduler` + `HttpUpdateDownloader.requestHeadersProvider`（鉴权源） | 版本发现→下载→SHA/签名校验→安装全链路成功；未列入 host 被拒绝；鉴权头仅首跳、重定向不携带、不落盘/日志 |
-| R-15 Gitea 可选源（0.10.0） | 配置 `GiteaUpdateSource` + `downloadHostAllowlist`（公共资产）或 `downloadScheduler`（私有鉴权资产），覆盖 stable/beta | stable/beta 发现、draft/prerelease 过滤正确；token 仅首跳、不落盘/日志；`digest`/`.sha256` 校验与 `-update.json` 合并生效；缺失/多 APK/坏元数据按约定处理 |
+| R-15 Gitea 可选源（0.10.0+） | 配置 `GiteaUpdateSource` + `downloadHostAllowlist`（公共资产）或 `downloadScheduler`（私有鉴权资产），覆盖 stable/beta | Stable 拒绝 draft/prerelease；Beta 忽略 draft 并取含 prerelease 的最高 SemVer（非 draft tag 全不可解析→`Parse`）；token 仅首跳、不落盘/日志；`digest`/`.sha256` 校验与 `-update.json` 合并生效；缺失/多 APK/坏元数据按约定处理 |
+
+### 4.3.1 Gitea 真实实例端到端验证记录（2026-12-30，0.10.1 审查修复）
+
+- 环境：本机真实 **Gitea 1.24.6** HTTPS 实例（SQLite；自签证书仅用于本次验证，不提交证书/密码），仓库 `rkadmin/rk-e2e-public`（公开）与 `rkadmin/rk-e2e-private`（私有），各创建 release `v1.2.3` 并上传 `app-release.apk`、`app-release.apk.sha256`、`app-release-update.json`。
+- 公开仓库：`GiteaUpdateSource` 无 token 调用 stable 与 beta 均成功得到 `1.2.3`（beta 选中 stable release → `UpdateChannel.STABLE`）；`.sha256` 回退 URL 与 `-update.json` 合并（rollout 35、minSupportedVersion 1.0.0）正确；公开资产匿名下载 200（64B）。
+- 私有仓库：无 token 调用 stable → `NoRelease`（Gitea 返回 404）；`tokenProvider` 返回 `Authorization: token` 时 stable 成功并合并 metadata（rollout 35）；资产下载无 token 404、带 token 200，SHA-256 与上传文件一致。
+- 边界：Gitea 1.24.6 的 Attachment 响应不返回 `digest`，模块正确回退同名 `.sha256` 资产；本次验证覆盖真实 Gitea API/metadata/附件鉴权链路，Android 安装器与 UI 全链路仍按 R-15 真机验收执行。
 
 ### 4.4 Beta 通道（P0）
 
@@ -236,13 +244,13 @@ CI（`.github/workflows/ci.yml`）在每次 push/PR 执行：JDK 21 + Android SD
 - **示例 demo 关闭元数据**：sample 的 `metadataAssetSuffix = null` 是防止 `0.0.1` 命中
   真实仓库 `minSupportedVersion` 而被强制锁死；真实接入不要照抄。
 
-## 6. 当前自动化基线（0.10.0）
+## 6. 当前自动化基线（0.10.1）
 
 - `:releasekite-core:test`：217 例（纯 JVM，秒级；0.5.x 基线 177 + 0.6.0 新增 8 + 0.7.0 新增 5 + 0.7.1 修复回归 1 + 0.7.2 复审修复 1 + 0.8.0 M1 暂停/恢复 8 + 0.8.0 M2 限速 8 + 0.8.1 复审修复 2 + 0.9.0 下载源/网络策略 5 + 0.9.0 审查修复 2）
 - `:releasekite:testDebugUnitTest`：70 例（Robolectric/WorkManager；0.5.x 基线 41 + 0.6.0 新增 7 + 0.6.1 新增 5 + 0.7.0 新增 5 + 0.7.2 新增 4 + 0.8.0 M1 暂停快照持久化 1 + 0.8.0 M2 契约 1 + 0.8.2 复审迁移回归 2 + 0.9.0 契约/facade 2 + 0.9.0 审查修复 Worker 2）
 - `:releasekite-compose:testDebugUnitTest`：99 例（Robolectric Compose，中英双语；0.5.x 基线 77 + 0.6.0 新增 4 + 0.6.1 新增 3 + 0.7.0 新增 4 + 0.8.0 M3 新增 7：弹窗暂停/继续 2、取消保护 2、行 1、中文 2 + 0.9.0 网络策略文案 4）；
-- `:releasekite-source-gitea:test`：6 例（纯 JVM + Mock HTTPS；0.10.0 Gitea 可选源：API/Beta/SemVer/token/metadata/错误映射）；
-- 合计 392 例，0 失败为门禁。
+- `:releasekite-source-gitea:test`：21 例（纯 JVM + Mock HTTPS；0.10.0 Gitea 可选源 + 0.10.1 审查修复：API/Beta/SemVer/token/metadata/错误映射/取消断连）；
+- 合计 407 例，0 失败为门禁。
 
 > 用例数随实现演进可能增加；以测试源码中的 `@Test` 计数与 CI 报告为准。
 

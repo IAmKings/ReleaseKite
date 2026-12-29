@@ -1,15 +1,18 @@
 name: CI
 
 # ReleaseKite 质量门禁：
-#   1. 纯 JVM 领域层单测            :releasekite-core:test（230 例的一部分）
-#   2. Android 适配层单测           :releasekite:testDebugUnitTest（Robolectric）
-#   3. Compose UI 单测              :releasekite-compose:testDebugUnitTest（Robolectric）
-#   4. Debug 示例可构建             :sample:assembleDebug
-#   5. Debug lint（error 级阻断）   :releasekite / :releasekite-compose / :sample 的 lintDebug
-#   6. Release 门禁                 :releasekite/:releasekite-compose 的 assembleRelease（AAR）
+#   1. 纯 JVM 领域层单测            :releasekite-core:test
+#   2. 可选 Gitea 源单测             :releasekite-source-gitea:test（纯 JVM + Mock HTTPS）
+#   3. Android 适配层单测           :releasekite:testDebugUnitTest（Robolectric）
+#   4. Compose UI 单测              :releasekite-compose:testDebugUnitTest（Robolectric）
+#   5. Debug 示例可构建             :sample:assembleDebug
+#   6. Debug lint（error 级阻断）   :releasekite / :releasekite-compose / :sample 的 lintDebug
+#   7. Release 门禁                 :releasekite/:releasekite-compose 的 assembleRelease（AAR）
+#                                   + :releasekite-source-gitea:jar（可选 Gitea 源）
 #                                   + :sample:assembleRelease（R8/minify + resource shrink）
-#   7. Release lint（error 级阻断） :releasekite / :releasekite-compose / :sample 的 lintRelease
-#   8. 发布产物可生成               :releasekite-core/:releasekite/:releasekite-compose 的 publishToMavenLocal
+#   8. Release lint（error 级阻断） :releasekite / :releasekite-compose / :sample 的 lintRelease
+#   9. 发布产物可生成               :releasekite-core/:releasekite-source-gitea/:releasekite/:releasekite-compose
+#                                   的 publishToMavenLocal
 #   任何一步失败都会上传测试/失败报告 artifact 便于排障。
 
 on:
@@ -75,7 +78,7 @@ jobs:
       - name: Validate AI skills
         run: python3 scripts/test-skills.py
 
-      - name: Unit tests (core / android / compose)
+      - name: Unit tests (core / android / compose / gitea)
         run: |
           ./gradlew --no-daemon --stacktrace \
             :releasekite-core:test \
@@ -94,7 +97,7 @@ jobs:
             :sample:lintDebug
 
       # Release AAR（库模块）与 R8 sample（示例自带 minify/shrink 门禁）都必须可构建。
-      - name: Release builds (AAR + R8 sample)
+      - name: Release builds (AAR + Gitea JAR + R8 sample)
         run: |
           ./gradlew --no-daemon --stacktrace \
             :releasekite:assembleRelease \
@@ -109,7 +112,7 @@ jobs:
             :releasekite-compose:lintRelease \
             :sample:lintRelease
 
-      # 坐标/产物完整性：三个库模块可发布到 Maven Local（JitPack 走根 install 聚合任务）。
+      # 坐标/产物完整性：四个库模块可发布到 Maven Local（JitPack 走根 install 聚合任务）。
       - name: Publish to Maven Local
         run: |
           ./gradlew --no-daemon --stacktrace \

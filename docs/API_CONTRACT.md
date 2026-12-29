@@ -760,19 +760,21 @@ class GiteaUpdateSource(
 ) : UpdateSource
 ```
 
-- 端点：Stable `GET {baseUrl}/api/v1/repos/{owner}/{repo}/releases/latest`；Beta
-  `GET {baseUrl}/api/v1/repos/{owner}/{repo}/releases?limit=N`，取非 draft 的最高 SemVer（含 prerelease），
-  返回通道按 release.prerelease 标为 BETA/STABLE；
-- 鉴权：`tokenProvider` 非空时发送 `Authorization: token <token>`，仅首跳发送；重定向不转发 token，
-  且 API 重定向只允许同一 base host；token 不落盘、不日志；
+- 端点：Stable `GET {baseUrl}/api/v1/repos/{owner}/{repo}/releases/latest`（返回 draft/prerelease 时按
+  `NoRelease` 失败安全处理）；Beta `GET {baseUrl}/api/v1/repos/{owner}/{repo}/releases?limit=N`，忽略 draft，
+  取含 prerelease 的最高 SemVer；返回通道按 release.prerelease 标为 BETA/STABLE；
+- 鉴权：`tokenProvider` 返回非空/非空白时发送 `Authorization: token <token>`，仅首跳发送；provider 抛出/
+  空白/未提供均按无 token 处理；重定向不转发 token，且 API 重定向只允许同一 base host；token 不落盘、不日志；
+- 网络边界：API/metadata 的 HTTPS、重定向、host 白名单与取消断连复用 core `SafeHttpClient`；取消/超时在
+  建连、响应头与响应体阶段均立即 `disconnect`；
 - 资产：`apkAssetPattern` 必须命中恰好一个 APK；`browser_download_url` 必须 `https://`；校验值优先
   Attachment `digest`（`sha256:<hex>`），回退同前缀 `.sha256`；`requireChecksum=true` 且均无 → `NoChecksum`；
 - 元数据：若 `metadataAssetSuffix != null` 且存在 `-update.json` 资产，源从 `downloadHostAllowlist` +
   base host 中的受信 HTTPS host 拉取并合并 `UpdateMetaParser`；仅 base host 附带 token；失败/坏 JSON
   回退默认 100%/非强制，不阻断更新；
 - 错误映射：404 → `NoRelease`；403/429 → `Http(code, rateLimited=429 或 X-RateLimit-Remaining=0)`；
-  其他非 2xx → `Http(code)`；超时/IO → `Timeout`/`Network`；JSON/字段非法 → `Parse`；缺/多 APK →
-  `IncompleteRelease`；
+  其他非 2xx → `Http(code)`；超时/IO → `Timeout`/`Network`；JSON/字段非法 → `Parse`（含 Beta 列表中
+  非 draft 候选的 `tag_name` 全部不可解析；部分可解析时取最高合法候选）；缺/多 APK → `IncompleteRelease`；
 - 资产下载不在此模块内：公共/预签名资产由 `ReleaseKiteConfig.downloadHostAllowlist` 走内置 Worker；
   私有资产需宿主注入 `downloadScheduler` + `HttpUpdateDownloader.requestHeadersProvider`；
 - 不实现 ETag/304 条件请求（后续可按需扩展）；`perPage` 仅取列表第一页（默认 10 条），需要更多候选时

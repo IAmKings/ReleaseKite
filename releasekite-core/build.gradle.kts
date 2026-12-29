@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    `java-test-fixtures`
 }
 
 // 纯 Kotlin/JVM 领域库：不依赖 Android/Compose（模块边界即“与 UI 解耦”的硬约束）。

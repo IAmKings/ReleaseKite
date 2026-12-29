@@ -1,13 +1,28 @@
 # ReleaseKite 路线图与发布计划
 
 > 本文件是最新已发布版本（0.10.0）与历史版本（0.9.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.10.0（Gitea 可选源模块，已发布）**；最近更新：2026-12-30
+> 最新发布：**0.10.0（Gitea 可选源模块，已发布）**；当前发布：**0.10.1（审查修复，发布收尾中）**；最近更新：2026-12-30
 >
 > **当前状态（2026-12-30）**：**0.10.0 已发布**（`VERSION_NAME=0.10.0`、tag `v0.10.0` → `edf66d8`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.10.0）；本地完整门禁通过（392 例），
-> CI `52588721663` / Docs `52588721635` / Packages `52588734045` 均 success（attempt 1）；GitHub Packages
-> 8 个 0.10.0 制品回读 200；JitPack 状态 `ok`（commit `edf66d8`，四模块），12 个制品回读 200；文档站显示
-> 「当前版本 v0.10.0」。0.9.1 发布记录保留在下方。
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.10.0）；0.10.1 审查修复与二次两轴审查
+> 已通过（无阻塞），版本/CHANGELOG/文档坐标已切 0.10.1；完整本地发布门禁通过（四模块 407 例），待 tag `v0.10.1`、
+> GitHub Release 与制品验证；详见下方「0.10.1 审查修复（发布收尾中）」。0.9.1 发布记录保留在下方。
+
+## 0.10.1 审查修复（发布收尾中）
+
+**状态：0.10.0 二次审查发现的问题已修复，二次两轴审查通过（无阻塞）；版本/CHANGELOG/文档坐标已切 0.10.1，完整本地发布门禁通过（407 例），待 tag `v0.10.1`、GitHub Release 与制品验证。**
+
+- 网络架构：`GiteaUpdateSource` API/metadata 请求复用 core `SafeHttpClient`（统一重定向/HTTPS/host 白名单），新增 `SafeHttpClient.readBody`，在连接、响应头、响应体阶段取消/超时立即 `disconnect`；删除自建 HTTP 循环与重复 body 读取。
+- 行为修复：`tokenProvider` 抛异常/空白/未提供按无 token 处理；Beta 列表非 draft 候选 `tag_name` 全部不可解析改映射 `Parse`（部分非法仍取最高合法）；Stable 明确拒绝 draft/prerelease；文档统一“Beta 含 prerelease 取最高、Stable 拒绝 prerelease/draft、draft 始终忽略”。
+- 测试与基础设施：Gitea 测试 6→21 例（新增 token 三态、限流/错误映射、Parse/NoRelease、重定向越界、metadata host 拒绝/回退/外部 host 去 token、缺 APK、慢响应头/慢 body 取消断连）；Mock HTTPS 测试基础设施迁至 core `testFixtures`；总测试数 **407**（core 217 / Android 70 / Compose 99 / Gitea 21）。
+- 真实 Gitea 验证：本机真实 Gitea 1.24.6 HTTPS 实例（公开 `rkadmin/rk-e2e-public`、私有 `rkadmin/rk-e2e-private`）验证匿名/`Authorization: token` 的 stable/beta 发现、`.sha256` 回退、`-update.json` 合并（rollout 35/minSupported 1.0.0）、私有仓库无 token→`NoRelease`、附件公开 200/私有 token 200/无 token 404；记录见 `docs/TESTING.md` R-15 与 §4.3.1；自签证书与本地凭据未提交。
+- 同步遗漏：`docs/ARCHITECTURE.md` 边界/已知边界、CI 注释与步骤名、`docs/TESTING.md` 测试分层、`skills/releasekite/references/maintainer.md` 四模块发布命令，以及 README/docs site/INTEGRATION/API/samples/skills 四模块与术语口径。
+- [x] 代码/测试修复与四模块文档同步
+- 二次两轴审查（固定基准 `v0.9.1`）：Standards 与 Spec 均通过、无阻塞；非阻塞偏差（README/docs site 的 407 例归属与 `gradle.properties` 三模块注释）已修正。
+- [x] 真实 Gitea 公开/私有端到端验证
+- [x] 二次两轴审查通过
+- [x] 0.10.1 完整本地发布门禁（四模块 407 例、sample Debug/Release、三模块 Release + gitea jar、lint Debug+Release、四模块 publishToMavenLocal、consumer smoke、5 个 Python/工具校验）通过
+- [ ] tag `v0.10.1`、GitHub Release 与制品验证
 
 ## 0.10.0 Gitea 可选源模块（已发布）
 

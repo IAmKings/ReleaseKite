@@ -35,10 +35,15 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
 
+## 0.10.1 更新
+
+- 修复 0.10.0 审查发现：Gitea 源复用 core `SafeHttpClient` 统一重定向/HTTPS/host 白名单，并在建连、响应头与响应体阶段支持取消立即断连；`tokenProvider` 抛出异常、返回空白或未提供均按无 token 处理；Beta 列表非 draft 候选 tag 全部不可解析时映射 `Parse`（部分合法取最高），Stable 拒绝 draft/prerelease；同步四模块文档/CI/skills 与通道口径。
+- 测试由 392 例增至 **407 例**（core 217 / Android 70 / Compose 99 / Gitea 21）；真实 Gitea 1.24.6 HTTPS 实例公开仓库匿名与私有仓库 token 端到端验证记录见 [TESTING §4.3.1](docs/TESTING.md#431-gitea-真实实例端到端验证记录2026-12-30-0101-审查修复)。
+
 ## 0.10.0 更新
 
 - **Gitea 可选源模块**：新增纯 JVM 可选模块 `releasekite-source-gitea`，提供 `GiteaUpdateSource`：
-  支持自托管 Gitea API v1（stable/beta、SemVer、draft/prerelease 过滤）、可选 `tokenProvider`
+  支持自托管 Gitea API v1（Stable 拒绝 draft/prerelease；Beta 忽略 draft 并取含 prerelease 的最高 SemVer）、可选 `tokenProvider`
   （`Authorization: token`，仅首跳、重定向剥离）、Attachment `digest`/`.sha256` 校验与可选
   `-update.json` 合并；公共资产配置 `downloadHostAllowlist`，私有资产复用自定义鉴权下载调度器。
 - **接入与发布**：新增 `samples/gitea-source/README.md` 与 INTEGRATION/API/SECURITY/TESTING 文档；
@@ -180,7 +185,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.1")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -262,7 +267,7 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 | [发布与资产](docs/RELEASE_PIPELINE.md) | 资产命名、Actions 模板、Beta/灰度/强制、镜像 |
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
-| [路线图](docs/ROADMAP.md) | 0.10.0 Gitea 可选源模块、0.9.1 补丁更新与历史版本归档 |
+| [路线图](docs/ROADMAP.md) | 0.10.1 审查修复、0.10.0 Gitea 可选源模块与历史版本归档 |
 | [Gitea 源示例](samples/gitea-source/README.md) | Gitea 可选源模块接入示例与鉴权边界 |
 | [自定义源示例](samples/custom-source/README.md) | 公共/私有更新源接入示例、校验工具与安全边界 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
@@ -307,7 +312,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.1")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),

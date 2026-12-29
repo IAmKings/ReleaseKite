@@ -6,14 +6,14 @@
 ## 1. 定位与边界
 
 ReleaseKite 是从 [ZhiBox](https://github.com/IAmKings/ZhiBox) 中抽取的可复用 Android
-应用内更新库：以 **GitHub Release 为版本源**，提供「检查 → 更新弹窗 → 下载 → 校验 →
-系统安装器」全链路，并支持后台下载、通知、Beta 通道、灰度分桶与强制更新；0.10.0 起提供可选纯 JVM 模块 `releasekite-source-gitea` 接入 Gitea。
+应用内更新库：默认以 **GitHub Release 为版本源**，提供「检查 → 更新弹窗 → 下载 → 校验 →
+系统安装器」全链路，并支持后台下载、通知、Beta 通道、灰度分桶与强制更新；0.10.0 起提供可选纯 JVM 模块 `releasekite-source-gitea` 接入 Gitea API v1。
 
 明确**不做**的事：
 
 - 不做增量更新（bsdiff）：APK v2/v3 签名覆盖整个文件，应用内无法用 release 私钥重新签名；
-- 不做服务端：版本信息直接来自公开仓库的 GitHub API 与 Release 资产，匿名访问；
-- 不做私有仓库鉴权、不做遥测、不做多 APK/ABI 选择；
+- 不做服务端：默认版本信息直接来自公开仓库的 GitHub API 与 Release 资产（匿名访问）；可选 Gitea 源由宿主注入 `tokenProvider` 支持私有仓库；
+- 默认 GitHub 源不做私有仓库鉴权；不做遥测、不做多 APK/ABI 选择；
 - 不替代应用商店更新通道（Play 分发场景见 [`SECURITY.md`](SECURITY.md) 的合规提醒）。
 
 ## 2. 模块与依赖方向
@@ -223,10 +223,10 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
 
 - 状态只通过 `MutableStateFlow` 更新；所有迁移经 `dispatch(Event)` 单入口串行化（`transitionLock`），
   挂起/磁盘副作用在锁外执行，结果以事件回送；UI 线程不做 IO。
-- 下载器/源的重定向、HTTPS、host 白名单与 Range 统一由 `SafeHttpClient` 处理；`openFollowingRedirects`
-  的每一跳 `responseCode` 通过 `responseCodeCancellable()` 监听取消，单流/分片/`.sha256` 的 body
-  读取再通过 `withDisconnectOnCancel` 监听；取消或整体超时在连接/等响应头/读 body 任阶段都立即
-  `disconnect` 在途连接。
+- 下载器/源的重定向、HTTPS、host 白名单与 Range 统一由 `SafeHttpClient` 处理（可选 Gitea 源同样复用它）；
+  `openFollowingRedirects` 的每一跳 `responseCode` 通过 `responseCodeCancellable()` 监听取消，单流/分片/
+  `.sha256`/源响应体（`readBody` 内部 `readLimited`）读取再通过 `withDisconnectOnCancel` 监听；取消或整体
+  超时在连接/等响应头/读 body 任阶段都立即 `disconnect` 在途连接。
 - `UpdateManager.dispatch(Event)` 在 `eventLock` 内先抓取 `StoreSnapshot`（store 读取/首次 `installId`
   生成/节流统计解析均在 `transitionLock` 外），再在 `transitionLock` 内只执行 `reduce` 并收集
   `Effects`，释放状态锁后按事件顺序执行外部副作用（store 写、notifier、scheduler.cancel、日志、
@@ -243,12 +243,12 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 298 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 313 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
    Host 生命周期/多分片下载/取消断连（含建连、响应头与源 body）/并发 Mock 服务端/单入口
    reducer/ETag 条件请求与 304 元数据刷新/ETag 仅首跳与缓存接受后提交/交付守卫与迟到 workId
    隔离/待安装恢复与安装器挂起窗口 token 复验/下载速度与 ETA 采样/自适应分片策略等），当前总计
-   **392**（core 217 / Android 70 / Compose 99 / Gitea 6）。
+   **407**（core 217 / Android 70 / Compose 99 / Gitea 21）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/
@@ -307,7 +307,7 @@ Activity（或根 Composable）
 
 ## 12. 已知边界
 
-- 只解析 GitHub Release 的**单 APK 资产**（多 APK 资产视为 `IncompleteRelease`，失败安全）；
+- 默认 GitHub 源与可选 Gitea 源均只选择**单 APK 资产**（多 APK 资产视为 `IncompleteRelease`，失败安全）；
 - 灰度分桶是确定性的本地抽样，无法证明真实用户覆盖比例（0%/100% 是可验证边界）；
 - 强制更新在完全离线时只能「失败 3 次后暂时退出」，无法强制联网；
 - GitHub 匿名 API 限流 60 次/小时/IP，客户端不做绕过；默认源会发送 ETag 条件请求以节省配额；

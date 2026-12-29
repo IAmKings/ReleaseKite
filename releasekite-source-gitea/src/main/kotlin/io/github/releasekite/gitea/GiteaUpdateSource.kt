@@ -8,11 +8,10 @@ import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.UpdateInfo
 import io.github.releasekite.core.UpdateMetaParser
 import io.github.releasekite.core.UpdateSource
+import io.github.releasekite.core.internal.SafeHttpClient
 import io.github.releasekite.core.parseVersion
 import io.github.releasekite.core.plainTextFromMarkdown
-import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -76,6 +75,7 @@ class GiteaUpdateSource(
 
     private val json = Json { ignoreUnknownKeys = true }
     private val sha256Regex = Regex("^[a-f0-9]{64}$")
+    private val httpClient = SafeHttpClient(config.userAgent, openConnection)
 
     override suspend fun fetchLatest(channel: UpdateChannel): Result<UpdateInfo> = withContext(Dispatchers.IO) {
         try {
@@ -128,11 +128,15 @@ class GiteaUpdateSource(
             throw UpdateException(UpdateFailure.Parse, "Gitea release 列表 JSON 解析失败")
         }
         val candidates = array.filter { !bool(it, "draft") }
-        val best = candidates
+        if (candidates.isEmpty()) {
+            throw UpdateException(UpdateFailure.NoRelease, "Gitea release 列表没有非 draft 版本")
+        }
+        val parsed = candidates
             .mapNotNull { root -> parseVersion(str(root, "tag_name").orEmpty())?.let { root to it } }
+        val best = parsed
             .maxByOrNull { it.second }
             ?.first
-            ?: throw UpdateException(UpdateFailure.NoRelease)
+            ?: throw UpdateException(UpdateFailure.Parse, "Gitea release 列表 tag_name 均不可解析")
         val channel = if (bool(best, "prerelease")) UpdateChannel.BETA else UpdateChannel.STABLE
         return parseReleaseObject(best, channel)
     }
@@ -234,53 +238,33 @@ class GiteaUpdateSource(
         maxBytes: Int,
         accept: String = "application/json",
     ): String {
-        var current = url
         var connection: HttpURLConnection? = null
         try {
-            for (hop in 0..MAX_REDIRECTS) {
-                currentCoroutineContext().ensureActive()
-                val host = current.host?.lowercase(Locale.ROOT)
-                if (!current.protocol.equals("https", ignoreCase = true) || host == null || host !in allowedHosts) {
-                    throw UpdateException(UpdateFailure.IncompleteRelease, "Gitea URL host 未允许：${current.host}")
-                }
-                connection?.disconnect()
-                val active = openConnection(current).apply {
-                    requestMethod = "GET"
-                    connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = READ_TIMEOUT_MS
-                    instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", config.userAgent)
-                    setRequestProperty("Accept", accept)
-                    if (hop == 0 && includeAuth) {
-                        tokenProvider?.invoke()?.takeIf { it.isNotBlank() }?.let { token ->
-                            setRequestProperty("Authorization", "token $token")
-                        }
-                    }
-                }
-                connection = active
-                val code = active.responseCode
-                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                    val location = active.getHeaderField("Location")
-                        ?: throw UpdateException(UpdateFailure.IncompleteRelease, "Gitea 重定向缺少 Location")
-                    active.disconnect()
-                    current = URL(current, location)
-                    continue
-                }
-                when {
-                    code == 404 -> throw UpdateException(UpdateFailure.NoRelease, "Gitea release 404")
-                    code == 403 || code == 429 -> {
-                        val remaining = active.getHeaderField("X-RateLimit-Remaining")
-                        throw UpdateException(UpdateFailure.Http(code, remaining == "0" || code == 429))
-                    }
-                    code !in 200..299 -> throw UpdateException(UpdateFailure.Http(code))
-                    else -> {
-                        val text = active.inputStream.use { readLimited(it, maxBytes) }
-                        currentCoroutineContext().ensureActive()
-                        return text
-                    }
+            val headers = buildMap {
+                put("Accept", accept)
+                if (includeAuth) {
+                    tokenProviderHeader()?.let { put("Authorization", it) }
                 }
             }
-            throw UpdateException(UpdateFailure.IncompleteRelease, "Gitea 重定向次数过多")
+            connection = httpClient.openFollowingRedirects(
+                url = url,
+                initialAllowedHosts = allowedHosts,
+                redirectAllowedHosts = allowedHosts,
+                connectTimeoutMs = CONNECT_TIMEOUT_MS,
+                readTimeoutMs = READ_TIMEOUT_MS,
+                initialRequestHeaders = headers,
+            )
+            val active = connection
+            val code = active.responseCode
+            when {
+                code == 404 -> throw UpdateException(UpdateFailure.NoRelease, "Gitea release 404")
+                code == 403 || code == 429 -> {
+                    val remaining = active.getHeaderField("X-RateLimit-Remaining")
+                    throw UpdateException(UpdateFailure.Http(code, remaining == "0" || code == 429))
+                }
+                code !in 200..299 -> throw UpdateException(UpdateFailure.Http(code))
+                else -> return httpClient.readBody(active, maxBytes)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: UpdateException) {
@@ -296,19 +280,11 @@ class GiteaUpdateSource(
         }
     }
 
-    private fun readLimited(input: InputStream, maxBytes: Int): String {
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(8 * 1024)
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            if (out.size() + read > maxBytes) {
-                throw UpdateException(UpdateFailure.Parse, "Gitea 响应体过大")
-            }
-            out.write(buffer, 0, read)
-        }
-        return out.toByteArray().toString(Charsets.UTF_8)
-    }
+    private fun tokenProviderHeader(): String? =
+        runCatching { tokenProvider?.invoke() }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { "token $it" }
 
     private fun parseObject(body: String): JsonObject = try {
         json.parseToJsonElement(body).jsonObject
@@ -328,7 +304,6 @@ class GiteaUpdateSource(
         str(node, key)?.toBooleanStrictOrNull() ?: false
 
     private companion object {
-        const val MAX_REDIRECTS = 5
         const val CONNECT_TIMEOUT_MS = 8_000
         const val READ_TIMEOUT_MS = 20_000
     }

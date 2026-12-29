@@ -32,7 +32,7 @@ dependencyResolutionManagement {
 dependencies {
     // JitPack 多模块坐标：com.github.IAmKings.ReleaseKite:<module>:<tag>
     // Compose UI + Android 适配层 + core（api 传递依赖，一步到位）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.0")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.1")
 
     // 宿主自己的 Compose 栈（库仅 api 暴露 compose-ui/ui-graphics；
     // BOM/material3/activity-compose 等由宿主按自己的 Compose 版本声明）
@@ -44,22 +44,22 @@ dependencies {
 ```
 
 > **坐标说明**：本仓库 JitPack 坐标为 `com.github.IAmKings.ReleaseKite:<module>:<tag>`
-> （tag 如 `v0.10.0`）；根工程本身不发布制品，不要依赖
+> （tag 如 `v0.10.1`）；根工程本身不发布制品，不要依赖
 > `com.github.IAmKings:ReleaseKite`。
 >
 > 只需要部分模块时使用同样的坐标格式：
 >
 > ```kotlin
 > // Android 适配层（无 Compose UI）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.10.0")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.10.1")
 > // 纯 JVM 引擎（自建平台适配/工具）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.10.0")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.10.1")
 > // Gitea 可选源（仅需要 Gitea 时加，0.10.0）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.10.0")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.10.1")
 > ```
 >
 > 本地验证/离线场景用 `./gradlew publishToMavenLocal` 发布后走 `mavenLocal()`，
-> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.0`（见 §1.2）。
+> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.1`（见 §1.2）。
 
 ### 1.2 本地 Maven 仓库 / GitHub Packages
 
@@ -75,8 +75,8 @@ repositories { mavenLocal() }
 
 // app/build.gradle.kts
 dependencies {
-    // mavenLocal artifact 版本为 0.10.0（不带 v；JitPack tag 为 v0.10.0）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.0")
+    // mavenLocal artifact 版本为 0.10.1（不带 v；JitPack tag 为 v0.10.1）
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.1")
 }
 ```
 
@@ -98,8 +98,8 @@ repositories {
     }
 }
 
-// app/build.gradle.kts（GitHub Packages artifact 版本 0.10.0）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.0")
+// app/build.gradle.kts（GitHub Packages artifact 版本 0.10.1）
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.1")
 ```
 
 若依赖解析报 `401 Unauthorized`，先确认 token 带 `read:packages`（组织包还需检查包的可见性）；
@@ -235,7 +235,7 @@ ReleaseKite.initialize(
 
 ```kotlin
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.10.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.10.1")
 ```
 
 ```kotlin
@@ -258,10 +258,11 @@ ReleaseKite.initialize(
 ```
 
 - 查询端点：`GET {baseUrl}/api/v1/repos/{owner}/{repo}/releases/latest`（Stable）与
-  `GET {baseUrl}/api/v1/repos/{owner}/{repo}/releases?limit=N`（Beta，取非 draft 的最高 SemVer，
-  含 prerelease）；Gitea `latest` 若返回 draft/prerelease 按失败安全处理为 `NoRelease`；
+  `GET {baseUrl}/api/v1/repos/{owner}/{repo}/releases?limit=N`（Beta，忽略 draft，取含 prerelease 的
+  最高 SemVer；非 draft 候选 tag 全部不可解析→`Parse`）；Gitea `latest` 若返回 draft/prerelease 按失败
+  安全处理为 `NoRelease`；
 - 鉴权使用 `Authorization: token <token>`，仅首跳发送、重定向剥离，不持久化/不写日志；API 重定向
-  只允许同一 host；`tokenProvider` 抛出/返回空按无 token 处理（公共仓库可省略）；
+  只允许同一 host；`tokenProvider` 抛出异常或返回空/空白均按无 token 处理（公共仓库可省略）；
 - 资产 URL 必须 HTTPS；单 release 只允许一个匹配 APK；校验值优先 Attachment `digest`（`sha256:<hex>`），
   缺失时回退同前缀 `.sha256`，默认 `requireChecksum=true`；
 - 可选 `-update.json` 会由 `GiteaUpdateSource` 从受信 host（base host 或 `downloadHostAllowlist`）拉取并

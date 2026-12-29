@@ -6,7 +6,12 @@ import io.github.releasekite.core.UpdateException
 import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.testing.MockHttpsServer
 import io.github.releasekite.core.testing.MockResponse
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -15,6 +20,12 @@ import org.junit.Test
 class GiteaUpdateSourceTest {
 
     private val config = ReleaseKiteConfig(repository = "owner/repo")
+
+    private fun failureOf(result: Result<* >): UpdateFailure {
+        val error = result.exceptionOrNull()
+        assertTrue("应返回 UpdateException，实际：$error", error is UpdateException)
+        return (error as UpdateException).failure
+    }
 
     private fun releaseJson(
         baseUrl: String,
@@ -228,6 +239,424 @@ class GiteaUpdateSourceTest {
             val error = source.fetchLatest(UpdateChannel.STABLE).exceptionOrNull()
             assertTrue(error is UpdateException)
             assertEquals(UpdateFailure.NoRelease, (error as UpdateException).failure)
+        }
+    }
+
+    @Test
+    fun tokenProviderExceptionIsTreatedAsNoToken() = runBlocking {
+        var baseUrl = ""
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                "/api/v1/repos/owner/repo/releases/latest" -> MockResponse(200, releaseJson(baseUrl))
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            baseUrl = server.baseUrl("")
+            val source = GiteaUpdateSource(
+                baseUrl = baseUrl,
+                config = config.copy(metadataAssetSuffix = null),
+                tokenProvider = { error("token store unavailable") },
+            )
+
+            source.fetchLatest(UpdateChannel.STABLE).getOrThrow()
+
+            assertNull(
+                "tokenProvider 抛异常时不得发送 Authorization",
+                server.requests.single().headers["authorization"],
+            )
+        }
+    }
+
+    @Test
+    fun tokenProviderBlankIsTreatedAsNoToken() = runBlocking {
+        var baseUrl = ""
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                "/api/v1/repos/owner/repo/releases/latest" -> MockResponse(200, releaseJson(baseUrl))
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            baseUrl = server.baseUrl("")
+            val source = GiteaUpdateSource(
+                baseUrl = baseUrl,
+                config = config.copy(metadataAssetSuffix = null),
+                tokenProvider = { "   " },
+            )
+
+            source.fetchLatest(UpdateChannel.STABLE).getOrThrow()
+
+            assertNull(
+                "tokenProvider 返回空白时不得发送 Authorization",
+                server.requests.single().headers["authorization"],
+            )
+        }
+    }
+
+    @Test
+    fun absentTokenProviderSendsNoAuthorization() = runBlocking {
+        var baseUrl = ""
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                "/api/v1/repos/owner/repo/releases/latest" -> MockResponse(200, releaseJson(baseUrl))
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            baseUrl = server.baseUrl("")
+            val source = GiteaUpdateSource(
+                baseUrl = baseUrl,
+                config = config.copy(metadataAssetSuffix = null),
+            )
+
+            source.fetchLatest(UpdateChannel.STABLE).getOrThrow()
+
+            assertNull(server.requests.single().headers["authorization"])
+        }
+    }
+
+    @Test
+    fun betaWithAllUnparseableNonDraftTagsFailsWithParse() = runBlocking {
+        var baseUrl = ""
+        var listJson = ""
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                "/api/v1/repos/owner/repo/releases" -> MockResponse(200, listJson)
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            baseUrl = server.baseUrl("")
+            listJson = """
+                [
+                  ${releaseJson(baseUrl, tag = "not-a-version")},
+                  ${releaseJson(baseUrl, tag = "release-notes")}
+                ]
+            """.trimIndent()
+            val source = GiteaUpdateSource(
+                baseUrl = baseUrl,
+                config = config.copy(metadataAssetSuffix = null),
+            )
+
+            assertEquals(
+                UpdateFailure.Parse,
+                failureOf(source.fetchLatest(UpdateChannel.BETA)),
+            )
+        }
+    }
+
+    @Test
+    fun betaWithOnlyDraftsFailsWithNoRelease() = runBlocking {
+        var baseUrl = ""
+        var listJson = ""
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                "/api/v1/repos/owner/repo/releases" -> MockResponse(200, listJson)
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            baseUrl = server.baseUrl("")
+            listJson = "[${releaseJson(baseUrl, tag = "v2.0.0", draft = true)}]"
+            val source = GiteaUpdateSource(
+                baseUrl = baseUrl,
+                config = config.copy(metadataAssetSuffix = null),
+            )
+
+            assertEquals(
+                UpdateFailure.NoRelease,
+                failureOf(source.fetchLatest(UpdateChannel.BETA)),
+            )
+        }
+    }
+
+    @Test
+    fun stableLatestRejectsDraftAndPrereleaseAsNoRelease() = runBlocking {
+        var baseUrl = ""
+        var latestJson = ""
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                "/api/v1/repos/owner/repo/releases/latest" -> MockResponse(200, latestJson)
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            baseUrl = server.baseUrl("")
+            val source = GiteaUpdateSource(
+                baseUrl = baseUrl,
+                config = config.copy(metadataAssetSuffix = null),
+            )
+
+            latestJson = releaseJson(baseUrl, draft = true)
+            assertEquals(UpdateFailure.NoRelease, failureOf(source.fetchLatest(UpdateChannel.STABLE)))
+
+            latestJson = releaseJson(baseUrl, prerelease = true)
+            assertEquals(UpdateFailure.NoRelease, failureOf(source.fetchLatest(UpdateChannel.STABLE)))
+        }
+    }
+
+    @Test
+    fun httpErrorsMapStatusCodeAndRateLimit() = runBlocking {
+        val cases = listOf(
+            Triple("403-no-limit", 403, emptyMap<String, String>()),
+            Triple("403-rate-limit", 403, mapOf("X-RateLimit-Remaining" to "0")),
+            Triple("429", 429, emptyMap()),
+            Triple("500", 500, emptyMap()),
+        )
+        MockHttpsServer { request ->
+            val prefix = request.path.substringBefore("/api/").removePrefix("/")
+            val case = cases.firstOrNull { it.first == prefix }
+            if (case == null) MockResponse(404, "{}") else MockResponse(case.second, "{}", headers = case.third)
+        }.use { server ->
+            val root = server.baseUrl("")
+            for ((prefix, status, headers) in cases) {
+                val source = GiteaUpdateSource(
+                    baseUrl = "$root/$prefix",
+                    config = config.copy(metadataAssetSuffix = null),
+                )
+                val failure = failureOf(source.fetchLatest(UpdateChannel.STABLE))
+                val expectedRateLimited = status == 429 || headers["X-RateLimit-Remaining"] == "0"
+                assertEquals(UpdateFailure.Http(status, expectedRateLimited), failure)
+            }
+        }
+    }
+
+    @Test
+    fun invalidJsonOrTagFailsWithParse() = runBlocking {
+        var baseUrl = ""
+        MockHttpsServer { request ->
+            when {
+                request.path.startsWith("/bad-json/") -> MockResponse(200, "not-json")
+                request.path.startsWith("/bad-tag/") ->
+                    MockResponse(200, releaseJson(baseUrl, tag = "not-a-version"))
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            val root = server.baseUrl("")
+            baseUrl = root
+            val badJson = GiteaUpdateSource(
+                baseUrl = "$root/bad-json",
+                config = config.copy(metadataAssetSuffix = null),
+            )
+            assertEquals(
+                UpdateFailure.Parse,
+                failureOf(badJson.fetchLatest(UpdateChannel.STABLE)),
+            )
+
+            val badTag = GiteaUpdateSource(
+                baseUrl = "$root/bad-tag",
+                config = config.copy(metadataAssetSuffix = null),
+            )
+            assertEquals(
+                UpdateFailure.Parse,
+                failureOf(badTag.fetchLatest(UpdateChannel.STABLE)),
+            )
+        }
+    }
+
+    @Test
+    fun missingApkFailsWithIncompleteRelease() = runBlocking {
+        var baseUrl = ""
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                "/api/v1/repos/owner/repo/releases/latest" -> MockResponse(
+                    200,
+                    releaseJson(baseUrl, assets = """[{"id":1,"name":"notes.txt","size":1}]"""),
+                )
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            baseUrl = server.baseUrl("")
+            val source = GiteaUpdateSource(
+                baseUrl = baseUrl,
+                config = config.copy(metadataAssetSuffix = null),
+            )
+
+            assertEquals(
+                UpdateFailure.IncompleteRelease,
+                failureOf(source.fetchLatest(UpdateChannel.STABLE)),
+            )
+        }
+    }
+
+    @Test
+    fun redirectToHostOutsideAllowlistFailsWithIncompleteRelease() = runBlocking {
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                "/api/v1/repos/owner/repo/releases/latest" -> MockResponse(
+                    302,
+                    "",
+                    headers = mapOf("Location" to "https://evil.example/release"),
+                )
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            val source = GiteaUpdateSource(
+                baseUrl = server.baseUrl(""),
+                config = config.copy(metadataAssetSuffix = null),
+            )
+
+            assertEquals(
+                UpdateFailure.IncompleteRelease,
+                failureOf(source.fetchLatest(UpdateChannel.STABLE)),
+            )
+            assertEquals(1, server.requests.size)
+        }
+    }
+
+    @Test
+    fun metadataHostOutsideAllowlistIsNotFetched() = runBlocking {
+        var baseUrl = ""
+        var latestJson = ""
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                "/api/v1/repos/owner/repo/releases/latest" -> MockResponse(200, latestJson)
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            baseUrl = server.baseUrl("")
+            latestJson = releaseJson(baseUrl).replace(
+                "$baseUrl/attachments/update.json",
+                "https://evil.example/update.json",
+            )
+            val source = GiteaUpdateSource(
+                baseUrl = baseUrl,
+                config = config,
+            )
+
+            val info = source.fetchLatest(UpdateChannel.STABLE).getOrThrow()
+
+            assertEquals(100, info.rolloutPercent)
+            assertNull(info.minSupportedVersion)
+            assertEquals(1, server.requests.size)
+        }
+    }
+
+    @Test
+    fun metadataFailureFallsBackToDefaults() = runBlocking {
+        var baseUrl = ""
+        var latestJson = ""
+        val metaRequest = AtomicInteger(0)
+        val metaResponses = listOf(
+            MockResponse(404, "{}"),
+            MockResponse(200, "not-json"),
+        )
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                "/api/v1/repos/owner/repo/releases/latest" -> MockResponse(200, latestJson)
+                "/attachments/update.json" ->
+                    metaResponses[metaRequest.getAndIncrement().coerceAtMost(metaResponses.lastIndex)]
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            baseUrl = server.baseUrl("")
+            latestJson = releaseJson(baseUrl)
+            val source = GiteaUpdateSource(
+                baseUrl = baseUrl,
+                config = config,
+            )
+
+            repeat(2) {
+                val info = source.fetchLatest(UpdateChannel.STABLE).getOrThrow()
+                assertEquals(100, info.rolloutPercent)
+                assertNull(info.minSupportedVersion)
+            }
+            assertEquals(2, metaRequest.get())
+        }
+    }
+
+    @Test
+    fun metadataFromAllowedExternalHostOmitsToken() = runBlocking {
+        var baseUrl = ""
+        var latestJson = ""
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                "/api/v1/repos/owner/repo/releases/latest" -> MockResponse(200, latestJson)
+                "/attachments/update.json" ->
+                    MockResponse(200, """{"schema":1,"rolloutPercent":40,"minSupportedVersion":"1.0.0"}""")
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            baseUrl = server.baseUrl("")
+            val port = baseUrl.substringAfterLast(':')
+            latestJson = releaseJson(baseUrl).replace(
+                "$baseUrl/attachments/update.json",
+                "https://localhost:$port/attachments/update.json",
+            )
+            val source = GiteaUpdateSource(
+                baseUrl = baseUrl,
+                config = config.copy(downloadHostAllowlist = setOf("localhost")),
+                tokenProvider = { "secret-token" },
+            )
+
+            val info = source.fetchLatest(UpdateChannel.STABLE).getOrThrow()
+
+            assertEquals(40, info.rolloutPercent)
+            val apiRequest = server.requests.first { it.path.startsWith("/api/") }
+            val metadataRequest = server.requests.first { it.path == "/attachments/update.json" }
+            assertEquals("token secret-token", apiRequest.headers["authorization"])
+            assertNull("外部 metadata host 不得携带 token", metadataRequest.headers["authorization"])
+        }
+    }
+
+    @Test
+    fun cancellationDuringSlowBodyDisconnectsPromptly() = runBlocking {
+        var baseUrl = ""
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                "/api/v1/repos/owner/repo/releases/latest" -> MockResponse(
+                    200,
+                    releaseJson(baseUrl).repeat(2),
+                    chunkSize = 1,
+                    chunkDelayMs = 50L,
+                )
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            baseUrl = server.baseUrl("")
+            val source = GiteaUpdateSource(
+                baseUrl = baseUrl,
+                config = config.copy(metadataAssetSuffix = null),
+            )
+            val deferred = async(Dispatchers.Default) { source.fetchLatest(UpdateChannel.STABLE) }
+            withTimeout(5_000L) {
+                while (server.requests.isEmpty()) delay(10L)
+            }
+            delay(200L)
+            val cancelAt = System.nanoTime()
+            deferred.cancel()
+            withTimeout(2_000L) { deferred.join() }
+            val elapsedMs = (System.nanoTime() - cancelAt) / 1_000_000
+
+            assertTrue(deferred.isCancelled)
+            assertTrue("取消慢响应体应迅速断连，实际 ${elapsedMs}ms", elapsedMs < 1_500)
+        }
+    }
+
+    @Test
+    fun cancellationDuringSlowResponseHeadersDisconnectsPromptly() = runBlocking {
+        var baseUrl = ""
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                "/api/v1/repos/owner/repo/releases/latest" -> MockResponse(
+                    200,
+                    "{}",
+                    headerDelayMs = 5_000L,
+                )
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            baseUrl = server.baseUrl("")
+            val source = GiteaUpdateSource(
+                baseUrl = baseUrl,
+                config = config.copy(metadataAssetSuffix = null),
+            )
+            val deferred = async(Dispatchers.Default) { source.fetchLatest(UpdateChannel.STABLE) }
+            withTimeout(5_000L) {
+                while (server.requests.isEmpty()) delay(10L)
+            }
+            val cancelAt = System.nanoTime()
+            deferred.cancel()
+            withTimeout(2_000L) { deferred.join() }
+            val elapsedMs = (System.nanoTime() - cancelAt) / 1_000_000
+
+            assertTrue(deferred.isCancelled)
+            assertTrue("取消等响应头应迅速断连，实际 ${elapsedMs}ms", elapsedMs < 1_500)
         }
     }
 }
