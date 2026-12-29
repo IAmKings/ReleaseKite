@@ -1,16 +1,17 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新已发布版本（0.10.1）与历史版本（0.10.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.10.1（审查修复，已发布）**；当前发布：**0.11.0（后台周期检查，发布收尾中）**；最近更新：2026-12-30
+> 本文件是最新已发布版本（0.11.0）与历史版本（0.10.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 最新发布：**0.11.0（后台周期检查，已发布）**；最近更新：2026-12-30
 >
-> **当前状态（2026-12-30）**：**0.10.1 已发布**（`VERSION_NAME=0.10.1`、tag `v0.10.1` → `c80f3da`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.10.1）；0.11.0 后台周期检查已实现，
-> 版本/CHANGELOG/文档坐标已切 0.11.0；完整本地发布门禁通过（四模块 432 例），待 tag `v0.11.0`、
-> GitHub Release 与制品验证；详见下方「0.11.0 后台周期检查（发布收尾中）」。0.10.0 发布记录保留在下方。
+> **当前状态（2026-12-30）**：**0.11.0 已发布**（`VERSION_NAME=0.11.0`、tag `v0.11.0` → `e6edd0a`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.11.0）；完整本地发布门禁通过（432 例），
+> 独立审查无阻塞且 4 项非阻塞问题已闭环；CI `52616840445` / Docs `52616840386` /
+> Packages `52616849825` 均 success（attempt 1）；GitHub Packages 8 个 0.11.0 制品回读 200；JitPack 状态
+> `ok`（commit `e6edd0a`，四模块），12 个制品回读 200；文档站显示「当前版本 v0.11.0」。0.10.1 发布记录保留在下方。
 
-## 0.11.0 后台周期检查（发布收尾中）
+## 0.11.0 后台周期检查（已发布）
 
-**状态：核心与 Android 实现、周期 Worker/通知/约束、文档与自动化测试已完成；独立审查非阻塞项已闭合；完整本地发布门禁通过（432 例）；版本/CHANGELOG/文档坐标已切 0.11.0，待 tag `v0.11.0`、GitHub Release 与制品验证。**
+**状态：0.11.0 已发布（2026-12-30）；核心与 Android 实现、周期 Worker/通知/约束、文档与自动化测试完成；独立审查无阻塞且 4 项非阻塞问题已闭环；432 例测试、完整本地发布门禁与制品验证通过。**
 
 - Core：新增 `BackgroundCheckResult` 与 `UpdateManager.checkForUpdateInBackground()`；autoCheck 关闭/前台/下载·校验·待安装·暂停快照/待安装记录时跳过；成功/失败沿用现有缓存/节流语义（强制优先，dismissed/灰度不通知）；后台非 busy 时同步可展示 UI phase 与缓存（不发 `UpdateEvent`），不打断下载/安装；后台结果携带 channel/taskId，通道切换或前台/手动检查启动后丢弃旧结果且无副作用。
 - Android：新增 `ReleaseKite.schedulePeriodicCheck(context, intervalMinutes, unmeteredOnly = true)` / `cancelPeriodicCheck(context)`；WorkManager 唯一周期任务 `releasekite-periodic-check`（≥15 分钟、默认 `UNMETERED` + batteryNotLow，可切 `CONNECTED`）；`ReleaseKitePeriodicCheckWorker` 复用全局 manager 与自定义源/store；发现新版本发通知（ID 4204，点击只打开宿主、不带安装 extra），`UpToDate/Dismissed/RolloutPending/NoRelease/Skipped` 取消提醒；Manager 在 dismiss/关闭自动检查/切通道/前台检查完成/开始下载时清理 4204；R8 consumer rules 与 consumer smoke 校验新增 Worker。
@@ -22,7 +23,23 @@
 - [x] 文档/技能同步与版本/CHANGELOG/坐标切换
 - [x] 独立审查非阻塞项闭环（后台结果 channel/taskId 代际校验、通知清理、文档口径、测试断言/失败缓存覆盖）
 - [x] 0.11.0 完整本地发布门禁（四模块 432 例、sample Debug/Release、三模块 Release + gitea jar、lint Debug+Release、四模块 publishToMavenLocal、consumer smoke、5 个 Python/工具校验）通过
-- [ ] tag `v0.11.0`、GitHub Release 与制品验证
+- [x] tag `v0.11.0`、GitHub Release 与制品验证
+
+### 0.11.0 发布记录
+
+- 版本：`0.11.0`（`VERSION_NAME=0.11.0`）；CHANGELOG `[0.11.0] - 2026-12-30`。
+- 发布提交：`e6edd0a chore(release): 发布 0.11.0`；tag `v0.11.0` → `e6edd0a`；
+  GitHub Release：https://github.com/IAmKings/ReleaseKite/releases/tag/v0.11.0（非 draft、非 prerelease）。
+- 完整本地门禁通过：四模块 432 例（core 233 / Android 79 / Compose 99 / Gitea 21）、sample Debug/Release、
+  三模块 Release + `releasekite-source-gitea:jar`、lint Debug+Release、四模块 publishToMavenLocal、consumer smoke、
+  5 个 Python/工具校验；R8 seeds 保留 Download/PeriodicCheck Worker 与 FileProvider。
+- 独立审查无阻塞；4 项非阻塞问题（后台结果 channel/taskId 代际竞态、通知生命周期不完整、文档口径/常量遗漏、
+  测试断言/失败缓存覆盖）均修复并重跑门禁。
+- CI `52616840445`、Docs site `52616840386`、Publish GitHub Packages `52616849825` 均 success（attempt 1）。
+- GitHub Packages 8 个 0.11.0 制品（四个模块各 pom + jar/aar）回读 200。
+- JitPack `v0.11.0` 构建状态 `ok`（commit `e6edd0a`，modules 四模块：releasekite、releasekite-compose、
+  releasekite-core、releasekite-source-gitea）；四模块 pom/module/jar|aar 共 12 个制品回读 200。
+- 文档站已显示「当前版本 v0.11.0」。
 
 ## 0.10.1 审查修复（已发布）
 
