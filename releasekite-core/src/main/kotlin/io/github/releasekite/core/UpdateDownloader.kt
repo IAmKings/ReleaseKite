@@ -99,9 +99,11 @@ class HttpUpdateDownloader(
         runCatching { URL(prefix).host?.lowercase(Locale.ROOT) }.getOrNull()
     }.toSet()
 
-    private val customHosts: Set<String> = allowedDownloadHosts.map { it.trim().lowercase(Locale.ROOT) }
-        .filter { it.isNotEmpty() }
-        .toSet()
+    private val customHosts: Set<String> = normalizeDownloadHosts(allowedDownloadHosts)
+
+    /** 自定义源模式不使用内置 GitHub 镜像；测试注入 host 时同样不叠加镜像。 */
+    private val effectiveMirrorPrefixes: List<String>
+        get() = if (testAllowedHosts.isNotEmpty() || customHosts.isNotEmpty()) emptyList() else mirrorPrefixes
 
     private val partVerifier = PartVerifier()
 
@@ -151,11 +153,7 @@ class HttpUpdateDownloader(
             }
 
         // 线路健康驱动的尝试顺序：直连未冷却时优先直连，否则优先健康镜像。
-        val effectiveMirrors = if (testAllowedHosts.isNotEmpty() || customHosts.isNotEmpty()) {
-            emptyList()
-        } else {
-            mirrorPrefixes
-        }
+        val effectiveMirrors = effectiveMirrorPrefixes
         val mirrorAttempts = effectiveMirrors.mapNotNull { prefixValue ->
             val host = runCatching { URL(prefixValue).host?.lowercase(Locale.ROOT) }.getOrNull()
             if (host == null) {
@@ -445,11 +443,7 @@ class HttpUpdateDownloader(
         }
         return withContext(Dispatchers.IO) {
             // `.sha256` 也支持镜像回退（5f598bb）。
-            val effectiveMirrors = if (testAllowedHosts.isNotEmpty() || customHosts.isNotEmpty()) {
-                emptyList()
-            } else {
-                mirrorPrefixes
-            }
+            val effectiveMirrors = effectiveMirrorPrefixes
             val candidates = buildList {
                 add(shaUrl to false)
                 effectiveMirrors.forEach { add(it + shaUrl to true) }

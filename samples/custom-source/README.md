@@ -39,8 +39,10 @@ ReleaseKite.initialize(
 - 白名单为空时仍是 GitHub Release 安全边界；**不要**把第三方 host 写成通配符或加入不可信域名；
 - 签名/包名/versionCode/APK 证书连续性仍由默认 `AndroidApkValidator` 校验；
 - APK 下载 URL 或 manifest 中的 `sha256`/`sha256Url` 必须为 HTTPS；不要把凭据放进 URL；
-- `downloadHostAllowlist` 只在自定义源下载模式生效；`metadataAssetSuffix` 仍按原有语义拉取元数据
-  资产（如果你的 manifest 已包含 rollout/强制信息，可按需设为 `null`，或让 manifest 来源负责该策略）。
+- 自定义源路径不经过 `GitHubUpdateSource` 的资产元数据拉取：`metadataAssetSuffix` 在自定义源模式下不会被消费。
+  `rolloutPercent`/`minSupportedVersion` 应直接放在 `UpdateSource` 返回的 `UpdateInfo`（如示例 manifest 字段）中，
+  或由你的 `UpdateSource` 自行获取/合并；`metaUrl` 不会被库自动拉取。`--update-json` 仅用于校验你另行托管的
+  `-update.json` 文件，库不会自动读取它。
 
 ### 发布前校验
 
@@ -53,7 +55,8 @@ python3 scripts/validate-custom-source.py \
 ```
 
 校验器检查 JSON 字段/类型/版本格式、URL 是否为 HTTPS、host 是否在白名单内、SHA-256 格式、APK
-大小与 SHA-256 是否匹配，以及 `-update.json` 的 schema/rolloutPercent/minSupportedVersion 规则。
+大小与 SHA-256 是否匹配，以及（可选）另行托管的 `-update.json` 的 schema/rolloutPercent/minSupportedVersion
+规则；`--update-json` 仅做文件校验，自定义源需要在 `UpdateSource` 中自行拉取/合并该文件。
 不传 `--apk`/`--update-json` 时仅做 manifest 静态校验。
 
 ## 路径 B：私有 / 需要鉴权头的源（注入自定义 downloadScheduler）
@@ -85,6 +88,24 @@ val downloader = HttpUpdateDownloader(
             emptyMap()
         }
     },
+)
+```
+
+仓库提供了一个可编译的完整骨架：
+[sample/.../CustomSourceAuthExample.kt](../../sample/src/main/java/io/github/releasekite/sample/CustomSourceAuthExample.kt)
+（`CustomSourceDownloadScheduler`、`CustomSourceDownloadWorker`、`ExampleCredentialStore`），
+包含 `DownloadRequest`→`DownloadWorkState`、目标信息持久化、Worker 内 host 白名单/首跳鉴权头、
+网络策略检查与成功落盘；`ReleaseKite.initialize` 接线如下：
+
+```kotlin
+ReleaseKite.initialize(
+    context = this,
+    config = ReleaseKiteConfig(
+        repository = "your-name/your-app",
+        downloadHostAllowlist = setOf("files.example.com"),
+    ),
+    updateSource = mySource,
+    downloadScheduler = CustomSourceDownloadScheduler(this),
 )
 ```
 

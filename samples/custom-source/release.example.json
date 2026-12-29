@@ -12,5 +12,5 @@
   "channel": "STABLE",
   "rolloutPercent": 100,
   "minSupportedVersion": null,
-  "metaUrl": "https://files.example.com/releases/example-app-1.2.3-update.json"
+  "metaUrl": null
 }

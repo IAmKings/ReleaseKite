@@ -1149,6 +1149,74 @@ class UpdateApiAndDownloaderTest {
         }
     }
 
+    @Test
+    fun downloader_customHostAllowlistRejectsRedirectToUnlistedHost() = runBlocking {
+        MockHttpsServer { request ->
+            if (request.path == "/custom/app.apk") {
+                MockResponse(302, "", headers = mapOf("Location" to "https://evil.example/app.apk"))
+            } else {
+                MockResponse(404, "{}")
+            }
+        }.use { server ->
+            val dir = createTempDir("update-dl-custom-redirect-deny")
+            try {
+                val downloader = HttpUpdateDownloader(
+                    config = config,
+                    allowedDownloadHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                val error = runCatching {
+                    downloader.download(
+                        info = testInfo(
+                            apkUrl = server.baseUrl("/custom/app.apk"),
+                            sha = "a".repeat(64),
+                        ),
+                        targetDir = dir,
+                        filePrefix = "releasekite",
+                    )
+                }.exceptionOrNull()
+                assertTrue("重定向到白名单外 host 必须拒绝：$error", error is UpdateException)
+                assertEquals(UpdateFailure.IncompleteRelease, (error as UpdateException).failure)
+                assertEquals("只应请求初始白名单 host", 1, server.requests.size)
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun downloader_customHostModeDoesNotFallbackToConfiguredGitHubMirrors() = runBlocking {
+        MockHttpsServer { MockResponse(500, "{}") }.use { server ->
+            val dir = createTempDir("update-dl-custom-no-mirror")
+            try {
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(downloadMirrors = listOf("https://mirror.example/")),
+                    allowedDownloadHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                val error = runCatching {
+                    downloader.download(
+                        info = testInfo(
+                            apkUrl = server.baseUrl("/custom/app.apk"),
+                            sha = "a".repeat(64),
+                        ),
+                        targetDir = dir,
+                        filePrefix = "releasekite",
+                    )
+                }.exceptionOrNull()
+                assertTrue(error is UpdateException)
+                assertEquals(
+                    "自定义源模式不应尝试内置 GitHub 镜像（否则会因镜像 host 不在自定义白名单而变成 IncompleteRelease）",
+                    UpdateFailure.Http(500),
+                    (error as UpdateException).failure,
+                )
+                assertEquals(1, server.requests.size)
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+    }
+
     private val largePayload = ByteArray(1_100_000) { (97 + (it % 26)).toByte() }
 
     /** Range 服务器：解析 `bytes=start-end` 返回 206 切片；无 Range 返回 200 整包。 */

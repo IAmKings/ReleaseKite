@@ -68,6 +68,16 @@
 | Maven Central 发布 | P3（发行渠道） | 待凭据 | 非更新功能；需要命名空间、GPG 签名密钥与 Secrets |
 | 更多 UI 语言 | P3 | 候选 | 当前英文 + 简体中文 |
 
+## 0.9.0 审查修复（待发布）
+
+**状态：审查发现的问题已修复，完整本地发布门禁通过（386 例）；不改变 0.9.0 已发布版本号/制品。**
+
+- 文档同步：`docs/SECURITY.md`、`docs/ARCHITECTURE.md` §12、`skills/releasekite/SKILL.md` 补充 0.9.0 自定义/私有源安全边界与默认 GitHub 匿名 API 定位。
+- 示例修正：`samples/custom-source/README.md` 修正自定义源不消费 `metadataAssetSuffix`/`metaUrl` 的说明；`release.example.json` 的 `metaUrl` 设为 null；`JsonUpdateSource.kt` 修正 Beta 通道允许 stable 版本参与、坏 JSON 映射 `UpdateFailure.Parse`；新增可编译的鉴权调度器/Worker 骨架 `sample/.../CustomSourceAuthExample.kt`；README 将 0.9.0 发布后工具更新移至未发布章节。
+- 测试补齐：新增 `ReleaseKiteDownloadWorkerCustomSourceTest`（Worker 计量网络策略拦截、自定义 host 白名单接线）；新增下载器重定向到白名单外 host 拒绝、自定义源模式不使用内置镜像测试；测试总数 386（core 217 / Android 70 / Compose 99）。
+- 结构收敛：host 校验/归一化收拢为 `isValidDownloadHost`/`normalizeDownloadHosts`（Worker 契约过滤规则同步）；`effectiveMirrorPrefixes` 去重。
+- [x] 完整本地发布门禁（386 例、sample Debug/Release、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、5 个 Python/工具校验）通过
+
 ## 0.8.2 复审修复（已发布）
 
 **状态：0.8.2 已发布（2026-12-29）；兼容性与文档修复完成，二次两轴审查通过，371 例测试、完整发布门禁与制品验证通过。**

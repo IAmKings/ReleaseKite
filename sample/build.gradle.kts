@@ -59,6 +59,7 @@ dependencies {
     implementation(project(":releasekite-compose"))
 
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     // 示例页面用 collectAsStateWithLifecycle 收集 manager.state（生命周期感知）。
     implementation(libs.androidx.lifecycle.runtime.compose)

@@ -27,7 +27,7 @@ description: 处理 ReleaseKite 的接入、使用与发布：Android/Compose �
 
 ## 硬约束
 
-1. **版本源是公开 GitHub Release**：单仓库、单 universal APK、匿名 API（60 次/小时/IP），不做服务端、不绕过限流。
+1. **默认版本源是公开 GitHub Release**：单仓库、单 universal APK、匿名 API（60 次/小时/IP），默认模式不做服务端、不绕过限流；0.9.0 起可显式配置自定义/私有源（`downloadHostAllowlist` 或注入 `downloadScheduler`），源站/鉴权/隐私由宿主负责，默认行为保持不变。
 2. **签名是长期身份**：后续 APK 必须与已安装应用使用同一证书；换 key 会导致 `ApkValidator` 拒绝安装。
    release keystore/口令只放 CI Secrets，禁止打印、提交或写进日志。
 3. **不静默安装**：必须经系统安装器与用户授权；`REQUEST_INSTALL_PACKAGES` 只用于拉起授权/安装器。

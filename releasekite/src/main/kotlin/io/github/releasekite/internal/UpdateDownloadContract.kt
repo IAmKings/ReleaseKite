@@ -151,7 +151,7 @@ object UpdateDownloadContract {
             .orEmpty()
             .split('\n')
             .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() && !it.contains('/') && !it.contains(' ') }
+            .filter { it.isNotEmpty() && it.none { ch -> ch.isWhitespace() || ch == '/' || ch == ':' } }
             .toSet()
         return DownloadRequest(
             info = info,

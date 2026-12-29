@@ -11,6 +11,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -79,8 +80,9 @@ class JsonUpdateSource(
                 val shaUrl = text("sha256Url")
                 if (sha == null && shaUrl == null) throw UpdateException(UpdateFailure.NoChecksum)
                 val manifestChannel = if (text("channel") == "BETA") UpdateChannel.BETA else UpdateChannel.STABLE
-                if (manifestChannel != channel) {
-                    throw UpdateException(UpdateFailure.NoRelease, "no release for channel $channel")
+                // 与 GitHub 源一致：Beta 通道允许 stable 版本参与；仅 stable 请求不得返回 beta。
+                if (channel == UpdateChannel.STABLE && manifestChannel == UpdateChannel.BETA) {
+                    throw UpdateException(UpdateFailure.NoRelease, "beta release is not visible on STABLE channel")
                 }
                 UpdateInfo(
                     versionName = version,
@@ -98,6 +100,8 @@ class JsonUpdateSource(
                     minSupportedVersion = text("minSupportedVersion"),
                     metaUrl = text("metaUrl"),
                 )
+            } catch (e: JSONException) {
+                throw UpdateException(UpdateFailure.Parse, e.message)
             } catch (e: IOException) {
                 throw UpdateException(UpdateFailure.Network, e.message)
             } finally {

@@ -10,6 +10,14 @@ import io.github.releasekite.core.internal.sanitizeFilePrefix
  */
 enum class DownloadNetworkPolicy { ANY, UNMETERED_ONLY }
 
+/** 0.9.0 自定义下载源 host 校验（纯 host，禁止空白、路径与端口）。 */
+internal fun isValidDownloadHost(host: String): Boolean =
+    host.isNotBlank() && host.none { it.isWhitespace() || it == '/' || it == ':' }
+
+/** 0.9.0 自定义下载源 host 归一化：去空白、小写并过滤非法项。 */
+internal fun normalizeDownloadHosts(hosts: Set<String>): Set<String> =
+    hosts.map { it.trim().lowercase() }.filter(::isValidDownloadHost).toSet()
+
 /**
  * ReleaseKite 的全局配置（宿主 App 在初始化时提供一次）。
  *
@@ -140,9 +148,7 @@ data class ReleaseKiteConfig(
         require(forcedEscapeFailures >= 1) { "forcedEscapeFailures 必须 >= 1" }
         require(downloadMaxBytesPerSecond >= 0L) { "downloadMaxBytesPerSecond 必须 >= 0（0=不限速）" }
         require(
-            downloadHostAllowlist.all { host ->
-                host.isNotBlank() && host.none { it.isWhitespace() || it == '/' || it == ':' }
-            },
+            downloadHostAllowlist.all(::isValidDownloadHost),
         ) { "downloadHostAllowlist 每项必须是纯 host（不含 scheme/路径/空格）：$downloadHostAllowlist" }
     }
 

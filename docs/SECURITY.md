@@ -1,16 +1,16 @@
 # 安全模型
 
-> ReleaseKite 的威胁模型假设「工作目录、网络中间人、镜像服务、GitHub 仓库凭据」都可能
-> 出问题，唯一可信的锚点是**已安装应用自己的签名证书**。任何修改 APK 的尝试都会在安装前
+> ReleaseKite 的威胁模型假设「工作目录、网络中间人、镜像服务、GitHub 仓库凭据、自定义源/鉴权凭据」
+> 都可能出问题，唯一可信的锚点是**已安装应用自己的签名证书**。任何修改 APK 的尝试都会在安装前
 > 被系统签名校验与 `ApkValidator` 拒绝。
 
 ## 1. 安全链（按执行顺序）
 
 ```text
-① 版本发现    API 只走 HTTPS api.github.com；仓库必须 public，不做 token 注入
-② 资产选择    browser_download_url 必须以 https://github.com/ 开头；资产名匹配配置正则
-③ 校验值      SHA-256 来自 API digest（优先）或同前缀 .sha256 资产；requireChecksum 默认 true
-④ 传输        手动跟随重定向 ≤5 跳；每一跳 HTTPS + host 白名单；镜像仅可作前缀回退
+① 版本发现    默认：HTTPS api.github.com（仓库 public、匿名 API）；0.9.0 自定义源：宿主 UpdateSource 负责
+② 资产选择    默认：browser_download_url 必须 https://github.com/；自定义源：apkUrl 必须为 downloadHostAllowlist 内 HTTPS host
+③ 校验值      SHA-256 来自 API digest（优先）或同前缀 .sha256 资产（自定义源由 UpdateInfo/manifest 提供）；requireChecksum 默认 true
+④ 传输        手动跟随重定向 ≤5 跳；每一跳 HTTPS + host 白名单；GitHub 模式镜像仅可作前缀回退；自定义源模式不使用内置镜像
 ⑤ 落盘        流式 SHA-256 与期望值逐字节比对；不一致删除 .part 并报 ChecksumMismatch
 ⑥ 安装前校验  ApkValidator：包名 == 当前应用 && versionCode > 当前 && 签名证书集合一致
 ⑦ 交付安装    FileProvider 只暴露 cacheDir/releasekite/updates；系统安装器；无静默安装
@@ -18,25 +18,41 @@
 
 ### 1.1 传输层
 
-- **只允许 HTTPS**：API、APK、`.sha256`、`-update.json` 全部不允许明文；
-- **逐跳 host 白名单**：`github.com`、`objects.githubusercontent.com`、
-  `release-assets.githubusercontent.com`（GitHub 资产 302 链）；不使用
-  `HttpURLConnection` 的自动跳转，避免被重定向到未校验 host；
+- **只允许 HTTPS**：API、APK、`.sha256`、`-update.json` 及自定义源资产全部不允许明文；
+- **逐跳 host 白名单**：默认 GitHub 模式允许 `github.com`、`objects.githubusercontent.com`、
+  `release-assets.githubusercontent.com`（GitHub 资产 302 链）；0.9.0 自定义源模式下仅允许
+  `ReleaseKiteConfig.downloadHostAllowlist` 显式列出的 host（初始与重定向目标均必须命中同一白名单）。
+  两种模式都不使用 `HttpURLConnection` 自动跳转，避免被重定向到未校验 host；
 - **重定向上限 5 跳**：超过即失败，防止重定向环/放大；
-- **镜像威胁模型**：镜像前缀（如 `https://ghproxy.net/`）由宿主配置，镜像 host 从前缀解析并
-  校验；镜像只处理公开 Release 资产（URL 必须包含本仓库资产路径），镜像不能用于私有仓库；
+- **自定义源鉴权（0.9.0）**：
+  - 公共/预签名资产：`downloadHostAllowlist` 非空即进入自定义源下载模式，路径不再限定 GitHub release
+    布局；默认 `requireChecksum=true`，仍需 SHA-256/`.sha256` 并通过安装前 `ApkValidator`；
+  - 私有/鉴权资产：通过 `ReleaseKite.initialize(..., downloadScheduler = ...)` 注入自定义调度器，并用
+    `HttpUpdateDownloader(allowedDownloadHosts = ..., requestHeadersProvider = ...)` 下载；
+    `requestHeadersProvider` 返回的请求头**仅每次尝试首跳发送**，重定向（含同 host）一律剥离；
+  - token/凭据由宿主在工作线程内存或安全存储中读取，**不得**写入 `DownloadRequest`、WorkManager
+    InputData、`ReleaseKiteConfig`、SharedPreferences 或日志；库不会记录或上传鉴权头；
+  - 默认 GitHub 模式仍不注入任何 token、不带鉴权头；自定义 `UpdateSource` 的信任根、鉴权与隐私由
+    宿主自行负责（本库仍执行 SHA-256、APK 包名/versionCode/签名校验）；
+- **镜像威胁模型（默认 GitHub 模式）**：镜像前缀（如 `https://ghproxy.net/`）由宿主配置，镜像 host
+  从前缀解析并校验；镜像只处理公开 Release 资产（URL 必须包含本仓库资产路径），镜像不能用于私有仓库；
   镜像被投毒时：API 提供 digest 的资产会被整文件 SHA-256 拒绝；若 Release 只有 `.sha256` 资产且
   直连失败，该 `.sha256` 也可能由镜像提供（镜像可同时伪造 APK 与校验值），此时**最终防线是安装前
   `ApkValidator` 的包名、versionCode 与签名证书比对**，不要单独的 SHA 当作独立信任根；
-- **默认镜像与隐私**：`downloadMirrors` 默认内置公共代理，只在直连资产下载失败时按顺序回退；
+- **默认镜像与隐私（默认 GitHub 模式）**：`downloadMirrors` 默认内置公共代理，只在直连资产下载失败时按顺序回退；
   代理方可观察到来源 IP、请求时间以及目标仓库/资产路径（不发送 API 检查内容、安装 ID 或凭据）。
-  不需要回退时传 `emptyList()` 完全关闭镜像，或覆盖为自己的镜像前缀；
-- **元数据同样受约束**：`-update.json` 也逐跳校验 + 支持镜像回退，坏 JSON/不可达时回退默认
-  值（100%/非强制），不会阻断正常更新，也不会因元数据缺失误强制。
-- **自定义 API base / 更新源（0.5.0）**：`releasesApiBase` 必须是 `https://`；配置后其 host 加入
+  不需要回退时传 `emptyList()` 完全关闭镜像，或覆盖为自己的镜像前缀；0.9.0 自定义源下载模式不自动
+  使用内置镜像；
+- **元数据同样受约束（默认 GitHub 模式）**：`-update.json` 逐跳校验 + 支持镜像回退，坏 JSON/不可达时回退默认
+  值（100%/非强制），不会阻断正常更新，也不会因元数据缺失误强制。自定义源不经过 GitHub 元数据拉取：
+  `rolloutPercent`/`minSupportedVersion` 由 `UpdateSource` 返回的 `UpdateInfo`（如 manifest）提供，或由
+  宿主 `UpdateSource` 自行获取并合并；`metaUrl` 在自定义源中不会被库自动拉取；
+- **自定义 API base / 更新源（0.5.0/0.9.0）**：`releasesApiBase` 必须是 `https://`；配置后其 host 加入
   `SafeHttpClient` 的 API 白名单（仍可重定向到 GitHub 域），沿用同一逐跳校验与 ≤5 跳限制。
-  自定义 `UpdateSource` 的鉴权、信任根与隐私由宿主自行负责；ETag 仅本地持久化并只发送给配置的
-  API 端点，用于条件请求（304 复用本地缓存，不新增网络请求，也不会把 ETag 发送给下载镜像）。
+  `releasesApiBase` 只改变版本检查 API 端点，不自动放宽下载 host 白名单；自定义资产通过
+  `downloadHostAllowlist` 或自定义 `downloadScheduler` 接入。ETag 仅本地持久化并只发送给配置的
+  API 端点，用于条件请求（304 复用本地缓存，不新增网络请求，也不会把 ETag 发送给下载镜像或
+  自定义鉴权下载）。
 
 ### 1.2 完整性
 
@@ -81,8 +97,10 @@
 ## 3. 隐私
 
 - 不做遥测、不上报安装 ID/设备信息/使用统计；
-- 网络请求只有：GitHub API 查询、Release 资产下载（含镜像）；对 GitHub 暴露的信息与普通浏览器
+- 默认 GitHub 模式网络请求只有：GitHub API 查询、Release 资产下载（含镜像）；对 GitHub 暴露的信息与普通浏览器
   访问相同（IP、User-Agent）；
+- 0.9.0 自定义源模式网络请求发往宿主配置的 `UpdateSource`/白名单资产 host；自定义源与本库均不引入遥测，
+  自定义源的请求日志/隐私由宿主负责；库不持久化、不打印 `requestHeadersProvider` 返回的鉴权头；
 - `installId` 是本地随机 UUID，仅用于灰度分桶，永不离开设备；
 - 更新状态存于两个 SharedPreferences：`releasekite_update`（节流/缓存/线路健康/待安装记录，以及 0.8.0
   起的 `paused_download` 暂停快照）与 `releasekite_download_target`（本次下载的 `UpdateInfo` + `workId`
@@ -98,7 +116,8 @@
 - 请求策略已尽量节省配额：冷启动成功后 24h 才再查、失败 1h 退避、手动检查才会绕过；
   同进程内检查任务有代际取消，避免快速连点叠加请求；
 - 403/429 归类为限流失败（`UpdateFailure.Http(code, rateLimited = true)`），展示可重试提示；
-- 不实现 token/代理绕过限流；需要更高频率时应自行实现 `UpdateSource`（例如企业内网版本服务）。
+- 不实现 token/代理绕过限流；需要更高频率时应自行实现 `UpdateSource`（例如企业内网版本服务），
+  或使用 0.9.0 自定义源模式（其限额/鉴权由宿主或源站负责，默认 GitHub 仍保持匿名 API）。
 
 ## 5. 商店合规提醒（重要）
 
@@ -115,6 +134,7 @@
 
 | 项 | 说明 |
 |---|---|
+| 自定义源信任边界 | 0.9.0 仅替换版本发现/白名单下载通道；`UpdateSource` 与鉴权凭据的信任、保密、刷新由宿主负责，库仍执行 SHA-256 与 APK 安装前校验 |
 | 不做增量更新 | APK v2/v3 签名覆盖整文件，应用内无 release 私钥无法重签补丁 |
 | 不信任镜像 | 镜像只作为可用性回退，完整性始终由 SHA-256 + 签名保证 |
 | 不防「用户主动安装恶意包」 | 系统安装器与用户授权是最终边界；本库只保证不把被篡改/错误的包交给安装器 |

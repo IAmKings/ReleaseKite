@@ -912,9 +912,7 @@ class UpdateManager(
                             adaptiveSegmentsUnmeteredOnly = config.adaptiveSegmentsUnmeteredOnly,
                             maxBytesPerSecond = config.downloadMaxBytesPerSecond,
                             networkPolicy = config.downloadNetworkPolicy,
-                            downloadHostAllowlist = config.downloadHostAllowlist
-                                .map { it.trim().lowercase() }
-                                .toSet(),
+                            downloadHostAllowlist = normalizeDownloadHosts(config.downloadHostAllowlist),
                         ),
                     ) { id ->
                         boundWorkId = id

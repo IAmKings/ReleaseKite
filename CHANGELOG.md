@@ -15,6 +15,10 @@
 - `docs/ROADMAP.md` 新增「后续候选评估项（0.9.0 之后）」，集中记录 Gitea/Gitee 可选源模块、Play
   In-App Updates、后台周期检查、自动重试、增量/多 ABI、Maven Central 等未实施项的优先级与决策状态。
 
+### Fixed
+
+- 0.9.0 审查修复（未发布）：同步 `docs/SECURITY.md`/`docs/ARCHITECTURE.md`/`skills/releasekite/SKILL.md` 的 0.9.0 自定义源安全边界与默认 GitHub 定位；修正 `samples/custom-source` 的元数据说明、示例 `metaUrl`、`JsonUpdateSource` BETA 通道语义与坏 JSON 分类（Parse）；新增可编译的自定义鉴权调度器/Worker 骨架 `sample/.../CustomSourceAuthExample.kt`；收拢 host 白名单归一化与 `effectiveMirrorPrefixes` 去重；补充 Worker 计量网络预检/自定义 host 接线回归与下载器重定向拒绝/自定义模式禁用镜像测试（测试总数 386：core 217 / Android 70 / Compose 99）。
+
 ## [0.9.0] - 2026-12-29
 
 ### Added

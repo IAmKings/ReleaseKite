@@ -240,12 +240,12 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 288 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 292 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
    Host 生命周期/多分片下载/取消断连（含建连、响应头与源 body）/并发 Mock 服务端/单入口
    reducer/ETag 条件请求与 304 元数据刷新/ETag 仅首跳与缓存接受后提交/交付守卫与迟到 workId
    隔离/待安装恢复与安装器挂起窗口 token 复验/下载速度与 ETA 采样/自适应分片策略等），当前总计
-   **382**（core 215 / Android 68 / Compose 99）。
+   **386**（core 217 / Android 70 / Compose 99）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/
@@ -308,8 +308,11 @@ Activity（或根 Composable）
 - 灰度分桶是确定性的本地抽样，无法证明真实用户覆盖比例（0%/100% 是可验证边界）；
 - 强制更新在完全离线时只能「失败 3 次后暂时退出」，无法强制联网；
 - GitHub 匿名 API 限流 60 次/小时/IP，客户端不做绕过；默认源会发送 ETag 条件请求以节省配额；
-- 不内置私有仓库鉴权/企业内网源：可通过 `ReleaseKite.initialize(updateSource = ...)` 注入自定义
-  `UpdateSource` 或覆盖 `releasesApiBase` 接入；默认下载器仍要求 GitHub release 资产路径/白名单。
+- 默认 GitHub 源不内置私有仓库鉴权/企业内网 API 鉴权：可通过 `ReleaseKite.initialize(updateSource = ...)`
+  注入自定义 `UpdateSource` 或覆盖 `releasesApiBase`（仅改变版本发现 API host）；0.9.0 起下载层支持
+  显式 `downloadHostAllowlist` 的自定义 HTTPS 源（路径不限 GitHub release 布局、禁用内置镜像），或通过
+  `downloadScheduler` 注入自定义 Worker + `HttpUpdateDownloader.requestHeadersProvider`（鉴权头仅首跳、
+  重定向剥离）；默认 GitHub 模式仍保持原 host/path/镜像白名单与匿名 API。
 
 ## 13. 0.5.0 架构决策（Should 评估）
 

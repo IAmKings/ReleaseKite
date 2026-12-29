@@ -35,6 +35,16 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
 
+## 0.9.0 后修复与工具更新（未发布）
+
+- 修复 0.9.0 审查发现：补齐 SECURITY/ARCHITECTURE/skill 的 0.9.0 自定义源边界说明，修正自定义源示例的
+  元数据、BETA 通道与坏 JSON 语义，新增可编译的鉴权调度器/Worker 骨架
+  [`CustomSourceAuthExample.kt`](sample/src/main/java/io/github/releasekite/sample/CustomSourceAuthExample.kt)，
+  并补充 Worker 网络策略/自定义源接线与下载器边界自动化测试（测试总数 386）。
+- 自定义源接入示例与校验工具见 [`samples/custom-source`](samples/custom-source/README.md) 与
+  [`scripts/validate-custom-source.py`](scripts/validate-custom-source.py)（以上条目不在 `v0.9.0` tag 制品内，
+  见 CHANGELOG `[Unreleased]`）。
+
 ## 0.9.0 更新
 
 - **自定义/私有更新源**：`ReleaseKiteConfig.downloadHostAllowlist` 非空时允许内置下载器访问显式列出的
@@ -46,8 +56,7 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
   Worker 在计量网络预检阶段拦截下载（不计强制失败次数、不消耗流量），`UpdatePhase.DownloadFailed.networkPolicyBlocked`
   标记并在 Compose 弹窗/设置行展示 Wi‑Fi 专属提示；默认 `ANY` 保持旧行为。
 - **测试与文档**：新增自定义 host/header、网络策略、契约/facade/UI 回归，测试总数 382 例
-  （core 215 / Android 68 / Compose 99）；自定义源示例与校验工具见
-  [`samples/custom-source`](samples/custom-source/README.md) 与 [`scripts/validate-custom-source.py`](scripts/validate-custom-source.py)。
+  （core 215 / Android 68 / Compose 99）。
 
 ## 0.8.2 更新
 
