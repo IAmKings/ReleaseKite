@@ -32,7 +32,7 @@ dependencyResolutionManagement {
 dependencies {
     // JitPack 多模块坐标：com.github.IAmKings.ReleaseKite:<module>:<tag>
     // Compose UI + Android 适配层 + core（api 传递依赖，一步到位）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.6.1")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.0")
 
     // 宿主自己的 Compose 栈（库仅 api 暴露 compose-ui/ui-graphics；
     // BOM/material3/activity-compose 等由宿主按自己的 Compose 版本声明）
@@ -44,20 +44,20 @@ dependencies {
 ```
 
 > **坐标说明**：本仓库 JitPack 坐标为 `com.github.IAmKings.ReleaseKite:<module>:<tag>`
-> （tag 如 `v0.6.1`）；根工程本身不发布制品，不要依赖
+> （tag 如 `v0.7.0`）；根工程本身不发布制品，不要依赖
 > `com.github.IAmKings:ReleaseKite`。
 >
 > 只需要部分模块时使用同样的坐标格式：
 >
 > ```kotlin
 > // Android 适配层（无 Compose UI）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.6.1")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.7.0")
 > // 纯 JVM 引擎（自建平台适配/工具）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.6.1")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.7.0")
 > ```
 >
 > 本地验证/离线场景用 `./gradlew publishToMavenLocal` 发布后走 `mavenLocal()`，
-> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.6.1`（见 §1.2）。
+> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.7.0`（见 §1.2）。
 
 ### 1.2 本地 Maven 仓库 / GitHub Packages
 
@@ -73,8 +73,8 @@ repositories { mavenLocal() }
 
 // app/build.gradle.kts
 dependencies {
-    // mavenLocal artifact 版本为 0.6.1（不带 v；JitPack tag 为 v0.6.1）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.6.1")
+    // mavenLocal artifact 版本为 0.7.0（不带 v；JitPack tag 为 v0.7.0）
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.7.0")
 }
 ```
 
@@ -96,8 +96,8 @@ repositories {
     }
 }
 
-// app/build.gradle.kts（GitHub Packages artifact 版本 0.6.1）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.6.1")
+// app/build.gradle.kts（GitHub Packages artifact 版本 0.7.0）
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.7.0")
 ```
 
 若依赖解析报 `401 Unauthorized`，先确认 token 带 `read:packages`（组织包还需检查包的可见性）；
@@ -311,6 +311,104 @@ class MainActivity : ComponentActivity() {
 
 **即使宿主完全不处理该 extra 也不影响功能**：`ReleaseKiteHost` 的 `onAppResumed()` 会在回到前台时
 自动校验并拉起安装器（通知被拒/不可见时同样生效）；上面的入口处理只是让「点通知」的路径更直接。
+
+### 5.2 安装结果细分与 PackageInstaller 路径（0.7.0）
+
+默认 `installMode = UpdateInstallMode.LEGACY_INTENT` 保持旧行为（`ACTION_VIEW` 拉系统安装器）；
+该路径无法从系统拿到取消/Play Protect 拦截等细分结果，回到应用时若 versionCode 未变化，
+`UpdatePhase.InstallNotCompleted.reason` 为 `UNKNOWN`。
+
+需要细分结果时显式选择 PackageInstaller 会话路径：
+
+```kotlin
+ReleaseKite.initialize(
+    context = this,
+    config = ReleaseKiteConfig(
+        repository = "your-name/your-app",
+        installMode = UpdateInstallMode.PACKAGE_INSTALLER,
+    ),
+)
+```
+
+- 通过 `PackageInstaller` 会话写入 APK 并提交，`InstallResultReceiver` 将状态映射为
+  `InstallOutcomeKind`：`SUCCESS` / `CANCELLED`（`STATUS_FAILURE_ABORTED`）/
+  `BLOCKED`（`STATUS_FAILURE_BLOCKED`，例如 Play Protect）/ `FAILED`（其它状态）；
+  `STATUS_PENDING_USER_ACTION` 会拉起系统确认界面；
+- 结果持久化在 `releasekite_update`，Manager 在回前台/冷启动时消费：非成功结果进入
+  `UpdatePhase.InstallNotCompleted(info, reason, detail)`，Compose 弹窗/设置行按原因展示中英文文案；
+  成功结果清理安装标记并发出 `UpdateEvent.InstallFinished(SUCCESS)`；
+- 系统完成覆盖安装后 `PackageReplacedReceiver` 监听 `ACTION_MY_PACKAGE_REPLACED` 记录成功结果；
+- 旧 `LEGACY_INTENT` 仍然可用，且旧宿主无需改配置；`InstallResultReceiver` /
+  `PackageReplacedReceiver` 已由库清单声明（`exported=false`），宿主无需重复声明。
+
+### 5.3 宿主可观测事件（0.7.0）
+
+`UpdateManager.events` 是 best-effort `SharedFlow<UpdateEvent>`（不阻塞状态机，慢消费者可能丢事件）。
+在宿主自己的协程范围收集即可：
+
+```kotlin
+lifecycleScope.launch {
+    ReleaseKite.manager.events.collect { event ->
+        when (event) {
+            is UpdateEvent.CheckCompleted -> Unit   // event.info / event.failure
+            is UpdateEvent.DownloadStarted -> Unit
+            is UpdateEvent.DownloadCompleted -> Unit // event.apkPath
+            is UpdateEvent.DownloadFailed -> Unit
+            is UpdateEvent.InstallStarted -> Unit
+            is UpdateEvent.InstallFinished -> Unit  // event.versionName / event.outcome.kind
+        }
+    }
+}
+```
+
+事件只含本地状态，不上报服务器；安装结果细分依赖 `PACKAGE_INSTALLER` 或 `MY_PACKAGE_REPLACED`，
+`LEGACY_INTENT` 未变化时 `InstallFinished` 的 outcome 为 `UNKNOWN`。
+
+### 5.4 Play In-App Updates 与可移除 REQUEST_INSTALL_PACKAGES 的变体（0.7.0）
+
+如果应用通过 Google Play 分发并希望使用 Play In-App Updates，推荐由宿主按
+[Play Core 应用内更新官方指南](https://developer.android.com/guide/playcore/in-app-updates) 处理
+Play 渠道的更新流程；ReleaseKite 继续负责 GitHub Release 渠道的检查/下载与自建分发。两条渠道的
+版本发布节奏与 `versionCode` 必须保持一致，避免同一设备出现版本回退或重复提示。
+
+不使用 ReleaseKite 内置系统安装器（例如全部安装由 Play 流程/企业 MDM 接管）时，宿主可注入自定义
+`UpdateInstaller`（0.7.0 起 `ReleaseKite.initialize` 支持 `installer` 参数）：
+
+```kotlin
+val customInstaller = object : UpdateInstaller {
+    override fun canInstallPackages(): Boolean = true
+
+    override suspend fun install(apk: File): InstallResult {
+        // 在这里接入 Play In-App Updates 或企业分发 SDK 的安装流程。
+        // 若流程异步完成，宿主自行处理结果；返回 Launched 表示已接管安装入口。
+        return InstallResult.Launched
+    }
+
+    override suspend fun install(apk: File, versionName: String): InstallResult = install(apk)
+
+    override fun openInstallPermissionSettings() = Unit
+}
+
+ReleaseKite.initialize(
+    context = this,
+    config = ReleaseKiteConfig(repository = "your-name/your-app"),
+    installer = customInstaller,
+)
+```
+
+确认不再使用内置 `AndroidUpdateInstaller` 后，宿主可在自己的 `AndroidManifest.xml` 中移除权限
+（需已声明 `xmlns:tools`）：
+
+```xml
+<uses-permission
+    android:name="android.permission.REQUEST_INSTALL_PACKAGES"
+    tools:node="remove" />
+```
+
+> ⚠️ 只有注入自定义安装器或明确不调用内置安装路径时才移除该权限；否则
+> `installDownloadedIfReady()`/`onAppResumed()` 自动续装会因缺少权限失败或进入安装权限提示。
+> 移除权限后 Play 渠道仍按 Play 政策与官方指南处理安装，ReleaseKite 的 `PackageInstaller`
+> 路径不再可用。
 
 ## 6. FileProvider / WorkManager / 备份 / R8
 

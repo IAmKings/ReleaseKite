@@ -168,4 +168,16 @@ class ReleaseKiteConfigTest {
         ReleaseKiteConfig(repository = "a/b", downloadSegments = 0)
         ReleaseKiteConfig(repository = "a/b", downloadSegments = 16)
     }
+
+    @Test
+    fun installModeDefaultsToLegacyAndCanSelectPackageInstaller() {
+        assertEquals(
+            UpdateInstallMode.LEGACY_INTENT,
+            ReleaseKiteConfig(repository = "a/b").installMode,
+        )
+        assertEquals(
+            UpdateInstallMode.PACKAGE_INSTALLER,
+            ReleaseKiteConfig(repository = "a/b", installMode = UpdateInstallMode.PACKAGE_INSTALLER).installMode,
+        )
+    }
 }

@@ -1,13 +1,60 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新版本（0.6.1）与历史版本（0.6.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 当前版本：**0.6.1（通知栏与文案补丁，已发布）**；最近更新：2026-12-29
+> 本文件是最新版本（0.7.0）与历史版本（0.6.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 当前版本：**0.7.0（安装与生态，开发中）**；最近更新：2026-12-29
 >
-> **当前状态（2026-12-29）**：**0.6.1 已发布**：`VERSION_NAME=0.6.1`、tag `v0.6.1` → 提交 `d0c5aa6`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.6.1 ；本地完整门禁通过（322 例），
-> CI `52435197896`、Docs site `52435197901`、Publish GitHub Packages `52435204960` 均 success（attempt 1）；
-> GitHub Packages 6 个 0.6.1 制品回读 200；JitPack 构建状态 `ok`，三模块 POM/module/jar/aar 共 9 个制品回读 200；
-> 文档站已显示「当前版本 v0.6.1」。0.6.0 发布记录保留在下方。
+> **当前状态（2026-12-29）**：0.6.1 已发布（`VERSION_NAME=0.6.1`、tag `v0.6.1`、322 例门禁通过、
+> CI/Docs/Packages 均 success、JitPack 9 个制品 200、文档站显示 v0.6.1）；0.7.0 正在实施（见下方章节）。
+
+## 0.7.0 安装与生态（开发中）
+
+**状态：M1–M3 实现与单测完成（336 例）；M4 文档/版本坐标与完整发布门禁、tag 与 Release 待收尾。**
+
+### 目标
+
+在 0.6.x 下载体验之上，把安装结果可观测性、平台安装路径与宿主集成能力补齐；
+默认 `installMode=LEGACY_INTENT`、默认 `downloadSegments=1` 与既有公开 API 源码兼容。
+
+### 范围（Must）
+
+| 编号 | 内容 | 状态 |
+|---|---|---|
+| M1 | **安装结果细分与事件流**：新增 `InstallOutcomeKind`（SUCCESS/CANCELLED/BLOCKED/FAILED/UNKNOWN）与 `InstallOutcome`；`UpdatePhase.InstallNotCompleted` 追加 `reason`/`detail`（默认 UNKNOWN，旧构造兼容），Compose 按原因展示中英文文案与行文案；`UpdateManager.events: SharedFlow<UpdateEvent>`（CheckCompleted/DownloadStarted/DownloadCompleted/DownloadFailed/InstallStarted/InstallFinished，best-effort）；`UpdateStore.pendingInstallOutcome()/savePendingInstallOutcome()` 默认实现兼容旧自定义 Store；Manager 在冷启动/回前台消费结果；`UpdateInstaller.install(apk, versionName)` 可选重载。 | [x] |
+| M2 | **平台安装路径**：`UpdateInstallMode.PACKAGE_INSTALLER`（默认 LEGACY_INTENT）通过 `PackageInstaller` 会话写入并提交；`InstallResultReceiver` 映射成功/用户取消/Play Protect 拦截/失败，`STATUS_PENDING_USER_ACTION` 拉起系统确认；`PackageReplacedReceiver` 监听 `MY_PACKAGE_REPLACED` 记录成功；结果持久化并跨进程消费；库清单声明两个 receiver（`exported=false`）。 | [x] |
+| M3 | **宿主生态**：`ReleaseKite.initialize(..., installer = ...)` 支持注入自定义 `UpdateInstaller`（Play In-App Updates/企业分发适配，可配合移除 `REQUEST_INSTALL_PACKAGES` 权限变体）；INTEGRATION 增加安装结果细分、PackageInstaller 路径、事件订阅示例与 Play In-App Updates/无权限变体指南；API_CONTRACT/ARCHITECTURE/README/文档站同步。 | [x] |
+| M4 | **文档、全门禁与发布收尾**：CHANGELOG/TESTING/ARCHITECTURE/API_CONTRACT/README/网站/skill 坐标同步；完整门禁（单测、Debug/Release、lint、publishToMavenLocal、consumer smoke、Python 校验）；tag `v0.7.0`、GitHub Release、GitHub Packages 与 JitPack 制品验证。 | [ ] |
+
+### 条件项 / 明确不进 0.7.0
+
+- **Maven Central**：需要命名空间、GPG 签名密钥与 Secrets 确认；当前未提供凭据，不阻塞 0.7.0，
+  检查清单保留在 `skills/releasekite/references/maintainer.md`。
+- 0.6.0 未做 Should（暂停/恢复、限速、per-chunk 摘要、多源分片）继续延后到后续版本评估；
+- 不引入 Play Core 依赖、不改默认 `LEGACY_INTENT` 行为、不实现静默安装、不做多语言新增语种。
+
+### 验收标准
+
+1. 默认 `installMode=LEGACY_INTENT` 与既有公开 API（含位置参数构造）源码兼容；旧测试全部通过。
+2. PackageInstaller 状态映射正确区分取消/拦截/失败/成功；`PENDING_USER_ACTION` 不落终态；
+   `MY_PACKAGE_REPLACED` 记录成功；结果跨 `SharedPrefs` 实例持久化，Manager 冷启动/回前台消费，
+   `dismiss()` 清理结果与标记；旧路径 versionCode 未变落 `UNKNOWN`。
+3. 宿主可收集 `manager.events`；可注入自定义 `UpdateInstaller`；事件为 best-effort 不阻塞状态机。
+4. 文档同步、全门禁通过、CI/Docs/Release 成功，GitHub Packages 6 制品与 JitPack 三模块 9 制品回读 200。
+
+### 里程碑
+
+- [x] **M0 基线固化**：0.6.1 发布状态与 322 例基线。
+- [x] **M1 安装结果细分与事件流**。
+- [x] **M2 PackageInstaller / MY_PACKAGE_REPLACED 路径**。
+- [x] **M3 宿主事件与生态文档**。
+- **M4 文档、全门禁与发布收尾**（进行中）。
+
+### 0.7.0 进度记录
+
+- **2026-12-29**：完成 M1–M3 实现与单测：新增 `InstallOutcomeKind/InstallOutcome`、`UpdateEvent`、
+  `UpdateStore.pendingInstallOutcome/savePendingInstallOutcome`、`UpdateInstaller.install(apk, versionName)`
+  与 `ReleaseKiteConfig.installMode`；Manager 消费安装结果并广播事件；Android 接入 PackageInstaller
+  会话、`InstallResultReceiver`、`PackageReplacedReceiver`；Compose 按取消/拦截/失败/未知展示中英文文案；
+  测试 336 例（core 190 / Android 58 / Compose 88）；文档与版本坐标待 M4 收尾。
 
 ## 0.6.1 通知栏与文案补丁（已发布）
 

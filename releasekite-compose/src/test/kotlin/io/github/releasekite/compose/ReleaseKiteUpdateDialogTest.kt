@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.activity.ComponentActivity
+import io.github.releasekite.core.InstallOutcomeKind
 import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.UpdatePhase
 import org.junit.Assert.assertEquals
@@ -63,6 +64,20 @@ class ReleaseKiteUpdateDialogTest {
         composeRule.onNodeWithText("Play Protect", substring = true).assertExists()
         composeRule.onNodeWithText("Got it").assertHasClickAction().performClick()
         assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun blockedInstallShowsFineGrainedMessageAndSystemDetail() {
+        render(
+            UpdatePhase.InstallNotCompleted(
+                ReleaseKiteTestData.info(),
+                reason = InstallOutcomeKind.BLOCKED,
+                detail = "blocked by policy",
+            ),
+        )
+        composeRule.onNodeWithText("The system blocked the installation (for example Play Protect). Update again and choose “Install anyway” instead of “Scan app”.").assertExists()
+        composeRule.onNodeWithText("blocked by policy").assertExists()
+        composeRule.onNodeWithText("Got it").assertExists()
     }
 
     @Test

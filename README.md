@@ -35,6 +35,16 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
 
+## 0.7.0 更新
+
+- **安装结果细分**：新增 `InstallOutcomeKind`/`InstallOutcome`，`InstallNotCompleted` 带 `reason`/`detail`，
+  Compose 按用户取消、Play Protect/系统拦截、安装失败等情况展示中英文文案。
+- **PackageInstaller 路径**：`installMode = UpdateInstallMode.PACKAGE_INSTALLER`（可选，默认 `LEGACY_INTENT`
+  不变）通过 PackageInstaller 会话提交并接收状态回调；`MY_PACKAGE_REPLACED` 广播记录覆盖安装成功。
+- **宿主事件与生态**：`UpdateManager.events` 可观测检查/下载/安装生命周期；
+  `ReleaseKite.initialize(..., installer = ...)` 可注入自定义安装器；文档新增 Play In-App Updates 与
+  移除 `REQUEST_INSTALL_PACKAGES` 权限变体指南。
+
 ## 0.6.1 更新
 
 - 通知栏下载进度展示速度与 ETA（未知 ETA 只显示速度，无有效样本保持原百分比文案），中英文资源同步。
@@ -90,7 +100,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.6.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.0")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -171,7 +181,7 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 | [发布与资产](docs/RELEASE_PIPELINE.md) | 资产命名、Actions 模板、Beta/灰度/强制、镜像 |
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
-| [路线图](docs/ROADMAP.md) | 0.6.1 通知文案补丁、0.6.0 下载体验与历史版本归档 |
+| [路线图](docs/ROADMAP.md) | 0.7.0 安装与生态、0.6.1 通知文案补丁、0.6.0 下载体验与历史版本归档 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
 
 ## 构建与测试
@@ -214,7 +224,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.6.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.0")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),

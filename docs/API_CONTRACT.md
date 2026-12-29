@@ -48,6 +48,7 @@ data class ReleaseKiteConfig(
     val downloadStartTimeoutMs: Long = UpdateDefaults.DOWNLOAD_START_TIMEOUT_MS,
     val forcedEscapeFailures: Int = UpdateDefaults.FORCED_ESCAPE_FAILURES,
     val adaptiveSegmentsUnmeteredOnly: Boolean = true, // downloadSegments=0 时仅非计量网络启用
+    val installMode: UpdateInstallMode = UpdateInstallMode.LEGACY_INTENT, // 0.7.0：PACKAGE_INSTALLER 可细分安装结果
 )
 ```
 构造时 `require(...)` 校验：
@@ -177,7 +178,11 @@ sealed interface UpdatePhase {
     ) : UpdatePhase
     data class Verifying(val info: UpdateInfo) : UpdatePhase
     data class NeedInstallPermission(val info: UpdateInfo) : UpdatePhase
-    data class InstallNotCompleted(val info: UpdateInfo) : UpdatePhase
+    data class InstallNotCompleted(
+        val info: UpdateInfo,
+        val reason: InstallOutcomeKind = InstallOutcomeKind.UNKNOWN, // 0.7.0 安装结果细分
+        val detail: String? = null,
+    ) : UpdatePhase
     data class CheckFailed(val trigger: UpdateTrigger, val failure: UpdateFailure) : UpdatePhase
     data class DownloadFailed(
         val info: UpdateInfo,
@@ -201,11 +206,26 @@ data class UpdateUiState(
 - `routeHealth` 是本地线路健康的只读快照：初始化时从 `UpdateStore` 读一次，并在每次下载终态
   （成功进入校验、失败弹窗、历史任务静默清理）后重新同步——后台 Worker 跨进程写入的冷却/
   失败计数会随状态一起可见，接入方无需自行轮询 store。
-- `InstallNotCompleted` 由 versionCode 比对得出（Launched 只代表 Intent 已发出）：拉起安装器时
+- `InstallNotCompleted` 旧路径由 versionCode 比对得出（Launched 只代表 Intent 已发出）：拉起安装器时
   记录 `installerLaunchedVersion` + `installerLaunchedVersionCode`，应用回前台/冷启动时若
   `environment.currentVersionCode` 未变化则发布该 phase（变化则清理标记并记一次成功）。
-  宿主可据此提示「安装未完成」并引导在系统安装页选择「仍要安装 / 继续安装」而不是
-  「扫描应用」（Play Protect 会以「已屏蔽有害应用」中止安装）；`dismiss()` 会清理标记。
+  0.7.0 起带 `reason`（`InstallOutcomeKind`）与 `detail`：`UpdateInstallMode.PACKAGE_INSTALLER`
+  或 `MY_PACKAGE_REPLACED` 广播提供细分结果（成功/取消/Play Protect 拦截/失败/未知），
+  Compose 按原因展示文案；旧 `LEGACY_INTENT` 无法细分时保持 `UNKNOWN`。`dismiss()` 会清理标记、
+  待消费结果与待安装记录。
+- **宿主可观测事件（0.7.0）**：`UpdateManager.events: SharedFlow<UpdateEvent>`（best-effort，
+  `extraBufferCapacity=32`，不阻塞状态机；慢消费者可能丢事件）。事件类型：
+  ```kotlin
+  sealed interface UpdateEvent {
+      data class CheckCompleted(val trigger: UpdateTrigger, val info: UpdateInfo?, val failure: UpdateFailure?) : UpdateEvent
+      data class DownloadStarted(val info: UpdateInfo) : UpdateEvent
+      data class DownloadCompleted(val info: UpdateInfo, val apkPath: String?) : UpdateEvent
+      data class DownloadFailed(val info: UpdateInfo, val failure: UpdateFailure) : UpdateEvent
+      data class InstallStarted(val info: UpdateInfo) : UpdateEvent
+      data class InstallFinished(val versionName: String, val outcome: InstallOutcome) : UpdateEvent
+  }
+  ```
+  宿主在自身协程范围 `collect` 即可观测检查/下载/安装生命周期；事件只含本地状态，不上报服务器。
 
 ### 1.4 元数据 / 解析
 
@@ -332,6 +352,9 @@ interface UpdateStore {
     var installerLaunchedVersionCode: Long?
     fun markInstallerLaunched(version: String, versionCode: Long) // 默认实现分两步；SharedPrefs 合并一次 commit
     var consumedWorkId: String?
+    // 0.7.0 安装结果持久化（默认实现不持久化，旧自定义 Store 无需改动）：
+    fun pendingInstallOutcome(): InstallOutcome? = null
+    fun savePendingInstallOutcome(outcome: InstallOutcome?) {}
 }
 
 class InMemoryUpdateStore : UpdateStore   // 测试/preview 用，全部字段可初始化
@@ -443,12 +466,25 @@ sealed interface InstallResult {
     data class Failed(val failure: UpdateFailure) : InstallResult
 }
 
-// Launched 只代表安装器 Intent 已发出，不代表安装成功；安装结果由 Manager 用
-// versionCode 比对得出（见 §1.3 InstallNotCompleted）。
+enum class UpdateInstallMode { LEGACY_INTENT, PACKAGE_INSTALLER }
+
+enum class InstallOutcomeKind { SUCCESS, CANCELLED, BLOCKED, FAILED, UNKNOWN }
+
+data class InstallOutcome(
+    val versionName: String,
+    val kind: InstallOutcomeKind,
+    val message: String? = null,
+)
+
+// Launched 只代表安装器 Intent/会话已提交，不代表安装成功。
+// 0.7.0：PACKAGE_INSTALLER 通过 PackageInstaller 状态广播细分结果；旧 LEGACY_INTENT
+// 仍由 versionCode 比对，未变化时以 UNKNOWN 进入 InstallNotCompleted（见 §1.3）。
 
 interface UpdateInstaller {
     fun canInstallPackages(): Boolean
     suspend fun install(apk: File): InstallResult   // 实现负责切 Main
+    // 0.7.0 可选重载：默认回退到 install(apk)，旧自定义安装器无需改动
+    suspend fun install(apk: File, versionName: String): InstallResult = install(apk)
     fun openInstallPermissionSettings()
 }
 
@@ -557,6 +593,7 @@ object ReleaseKite {
         config: ReleaseKiteConfig,
         updateSource: UpdateSource? = null,
         releasesApiBase: String? = null,
+        installer: UpdateInstaller? = null, // 0.7.0 可注入自定义安装器（Play In-App Updates 等）
     ): UpdateManager
     val manager: UpdateManager
     fun isInitialized(): Boolean
@@ -566,7 +603,8 @@ object ReleaseKite {
 ```
 - `initialize` 读取 `packageManager.getPackageInfo(packageName, 0).versionName` 与 `PackageInfoCompat.getLongVersionCode`；默认 UA `"ReleaseKite/${BuildConfig.RELEASEKITE_VERSION} (${packageName})"`（若 config.userAgent 仍为默认 `"ReleaseKite"`）。
 - 默认实现：`GitHubUpdateSource`、`HttpUpdateDownloader`、`WorkManagerUpdateDownloadScheduler`、`SharedPrefsUpdateStore`、`AndroidApkValidator`、`AndroidUpdateInstaller`、`AndroidUpdateNotifier`、`AndroidUpdateEnvironment`；`CoroutineScope(SupervisorJob() + Dispatchers.IO)`。0.5.0 起同一个 `SharedPrefsUpdateStore` 同时注入 `GitHubUpdateSource`（ETag/304）与 `UpdateManager`。
-- `initialize(..., updateSource = ...)`：注入自定义 `UpdateSource`（企业内网/Gitee/自建 JSON 等），此时不创建默认 GitHub 源；`initialize(..., releasesApiBase = ...)`：使用默认 GitHub 源但覆盖 API base，要求非空且以 `https://` 开头（尾部 `/` 会归一化）；两者都为 null 时保持匿名 `api.github.com`。重复调用仍幂等，首次创建后忽略后续参数。
+- `initialize(..., updateSource = ...)`：注入自定义 `UpdateSource`（企业内网/Gitee/自建 JSON 等），此时不创建默认 GitHub 源；`initialize(..., releasesApiBase = ...)`：使用默认 GitHub 源但覆盖 API base，要求非空且以 `https://` 开头（尾部 `/` 会归一化）；两者都为 null 时保持匿名 `api.github.com`。0.7.0 起 `initialize(..., installer = ...)` 可注入自定义 `UpdateInstaller`（如 Play In-App Updates/企业分发适配器）；省略时使用 `AndroidUpdateInstaller(context, config.installMode)`。重复调用仍幂等，首次创建后忽略后续参数。
+- `config.installMode` 默认 `LEGACY_INTENT`（旧 `ACTION_VIEW` 路径不变）；设为 `PACKAGE_INSTALLER` 时 Android 实现通过 `PackageInstaller` 会话提交并通过 `InstallResultReceiver` 映射 `STATUS_SUCCESS/FAILURE_ABORTED/FAILURE_BLOCKED/其它失败`；`STATUS_PENDING_USER_ACTION` 会拉起系统确认界面。`PackageReplacedReceiver` 监听 `MY_PACKAGE_REPLACED` 记录成功。结果保存在 `releasekite_update` 的 `install_outcome_*` key，由 Manager 在回前台/冷启动时消费。
 
 内部契约：
 - 工作目录：`File(context.cacheDir, "releasekite/updates")`。
@@ -575,6 +613,7 @@ object ReleaseKite {
   `UpdateInfo`，在 WorkRequest 提交前用 `commit()` 写入，供跨进程恢复使用）。
 - 通知：channel `releasekite_update`，进度 ID 4201，完成 ID 4202，PendingIntent requestCode 4203；小图标 `R.drawable.releasekite_ic_notification`。
 - FileProvider authority：`"${context.packageName}.releasekite.updates"`。
+- 0.7.0 安装结果接收器（均 `exported=false`，由库清单声明）：`io.github.releasekite.internal.InstallResultReceiver`（action `io.github.releasekite.action.INSTALL_STATUS`，PackageInstaller 状态回调）与 `io.github.releasekite.internal.PackageReplacedReceiver`（action `android.intent.action.MY_PACKAGE_REPLACED`）。
 - Worker：`io.github.releasekite.internal.ReleaseKiteDownloadWorker`；唯一工作名 `releasekite-update-download`，tag `releasekite-update`；无 Network/Storage 约束。
 - Worker input keys：`version`、`apk_url`、`apk_size`、`sha256`、`sha256_url`、`html_url`、`repository`、`file_prefix`、`user_agent`、`mirrors`（`\n` 分隔）、`require_checksum`、`timeout_ms`、`segments`（默认 1；`0`=自适应，`1`=关闭，`2..16`=固定；负值等非法值安全回退 `1`）、`adaptive_segments_unmetered_only`（默认 `true`，仅 `segments=0` 生效）；output：`apk_path`、`failure`（**固定字符串编码**，见下）。不保留 `installed_already`：目标版本已安装时 Worker 返回 `Result.success()` 且无 `apk_path`，Manager 按 SUCCEEDED + 无 apkPath 清理。
 - 进度通知（前台服务/通知栏）是 Android 实现细节：`AndroidUpdateNotifier` 可提供 `progressNotification()/notifyProgress()/cancelProgress()` 等 public 方法供 Worker 使用，**不要求** core 的 `UpdateNotifier` 接口包含它们。0.6.1 起 `progressNotification()/notifyProgress()` 追加可选 `bytesPerSecond: Long = 0L`、`etaSeconds: Long = -1L` 参数（旧调用兼容）；通知文案展示速度与 ETA（未知 ETA 只显示速度，无速度样本保持百分比文案）。
@@ -627,7 +666,7 @@ data class ReleaseKiteDialogStyle(
 @Composable fun ReleaseKiteSettingsSection(manager: UpdateManager, modifier: Modifier = Modifier)
 ```
 - 可见 phase 与取消规则、按钮、进度、失败文案、设置行状态与 ZhiBox `AppUpdateDialog.kt` 完全一致。
-- `ReleaseKiteHost` 负责 `onAppEntered`（每进程一次）、`onAppResumed`、前后台、通知权限请求；UI 只用 `stringResource`，资源前缀 `releasekite_`；0.6.1 起设置行下载态展示速度/ETA，弹窗下载态在无速度样本时展示准备提示、校验态展示完整性与签名说明。
+- `ReleaseKiteHost` 负责 `onAppEntered`（每进程一次）、`onAppResumed`、前后台、通知权限请求；UI 只用 `stringResource`，资源前缀 `releasekite_`；0.6.1 起设置行下载态展示速度/ETA，弹窗下载态在无速度样本时展示准备提示、校验态展示完整性与签名说明；0.7.0 起 `InstallNotCompleted` 按 `reason`（取消/拦截/失败/未知）展示对应中英文文案，并在有 `detail` 时展示系统诊断文本。
 - 默认英文，`values-zh-rCN` 中文；失败原因全覆盖；`testTag` 字符串：
   `releasekite_update_dialog`、`releasekite_update_now`、`releasekite_update_later`、
   `releasekite_update_retry`、`releasekite_update_settings`、`releasekite_update_row`。

@@ -78,6 +78,15 @@ interface UpdateStore {
 
     /** 已经消费过的下载任务 id（防止重启后重复消费 SUCCEEDED，回归提交 6110dfc）。 */
     var consumedWorkId: String?
+
+    /**
+     * 0.7.0：平台安装器结果回调写入的待消费结果（PackageInstaller 状态 / MY_PACKAGE_REPLACED）。
+     * 默认实现不持久化，旧自定义 [UpdateStore] 无需改动。
+     */
+    fun pendingInstallOutcome(): InstallOutcome? = null
+
+    /** 保存/清除待消费安装结果；`null` 表示清除。 */
+    fun savePendingInstallOutcome(outcome: InstallOutcome?) {}
 }
 
 /**
@@ -134,6 +143,12 @@ class InMemoryUpdateStore(
     override var installerLaunchedVersion: String? = installerLaunchedVersion
     override var installerLaunchedVersionCode: Long? = installerLaunchedVersionCode
     override var consumedWorkId: String? = consumedWorkId
+
+    private var installOutcome: InstallOutcome? = null
+    override fun pendingInstallOutcome(): InstallOutcome? = installOutcome
+    override fun savePendingInstallOutcome(outcome: InstallOutcome?) {
+        installOutcome = outcome
+    }
 
     override fun cachedInfo(): UpdateInfo? = cached
 

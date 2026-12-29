@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-29
+
+### Added
+
+- **安装结果细分**：新增 `InstallOutcomeKind`（`SUCCESS`/`CANCELLED`/`BLOCKED`/`FAILED`/`UNKNOWN`）
+  与 `InstallOutcome`；`UpdatePhase.InstallNotCompleted` 追加 `reason`/`detail`（默认 `UNKNOWN`，旧构造兼容）；
+  Compose 弹窗与设置行按取消、Play Protect/系统拦截、失败、未知展示中英文文案，并展示系统诊断 `detail`。
+- **平台安装路径**：`ReleaseKiteConfig.installMode` 新增 `UpdateInstallMode.PACKAGE_INSTALLER`
+  （默认 `LEGACY_INTENT` 不变）；通过 `PackageInstaller` 会话写入/提交 APK，`InstallResultReceiver`
+  映射成功/用户取消/系统拦截/失败，`STATUS_PENDING_USER_ACTION` 拉起系统确认；`PackageReplacedReceiver`
+  监听 `MY_PACKAGE_REPLACED` 记录成功；结果持久化在 `releasekite_update`，由 Manager 在冷启动/回前台消费。
+- **宿主可观测事件**：`UpdateManager.events: SharedFlow<UpdateEvent>`（best-effort，不阻塞状态机），
+  覆盖 `CheckCompleted`、`DownloadStarted`、`DownloadCompleted`、`DownloadFailed`、`InstallStarted`、
+  `InstallFinished`。
+- **生态与自定义安装器**：`ReleaseKite.initialize(..., installer = ...)` 支持注入自定义 `UpdateInstaller`；
+  `UpdateInstaller.install(apk, versionName)` 可选重载默认回退旧方法；`UpdateStore` 新增
+  `pendingInstallOutcome()/savePendingInstallOutcome()` 默认实现，旧自定义 Store 无需改动；
+  `INTEGRATION.md` 增加 PackageInstaller 路径、事件订阅、Play In-App Updates 与移除
+  `REQUEST_INSTALL_PACKAGES` 权限变体的指南。
+
 ## [0.6.1] - 2026-12-29
 
 ### Added

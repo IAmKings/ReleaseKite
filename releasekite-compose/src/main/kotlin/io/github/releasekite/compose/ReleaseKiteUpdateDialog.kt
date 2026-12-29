@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import io.github.releasekite.core.InstallOutcomeKind
 import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.UpdateInfo
 import io.github.releasekite.core.UpdatePhase
@@ -95,10 +96,22 @@ fun ReleaseKiteUpdateDialog(
                         style = MaterialTheme.typography.bodyMedium,
                     )
 
-                    is UpdatePhase.InstallNotCompleted -> Text(
-                        stringResource(R.string.releasekite_dialog_install_not_completed_message),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                    is UpdatePhase.InstallNotCompleted -> Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            installNotCompletedMessage(phase),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        val detail = phase.detail
+                        if (!detail.isNullOrBlank()) {
+                            Text(
+                                detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
         },
@@ -350,6 +363,25 @@ private fun DownloadingContent(phase: UpdatePhase.Downloading) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
+
+/** 安装未完成/结果细分文案：0.7.0 按平台回调原因展示，旧版未知原因保持兼容文案。 */
+@Composable
+private fun installNotCompletedMessage(phase: UpdatePhase.InstallNotCompleted): String =
+    when (phase.reason) {
+        InstallOutcomeKind.CANCELLED -> stringResource(
+            R.string.releasekite_dialog_install_cancelled_message,
+        )
+
+        InstallOutcomeKind.BLOCKED -> stringResource(
+            R.string.releasekite_dialog_install_blocked_message,
+        )
+
+        InstallOutcomeKind.FAILED -> stringResource(
+            R.string.releasekite_dialog_install_failed_message,
+        )
+
+        else -> stringResource(R.string.releasekite_dialog_install_not_completed_message)
+    }
 
 /** 校验态：不确定进度 + 提示；不提供任何按钮。 */
 @Composable

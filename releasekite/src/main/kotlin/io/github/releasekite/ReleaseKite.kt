@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.releasekite.core.GitHubUpdateSource
 import io.github.releasekite.core.ReleaseKiteConfig
 import io.github.releasekite.core.UpdateSource
+import io.github.releasekite.core.UpdateInstaller
 import io.github.releasekite.core.UpdateManager
 import io.github.releasekite.internal.AndroidApkValidator
 import io.github.releasekite.internal.AndroidUpdateEnvironment
@@ -38,7 +39,7 @@ object ReleaseKite {
      * （仅当 `config.userAgent` 仍是 core 默认值 `"ReleaseKite"` 时覆盖）。
      */
     fun initialize(context: Context, config: ReleaseKiteConfig): UpdateManager =
-        initialize(context, config, updateSource = null, releasesApiBase = null)
+        initialize(context, config, updateSource = null, releasesApiBase = null, installer = null)
 
     /**
      * 初始化全局管理器，可注入自定义 [updateSource] 或覆盖 GitHub API base。
@@ -55,6 +56,7 @@ object ReleaseKite {
         config: ReleaseKiteConfig,
         updateSource: UpdateSource? = null,
         releasesApiBase: String? = null,
+        installer: UpdateInstaller? = null,
     ): UpdateManager {
         // 幂等优先：已初始化后忽略本次参数（包括自定义源/API base）。
         instance?.let { return it }
@@ -71,6 +73,7 @@ object ReleaseKite {
                     config = config,
                     customSource = updateSource,
                     releasesApiBase = normalizedBase,
+                    customInstaller = installer,
                 ).also { instance = it }
             }
         }
@@ -108,6 +111,7 @@ object ReleaseKite {
         config: ReleaseKiteConfig,
         customSource: UpdateSource?,
         releasesApiBase: String?,
+        customInstaller: UpdateInstaller?,
     ): UpdateManager {
         val effectiveConfig = withDefaultUserAgent(appContext, config)
         val store = SharedPrefsUpdateStore(appContext)
@@ -122,7 +126,8 @@ object ReleaseKite {
             environment = AndroidUpdateEnvironment(appContext),
             source = source,
             scheduler = WorkManagerUpdateDownloadScheduler(appContext),
-            installer = AndroidUpdateInstaller(appContext),
+            installer = customInstaller
+                ?: AndroidUpdateInstaller(appContext, effectiveConfig.installMode),
             validator = AndroidApkValidator(appContext),
             store = store,
             notifier = AndroidUpdateNotifier(appContext),

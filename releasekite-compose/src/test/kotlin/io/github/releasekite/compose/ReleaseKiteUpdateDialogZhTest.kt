@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import io.github.releasekite.core.UpdateChannel
+import io.github.releasekite.core.InstallOutcomeKind
 import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.UpdatePhase
 import io.github.releasekite.core.UpdateTrigger
@@ -50,6 +51,46 @@ class ReleaseKiteUpdateDialogZhTest {
         composeRule.onNodeWithText("安装未完成").assertExists()
         composeRule.onNodeWithText("仍要安装", substring = true).assertExists()
         composeRule.onNodeWithText("知道了").assertExists()
+    }
+
+    @Test
+    fun cancelledInstallShowsChineseReasonAndDetail() {
+        render(
+            UpdatePhase.InstallNotCompleted(
+                ReleaseKiteTestData.info(),
+                reason = InstallOutcomeKind.CANCELLED,
+                detail = "用户取消",
+            ),
+        )
+        composeRule.onNodeWithText("已取消安装，更新未完成。准备好后可重新更新。").assertExists()
+        composeRule.onNodeWithText("用户取消").assertExists()
+        composeRule.onNodeWithText("知道了").assertExists()
+    }
+
+    @Test
+    fun installNotCompletedReasonsShowChineseRowTexts() {
+        composeRule.setContent {
+            MaterialTheme {
+                androidx.compose.foundation.layout.Column {
+                    listOf(
+                        InstallOutcomeKind.CANCELLED,
+                        InstallOutcomeKind.BLOCKED,
+                        InstallOutcomeKind.FAILED,
+                    ).forEach { reason ->
+                        ReleaseKiteUpdateRow(
+                            state = ReleaseKiteTestData.state(
+                                UpdatePhase.InstallNotCompleted(ReleaseKiteTestData.info(), reason),
+                            ),
+                            onClick = {},
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("安装已取消").assertExists()
+        composeRule.onNodeWithText("安装被系统拦截").assertExists()
+        composeRule.onNodeWithText("安装失败").assertExists()
     }
 
     @Test

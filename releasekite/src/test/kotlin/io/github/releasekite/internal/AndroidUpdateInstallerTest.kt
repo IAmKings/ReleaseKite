@@ -3,6 +3,10 @@ package io.github.releasekite.internal
 import android.app.Application
 import android.os.Build
 import android.provider.Settings
+import io.github.releasekite.core.InstallResult
+import io.github.releasekite.core.UpdateInstallMode
+import java.io.File
+import kotlinx.coroutines.runBlocking
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -58,6 +62,16 @@ class AndroidUpdateInstallerTest {
             assertEquals(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, intent.action)
             assertEquals("package:${application.packageName}", intent.data.toString())
         }
+    }
+
+    @Test
+    fun packageInstallerModeRequiresInstallPermissionBeforeSession() = runBlocking {
+        val shadowPm = shadowOf(application.packageManager)
+        shadowPm.setCanRequestPackageInstalls(false)
+        val installer = AndroidUpdateInstaller(application, UpdateInstallMode.PACKAGE_INSTALLER)
+        val apk = File(application.cacheDir, "pkg-mode.apk").apply { writeBytes(ByteArray(16)) }
+
+        assertEquals(InstallResult.PermissionRequired, installer.install(apk, "2.0.0"))
     }
 
     private fun withSdkInt(sdk: Int, block: () -> Unit) {

@@ -76,6 +76,13 @@ data class ReleaseKiteConfig(
      * 放在末尾以保持既有位置参数构造调用源码兼容。
      */
     val adaptiveSegmentsUnmeteredOnly: Boolean = true,
+    /**
+     * 0.7.0 安装器路径：默认 [UpdateInstallMode.LEGACY_INTENT]（兼容旧系统安装 Intent）；
+     * 设为 [UpdateInstallMode.PACKAGE_INSTALLER] 可通过 PackageInstaller 状态回调细分
+     * 用户取消/Play Protect 拦截/失败/成功（需 Android 8+ 安装未知应用授权）。
+     * 放在末尾以保持既有位置参数构造调用源码兼容。
+     */
+    val installMode: UpdateInstallMode = UpdateInstallMode.LEGACY_INTENT,
 ) {
 
     init {

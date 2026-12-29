@@ -105,7 +105,13 @@ sealed interface UpdatePhase {
      * Launched 只代表 Intent 已发出；本状态由 [UpdateManager.onAppResumed] /
      * 冷启动时的 versionCode 比对得出，用于把「安装没成功」暴露给宿主 UI。
      */
-    data class InstallNotCompleted(val info: UpdateInfo) : UpdatePhase
+    data class InstallNotCompleted(
+        val info: UpdateInfo,
+        /** 0.7.0 安装结果细分；旧版无法判定时为 UNKNOWN。 */
+        val reason: InstallOutcomeKind = InstallOutcomeKind.UNKNOWN,
+        /** 系统安装器/Play Protect 返回的诊断文本（可能为空）。 */
+        val detail: String? = null,
+    ) : UpdatePhase
 
     data class CheckFailed(val trigger: UpdateTrigger, val failure: UpdateFailure) : UpdatePhase
 
@@ -134,3 +140,33 @@ data class UpdateUiState(
     /** 强制更新失败后是否允许暂时退出。 */
     val forcedEscapeAllowed: Boolean = false,
 )
+
+/**
+ * 宿主可观测事件（0.7.0）：`UpdateManager.events` 以 SharedFlow 广播，best-effort、不阻塞状态机。
+ */
+sealed interface UpdateEvent {
+    /** 检查完成；成功时 info 非空，失败时 failure 非空。 */
+    data class CheckCompleted(
+        val trigger: UpdateTrigger,
+        val info: UpdateInfo?,
+        val failure: UpdateFailure?,
+    ) : UpdateEvent
+
+    /** 用户/宿主发起下载，进入下载态。 */
+    data class DownloadStarted(val info: UpdateInfo) : UpdateEvent
+
+    /** 下载且校验通过、待安装记录已落库。 */
+    data class DownloadCompleted(val info: UpdateInfo, val apkPath: String?) : UpdateEvent
+
+    /** 下载失败（含校验/落库失败分类）。 */
+    data class DownloadFailed(val info: UpdateInfo, val failure: UpdateFailure) : UpdateEvent
+
+    /** 已向系统安装器发起安装（Intent 已发出或 PackageInstaller 会话已提交）。 */
+    data class InstallStarted(val info: UpdateInfo) : UpdateEvent
+
+    /** 安装流程得到结果（细分成功/用户取消/Play Protect 拦截/失败/未知）。 */
+    data class InstallFinished(
+        val versionName: String,
+        val outcome: InstallOutcome,
+    ) : UpdateEvent
+}

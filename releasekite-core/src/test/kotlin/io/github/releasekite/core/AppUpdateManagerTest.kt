@@ -13,7 +13,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -92,6 +94,11 @@ class AppUpdateManagerTest {
         override var installerLaunchedVersion: String? = null
         override var installerLaunchedVersionCode: Long? = null
         override var consumedWorkId: String? = null
+        private var outcome: InstallOutcome? = null
+        override fun pendingInstallOutcome(): InstallOutcome? = outcome
+        override fun savePendingInstallOutcome(outcome: InstallOutcome?) {
+            this.outcome = outcome
+        }
     }
 
     private class FakeSource(
@@ -172,11 +179,17 @@ class AppUpdateManagerTest {
         var installed: File? = null
         var installCalls: Int = 0
         var permissionSettingsOpened: Boolean = false
+        var installedVersionName: String? = null
         override fun canInstallPackages(): Boolean = canInstall
         override suspend fun install(apk: File): InstallResult {
             installCalls++
             installed = apk
             return result
+        }
+
+        override suspend fun install(apk: File, versionName: String): InstallResult {
+            installedVersionName = versionName
+            return install(apk)
         }
 
         override fun openInstallPermissionSettings() {
@@ -1149,6 +1162,7 @@ class AppUpdateManagerTest {
 
         manager.onAppResumed()
         advanceUntilIdle()
+        assertEquals("0.1.7", installer.installedVersionName)
         assertEquals("0.1.7", store.installerLaunchedVersion)
         assertEquals(1L, store.installerLaunchedVersionCode)
         assertTrue(manager.state.value.phase is UpdatePhase.Idle)
@@ -1941,5 +1955,114 @@ class AppUpdateManagerTest {
         scheduler.emit(DownloadWorkState(workId = "new", status = DownloadWorkState.Status.RUNNING))
         runCurrent()
         assertTrue(manager.state.value.phase is UpdatePhase.Downloading)
+    }
+
+    @Test
+    fun consumeInstallOutcomeCancelledShowsReasonAndEmitsEvent() = runTest {
+        val store = FakeStore().apply {
+            cached = info("0.1.7")
+            installerLaunchedVersion = "0.1.7"
+            installerLaunchedVersionCode = 1L
+            savePendingInstallOutcome(InstallOutcome("0.1.7", InstallOutcomeKind.CANCELLED, "user aborted"))
+        }
+        val manager = manager(scope = testScope(this), store = store)
+        val events = mutableListOf<UpdateEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { manager.events.collect { events += it } }
+        runCurrent()
+
+        manager.onAppResumed()
+        advanceUntilIdle()
+
+        val phase = manager.state.value.phase as UpdatePhase.InstallNotCompleted
+        assertEquals("0.1.7", phase.info.versionName)
+        assertEquals(InstallOutcomeKind.CANCELLED, phase.reason)
+        assertEquals("user aborted", phase.detail)
+        assertTrue(
+            "应发出 InstallFinished(CANCELLED)：$events",
+            events.any {
+                it is UpdateEvent.InstallFinished &&
+                    it.versionName == "0.1.7" &&
+                    it.outcome.kind == InstallOutcomeKind.CANCELLED
+            },
+        )
+        // 未确认前保留结果，进程重启后仍可解释原因。
+        assertEquals(InstallOutcomeKind.CANCELLED, store.pendingInstallOutcome()?.kind)
+
+        manager.dismiss()
+        advanceUntilIdle()
+        assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+        assertNull(store.pendingInstallOutcome())
+        assertNull(store.installerLaunchedVersion)
+    }
+
+    @Test
+    fun consumeInstallOutcomeBlockedSurvivesOnAppEntered() = runTest {
+        val store = FakeStore().apply {
+            cached = info("0.1.7")
+            installerLaunchedVersion = "0.1.7"
+            savePendingInstallOutcome(InstallOutcome("0.1.7", InstallOutcomeKind.BLOCKED, "play protect"))
+        }
+        val manager = manager(scope = testScope(this), store = store)
+
+        manager.onAppEntered()
+        advanceUntilIdle()
+
+        val phase = manager.state.value.phase as UpdatePhase.InstallNotCompleted
+        assertEquals(InstallOutcomeKind.BLOCKED, phase.reason)
+        assertEquals("play protect", phase.detail)
+    }
+
+    @Test
+    fun consumeInstallSuccessClearsMarkersAndEmitsFinished() = runTest {
+        val store = FakeStore().apply {
+            cached = info("0.1.7")
+            installerLaunchedVersion = "0.1.7"
+            installerLaunchedVersionCode = 1L
+            savePendingInstallOutcome(InstallOutcome("0.1.7", InstallOutcomeKind.SUCCESS))
+        }
+        val manager = manager(scope = testScope(this), store = store, currentVersionName = "0.1.7")
+        val events = mutableListOf<UpdateEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { manager.events.collect { events += it } }
+        runCurrent()
+
+        manager.onAppResumed()
+        advanceUntilIdle()
+
+        assertNull(store.installerLaunchedVersion)
+        assertNull(store.installerLaunchedVersionCode)
+        assertNull(store.pendingInstallOutcome())
+        assertEquals(1_700_000_000_000L, store.lastSuccessAtMillis)
+        assertTrue(
+            "应发出 InstallFinished(SUCCESS)：$events",
+            events.any {
+                it is UpdateEvent.InstallFinished && it.outcome.kind == InstallOutcomeKind.SUCCESS
+            },
+        )
+    }
+
+    @Test
+    fun checkAndDownloadEmitHostObservableEvents() = runTest {
+        val scheduler = FakeScheduler()
+        val manager = manager(
+            scope = testScope(this),
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            scheduler = scheduler,
+        )
+        val events = mutableListOf<UpdateEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { manager.events.collect { events += it } }
+        runCurrent()
+
+        manager.onAppEntered()
+        advanceUntilIdle()
+        assertTrue(
+            "检查完成应发出 CheckCompleted：$events",
+            events.any { it is UpdateEvent.CheckCompleted && it.info?.versionName == "0.1.7" },
+        )
+        manager.startDownload()
+        runCurrent()
+        assertTrue(
+            "开始下载应发出 DownloadStarted：$events",
+            events.any { it is UpdateEvent.DownloadStarted && it.info.versionName == "0.1.7" },
+        )
     }
 }

@@ -20,6 +20,9 @@
     <string name="releasekite_row_verifying">正在校验安装包…</string>
     <string name="releasekite_row_permission">等待安装权限</string>
     <string name="releasekite_row_install_not_completed">安装未完成</string>
+    <string name="releasekite_row_install_cancelled">安装已取消</string>
+    <string name="releasekite_row_install_blocked">安装被系统拦截</string>
+    <string name="releasekite_row_install_failed">安装失败</string>
     <string name="releasekite_row_check_failed">检查失败，点击重试</string>
     <string name="releasekite_row_download_failed">下载失败，点击重试</string>
 
@@ -74,6 +77,9 @@
     <string name="releasekite_dialog_verifying_hint">校验通过后将自动打开系统安装界面</string>
     <string name="releasekite_dialog_permission_message">系统需要你允许安装未知应用，才能完成更新。授权后返回应用会自动继续安装。</string>
     <string name="releasekite_dialog_install_not_completed_message">从安装界面返回后未检测到新版本。若系统提示「扫描应用」，请重新更新并在安装页选择「仍要安装 / 继续安装」，不要选择「扫描应用」，否则可能被 Play Protect 拦截。</string>
+    <string name="releasekite_dialog_install_cancelled_message">已取消安装，更新未完成。准备好后可重新更新。</string>
+    <string name="releasekite_dialog_install_blocked_message">系统拦截了本次安装（例如 Play Protect）。请重新更新并在安装页选择「仍要安装 / 继续安装」，不要选择「扫描应用」。</string>
+    <string name="releasekite_dialog_install_failed_message">安装失败。可重新更新，或查看系统安装器提示了解详情。</string>
     <string name="releasekite_dialog_got_it">知道了</string>
 
     <!-- ===== 失败原因（15 种 UpdateFailure，Http 拆两条） ===== -->

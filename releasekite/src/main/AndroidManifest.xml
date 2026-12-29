@@ -42,6 +42,24 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/releasekite_file_paths" />
         </provider>
+
+        <!-- 0.7.0：PackageInstaller 会话结果回调（仅显式 PendingIntent 触发）。 -->
+        <receiver
+            android:name="io.github.releasekite.internal.InstallResultReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="io.github.releasekite.action.INSTALL_STATUS" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 0.7.0：应用覆盖安装完成后记录成功结果（系统广播）。 -->
+        <receiver
+            android:name="io.github.releasekite.internal.PackageReplacedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

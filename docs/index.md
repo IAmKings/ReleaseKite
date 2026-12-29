@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.6.1 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.7.0 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -62,6 +62,12 @@
 
 </div>
 
+## 0.7.0 亮点
+
+- 安装结果细分：区分成功、用户取消、Play Protect/系统拦截、失败与未知，Compose 中英文文案同步。
+- 可选 `PackageInstaller` 会话路径与 `MY_PACKAGE_REPLACED` 完成记录；默认系统安装 Intent 行为不变。
+- `UpdateManager.events` 宿主事件流与自定义 `UpdateInstaller` 注入，提供 Play In-App Updates / 无安装权限指南。
+
 ## 0.6.1 亮点
 
 - 通知栏与设置行同步展示下载速度/ETA，未知 ETA 只显示速度。
@@ -102,7 +108,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.6.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.7.0")
 ```
 
 ```kotlin

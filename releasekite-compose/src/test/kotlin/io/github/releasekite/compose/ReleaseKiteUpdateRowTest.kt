@@ -1,11 +1,13 @@
 package io.github.releasekite.compose
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import io.github.releasekite.core.InstallOutcomeKind
 import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.UpdatePhase
 import io.github.releasekite.core.UpdateTrigger
@@ -112,6 +114,34 @@ class ReleaseKiteUpdateRowTest {
             ),
         )
         composeRule.onNodeWithText("Downloading 50% · 2.0 MB/s").assertExists()
+    }
+
+    @Test
+    fun installNotCompletedReasonsShowDistinctRowTexts() {
+        composeRule.setContent {
+            MaterialTheme {
+                Column {
+                    listOf(
+                        InstallOutcomeKind.CANCELLED,
+                        InstallOutcomeKind.BLOCKED,
+                        InstallOutcomeKind.FAILED,
+                        InstallOutcomeKind.UNKNOWN,
+                    ).forEach { reason ->
+                        ReleaseKiteUpdateRow(
+                            state = ReleaseKiteTestData.state(
+                                UpdatePhase.InstallNotCompleted(ReleaseKiteTestData.info(), reason),
+                            ),
+                            onClick = {},
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Installation cancelled").assertExists()
+        composeRule.onNodeWithText("Installation blocked by system").assertExists()
+        composeRule.onNodeWithText("Installation failed").assertExists()
+        composeRule.onNodeWithText("Installation not completed").assertExists()
     }
 
     @Test

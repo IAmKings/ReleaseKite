@@ -44,21 +44,21 @@ UI 模块不持有业务状态（只消费 `StateFlow` 并回调 manager 方法�
 |---|---|
 | `Version.kt` | `SemanticVersion` / `parseVersion` / `isNewerVersion`（含预发布排序） |
 | `ReleaseKiteConfig.kt` | `ReleaseKiteConfig`（含派生属性 `sanitizedDownloadFilePrefix`）与 `UpdateDefaults` 常量 |
-| `UpdateModels.kt` | `UpdateInfo`、`UpdateFailure`、`UpdateException`、`UpdatePhase`、`UpdateUiState`、`UpdateChannel`、`UpdateTrigger` |
+| `UpdateModels.kt` | `UpdateInfo`、`UpdateFailure`、`UpdateException`、`UpdatePhase`、`UpdateUiState`、`UpdateChannel`、`UpdateTrigger`、`UpdateEvent`（0.7.0 宿主事件） |
 | `UpdateMeta.kt` | `UpdateMeta` / `UpdateMetaParser`（`-update.json` schema 1：灰度比例、强制下限） |
 | `GitHubReleaseParser.kt` | GitHub Release JSON → `UpdateInfo`；`plainTextFromMarkdown`；`.sha256` 文本解析 |
 | `UpdateSource.kt` | `UpdateSource` 接口 + `GitHubUpdateSource`（stable/beta 查询、元数据拉取与镜像回退） |
 | `UpdateDownloader.kt` | `UpdateDownloader` 接口 + `HttpUpdateDownloader`（白名单/重定向/镜像/续传/可选单链接多分片/SHA-256） |
 | `AdaptiveSegmentPolicy.kt` | 0.6.0 自适应分片策略：非计量网络 · 文件大小分档 · 下行带宽估计 · 显式配置优先 |
-| `UpdateStore.kt` | `UpdateStore` 接口 + `InMemoryUpdateStore`（节流、缓存、dismiss、通道、安装记录） |
+| `UpdateStore.kt` | `UpdateStore` 接口 + `InMemoryUpdateStore`（节流、缓存、dismiss、通道、安装记录、安装结果持久化） |
 | `UpdatePolicy.kt` | 冷启动决策纯函数（节流、缓存、强制优先、自动检查开关） |
 | `UpdateRollout.kt` | 灰度分桶 `cohort` / `isEligible`、强制判定 `isForced` |
 | `UpdateRoutes.kt` | `RouteHealth` + `UpdateRouteSelector`（直连/镜像线路排序、冷却、记录） |
 | `UpdateSchedule.kt` | `DownloadRequest`、`DownloadWorkState`、`UpdateDownloadScheduler` 接口 |
-| `UpdateInstaller.kt` | `InstallResult`、`UpdateInstaller`、`ApkValidator` 接口 |
+| `UpdateInstaller.kt` | `InstallResult`、`UpdateInstallMode`、`InstallOutcome`/`Kind`、`UpdateInstaller`、`ApkValidator` 接口 |
 | `UpdateNotifier.kt` | 通知接口（渠道准备、完成通知、取消完成通知） |
 | `UpdateEnvironment.kt` | 平台环境抽象（工作目录、当前版本、前后台、日志） |
-| `UpdateManager.kt` | 状态机与编排：检查、下载、校验、安装、缓存策略、代际/看门狗 |
+| `UpdateManager.kt` | 状态机与编排：检查、下载、校验、安装结果消费、宿主事件流、缓存策略、代际/看门狗 |
 | `UpdateDeliveryGuard.kt` | 下载结果交付守卫：有界退休 `workId`、强类型 `DeliveryToken` 窗口、`markDelivered`/`confirmDelivery`/`revokeDelivery`（0.5.1） |
 
 `internal/` 下的网络 IO 辅助（如 `HttpIo.kt`）不属于公开 API，接入方不应依赖。
@@ -78,6 +78,11 @@ UI 模块不持有业务状态（只消费 `StateFlow` 并回调 manager 方法�
 | `UpdateStore` | `SharedPrefsUpdateStore` | `InMemoryUpdateStore` |
 | `UpdateNotifier` | `AndroidUpdateNotifier` | fake notifier |
 | `UpdateEnvironment` | `AndroidUpdateEnvironment` | fake environment |
+
+0.7.0 Android 安装结果接收器：`InstallResultReceiver`（PackageInstaller 状态广播，映射为
+`InstallOutcomeKind` 并写入 `SharedPrefsUpdateStore`）、`PackageReplacedReceiver`
+（`MY_PACKAGE_REPLACED` 记录 `SUCCESS`）；均 `exported=false`。`UpdateManager.events` 是
+`MutableSharedFlow(extraBufferCapacity=32)`，事件发射放进 `Effects`，不阻塞状态机。
 
 可注入的底层细节：`GitHubUpdateSource(openConnection = ...)`、
 `HttpUpdateDownloader(openConnection/freeBytes/mirrorPrefixes/testAllowedHosts/nowMillis/isUnmeteredNetwork/throughputHintBytesPerSecond)`、
@@ -206,7 +211,7 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
 | `ReleaseKiteDownloadWorker` | WorkManager 线程 | 后台下载，结果写 Worker output |
 | Worker 进度采样 | 协程 ticker（1s） | 单调时钟估算 `bytesPerSecond`/`etaSeconds` 并写入 progress Data；通知栏与 Compose 展示 |
 | `UpdateDownloadScheduler.observe()` | WorkManager `getWorkInfosForUniqueWorkFlow` | 以 `WorkInfo` 为唯一持久化状态源 |
-| `UpdateInstaller.install()` | 实现内部切 Main | `startActivity` 必须在主线程 |
+| `UpdateInstaller.install()` | 实现内部切 Main/IO | `LEGACY_INTENT` 的 `startActivity` 在主线程；`PACKAGE_INSTALLER` 的会话写入在 IO；状态回调由 `InstallResultReceiver`/`PackageReplacedReceiver` 写 store，Manager 回前台/冷启动消费 |
 | `UpdateNotifier` | 主线程（`NotificationManager` 可在任意线程，但保持主线程调用） | 通知渠道/进度/完成 |
 | UI（Compose） | Main | `collectAsState()` 订阅 `StateFlow`，回调 manager 方法 |
 
@@ -232,12 +237,12 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 228 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 242 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
    Host 生命周期/多分片下载/取消断连（含建连、响应头与源 body）/并发 Mock 服务端/单入口
    reducer/ETag 条件请求与 304 元数据刷新/ETag 仅首跳与缓存接受后提交/交付守卫与迟到 workId
    隔离/待安装恢复与安装器挂起窗口 token 复验/下载速度与 ETA 采样/自适应分片策略等），当前总计
-   **322**（core 185 / Android 53 / Compose 84）。
+   **336**（core 190 / Android 58 / Compose 88）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/

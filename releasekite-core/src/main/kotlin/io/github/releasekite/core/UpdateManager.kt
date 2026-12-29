@@ -8,8 +8,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -68,6 +71,14 @@ class UpdateManager(
         UpdateUiState(currentVersionName = environment.currentVersionName),
     )
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
+
+    private val _events = MutableSharedFlow<UpdateEvent>(extraBufferCapacity = 32)
+
+    /**
+     * 0.7.0 宿主可观测事件流（best-effort、不阻塞状态机；慢消费者可能丢事件）。
+     * 覆盖检查完成、下载开始/完成/失败、安装开始与安装结果细分。
+     */
+    val events: SharedFlow<UpdateEvent> = _events.asSharedFlow()
 
     private val entered = AtomicBoolean(false)
     /** 安装流程防重入（5f598bb）：并发 onResume/成功回调只允许一次拉起安装器。 */
@@ -196,6 +207,7 @@ class UpdateManager(
             val info: UpdateInfo,
             val deliveryToken: DeliveryToken,
         ) : Event
+        data object ConsumeInstallOutcome : Event
         data class RouteHealthLoaded(val routeHealth: Map<String, RouteHealth>) : Event
         data object Dismiss : Event
         data object Retry : Event
@@ -234,6 +246,7 @@ class UpdateManager(
         val installerLaunchedVersion: String?,
         val installerLaunchedVersionCode: Long?,
         val consumedWorkId: String?,
+        val pendingInstallOutcome: InstallOutcome?,
     )
 
     private sealed interface InstallPendingPlan {
@@ -274,7 +287,8 @@ class UpdateManager(
         val needsCachedInfo = event is Event.WorkState ||
             event is Event.CheckCompleted ||
             event is Event.PrepareInstallPending ||
-            event is Event.ResolveInstallerOutcome
+            event is Event.ResolveInstallerOutcome ||
+            event is Event.ConsumeInstallOutcome
         return StoreSnapshot(
             autoCheckEnabled = store.autoCheckEnabled,
             channel = store.channel,
@@ -288,6 +302,11 @@ class UpdateManager(
             installerLaunchedVersion = store.installerLaunchedVersion,
             installerLaunchedVersionCode = store.installerLaunchedVersionCode,
             consumedWorkId = store.consumedWorkId,
+            pendingInstallOutcome = if (event is Event.ConsumeInstallOutcome) {
+                store.pendingInstallOutcome()
+            } else {
+                null
+            },
         )
     }
 
@@ -316,10 +335,11 @@ class UpdateManager(
         }
 
         Event.ResolveInstallerOutcome -> return reduceResolveInstallerOutcome(effects, snapshot)
+        Event.ConsumeInstallOutcome -> return consumeInstallOutcome(effects, snapshot)
         Event.IsDownloadInProgress -> return isDownloadInProgressPhase(_state.value.phase)
 
-        is Event.StartCheck -> startCheckInternal(event.trigger, snapshot)
-        Event.CheckNow -> checkNowInternal(snapshot)
+        is Event.StartCheck -> startCheckInternal(event.trigger, snapshot, effects)
+        Event.CheckNow -> checkNowInternal(snapshot, effects)
 
         is Event.SetAutoCheckEnabled -> {
             effects.add { store.autoCheckEnabled = event.enabled }
@@ -404,6 +424,7 @@ class UpdateManager(
                         store.lastAttemptAtMillis = nowAttempt
                         store.saveCached(info)
                     }
+                    effects.add { _events.tryEmit(UpdateEvent.CheckCompleted(event.trigger, info, null)) }
                     // 新检查结果代表新一轮更新：清空上一次强制更新的失败计数。
                     downloadFailureCount = 0
                     val newer = isNewerVersion(info.versionName, environment.currentVersionName)
@@ -441,6 +462,7 @@ class UpdateManager(
                         store.lastAttemptAtMillis = attemptNow
                         if (failure == UpdateFailure.NoRelease) store.clearCache()
                     }
+                    effects.add { _events.tryEmit(UpdateEvent.CheckCompleted(event.trigger, null, failure)) }
                     // NoRelease 的 clearCache 已在副作用中排队；本次 fallback 读取必须按清空后处理。
                     val fallbackCached = if (event.trigger == UpdateTrigger.AUTO &&
                         failure != UpdateFailure.NoRelease
@@ -626,6 +648,7 @@ class UpdateManager(
         is Event.InstallerLaunched -> {
             if (!completeDelivery(event.deliveryToken)) return null
             clearPendingInstall(effects)
+            effects.add { _events.tryEmit(UpdateEvent.InstallStarted(event.info)) }
             _state.update { it.copy(phase = UpdatePhase.Idle) }
         }
 
@@ -697,6 +720,8 @@ class UpdateManager(
     fun onAppEntered() {
         if (!entered.compareAndSet(false, true)) return
         scope.launch {
+            // 平台安装器/重装广播留下的细分结果优先消费；非成功结果直接接管 UI。
+            if (dispatch(Event.ConsumeInstallOutcome) as Boolean) return@launch
             // 上次拉起安装器后未完成（取消/被 Play Protect 拦截）：先提示，避免冷启动检查覆盖。
             if (dispatch(Event.ResolveInstallerOutcome) as Boolean) return@launch
             // 后台下载已完成但尚未安装：先处理安装，再做常规检查。
@@ -730,17 +755,18 @@ class UpdateManager(
         dispatch(Event.CheckNow)
     }
 
-    private fun checkNowInternal(snapshot: StoreSnapshot) {
+    private fun checkNowInternal(snapshot: StoreSnapshot, effects: Effects) {
         if (!isDownloadInProgressPhase(_state.value.phase)) {
-            startCheckInternal(UpdateTrigger.MANUAL, snapshot)
+            startCheckInternal(UpdateTrigger.MANUAL, snapshot, effects)
         }
     }
 
     /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
-    private fun startCheckInternal(trigger: UpdateTrigger, snapshot: StoreSnapshot) {
+    private fun startCheckInternal(trigger: UpdateTrigger, snapshot: StoreSnapshot, effects: Effects) {
         val id = ++taskId
         // 用 store 快照通道而不是尚未被 Init 事件同步的 UI state（冷启动立即 checkNow）。
         val channel = snapshot.channel
+        effects.add { store.savePendingInstallOutcome(null) }
         checkJob?.cancel()
         _state.update { it.copy(phase = UpdatePhase.Checking(trigger)) }
         checkJob = scope.launch {
@@ -778,6 +804,7 @@ class UpdateManager(
         deliveryGuard.retireWorkId(activeDownloadWorkId)
         deliveryGuard.revokeDelivery()
         effects.add { notifier.prepare() }
+        effects.add { store.savePendingInstallOutcome(null) }
         clearPendingInstall(effects)
         effects.add {
             store.installerLaunchedVersion = null
@@ -794,6 +821,7 @@ class UpdateManager(
                 forcedEscapeAllowed = false,
             )
         }
+        effects.add { _events.tryEmit(UpdateEvent.DownloadStarted(info)) }
         val generation = ++downloadGeneration
         // 进入下载态立即武装启动看门狗（不能等 WAITING 回调，异步入队失败时也要能恢复）。
         armDownloadWatchdog(info, workId = null, generation = generation)
@@ -1031,6 +1059,7 @@ class UpdateManager(
             dispatch(Event.DownloadStoreFailed(verify.info, verify.deliveryToken))
             return
         }
+        _events.tryEmit(UpdateEvent.DownloadCompleted(verify.info, file.absolutePath))
         if (environment.isAppForeground) {
             if (installInProgress.compareAndSet(false, true)) {
                 try {
@@ -1202,7 +1231,7 @@ class UpdateManager(
         // 启动前复验：校验/落库与真正拉起安装器之间可能已切通道、开始新下载或失败。
         if (!isDeliveryCurrent(deliveryToken)) return
         // 与源不同：Main 线程切换由 UpdateInstaller 实现负责（契约 §1.9）。
-        val result = installer.install(file)
+        val result = installer.install(file, info.versionName)
         // install() 是唯一挂起点；返回后再次复验 token，旧交付不得写安装器标记或派发结果。
         if (!isDeliveryCurrent(deliveryToken)) return
         // 结果处理不持锁落盘（标记 commit 在锁外，避免 UI 线程等锁）。
@@ -1346,6 +1375,7 @@ class UpdateManager(
             refreshRouteHealthFromStore(effects)
             return
         }
+        effects.add { _events.tryEmit(UpdateEvent.DownloadFailed(info, failure)) }
         val forced = activeForced ||
             (_state.value.phase as? UpdatePhase.DownloadFailed)?.forced == true
         val failures = ++downloadFailureCount
@@ -1396,10 +1426,11 @@ class UpdateManager(
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
 
             is UpdatePhase.InstallNotCompleted -> {
-                // 用户已确认提示：清理标记，避免每次回前台重复弹出。
+                // 用户已确认提示：清理标记与待消费结果，避免每次回前台重复弹出。
                 effects.add {
                     store.installerLaunchedVersion = null
                     store.installerLaunchedVersionCode = null
+                    store.savePendingInstallOutcome(null)
                 }
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
             }
@@ -1414,10 +1445,10 @@ class UpdateManager(
 
     private fun reduceRetry(effects: Effects, snapshot: StoreSnapshot) {
         when (val phase = _state.value.phase) {
-            is UpdatePhase.CheckFailed -> checkNowInternal(snapshot)
+            is UpdatePhase.CheckFailed -> checkNowInternal(snapshot, effects)
             is UpdatePhase.DownloadFailed -> {
                 if (phase.failure == UpdateFailure.ReleaseUnavailable) {
-                    checkNowInternal(snapshot)
+                    checkNowInternal(snapshot, effects)
                     return
                 }
                 _state.update {
@@ -1437,11 +1468,61 @@ class UpdateManager(
     }
 
     /**
+     * 0.7.0 消费平台安装器（PackageInstaller 状态回调 / MY_PACKAGE_REPLACED）留下的结果。
+     *
+     * - 成功（或目标版本已安装）：清理标记/结果并发出 InstallFinished(SUCCESS)，返回 false 允许继续冷启动检查；
+     * - 取消/Play Protect 拦截/失败/未知：进入带原因的 [UpdatePhase.InstallNotCompleted]，
+     *   保留待消费结果以便进程重启后仍能解释原因，dismiss 或开始新检查/下载时清除。
+     *
+     * @return true 表示已接管 UI（非成功结果），调用方不得覆盖该状态。
+     */
+    private fun consumeInstallOutcome(effects: Effects, snapshot: StoreSnapshot): Boolean {
+        val raw = snapshot.pendingInstallOutcome ?: return false
+        val version = raw.versionName.ifBlank {
+            snapshot.installerLaunchedVersion ?: snapshot.downloadedVersion.orEmpty()
+        }
+        if (version.isBlank()) {
+            effects.add { store.savePendingInstallOutcome(null) }
+            return false
+        }
+        val outcome = raw.copy(versionName = version)
+        val installed = outcome.kind == InstallOutcomeKind.SUCCESS ||
+            !isNewerVersion(version, environment.currentVersionName)
+        if (installed) {
+            effects.add {
+                store.savePendingInstallOutcome(null)
+                store.installerLaunchedVersion = null
+                store.installerLaunchedVersionCode = null
+                store.lastSuccessAtMillis = clock()
+            }
+            effects.add {
+                _events.tryEmit(
+                    UpdateEvent.InstallFinished(version, outcome.copy(kind = InstallOutcomeKind.SUCCESS)),
+                )
+            }
+            return false
+        }
+        val info = snapshot.cachedInfo?.takeIf { it.versionName == version }
+            ?: syntheticInfo(version)
+        _state.update {
+            it.copy(
+                phase = UpdatePhase.InstallNotCompleted(
+                    info = info,
+                    reason = outcome.kind,
+                    detail = outcome.message,
+                ),
+            )
+        }
+        effects.add { _events.tryEmit(UpdateEvent.InstallFinished(version, outcome)) }
+        return true
+    }
+
+    /**
      * 比对「拉起安装器时的 versionCode」与当前 versionCode，判定上次安装是否真正完成。
      *
-     * Launched 只代表 Intent 已发出，无法区分「安装成功 / 用户取消 / 被 Play Protect 拦截」。
-     * versionCode 变化视为安装成功（清理标记并记一次成功）；未变化则进入
-     * [UpdatePhase.InstallNotCompleted]，让宿主 UI 能解释「为什么还是旧版本」。
+     * Launched 只代表 Intent 已发出；旧系统安装 Intent 无法拿到取消/拦截细分原因，
+     * versionCode 未变化时以 UNKNOWN 进入 [UpdatePhase.InstallNotCompleted]。
+     * PackageInstaller 路径的细分结果优先由 [consumeInstallOutcome] 消费。
      *
      * @return true 表示已展示 [UpdatePhase.InstallNotCompleted]（调用方不应再覆盖该状态）。
      */
@@ -1454,11 +1535,29 @@ class UpdateManager(
                 store.installerLaunchedVersionCode = null
                 store.lastSuccessAtMillis = clock()
             }
+            effects.add {
+                _events.tryEmit(
+                    UpdateEvent.InstallFinished(
+                        launchedVersion,
+                        InstallOutcome(launchedVersion, InstallOutcomeKind.SUCCESS),
+                    ),
+                )
+            }
             return false
         }
         val info = snapshot.cachedInfo?.takeIf { it.versionName == launchedVersion }
             ?: syntheticInfo(launchedVersion)
-        _state.update { it.copy(phase = UpdatePhase.InstallNotCompleted(info)) }
+        _state.update {
+            it.copy(phase = UpdatePhase.InstallNotCompleted(info, reason = InstallOutcomeKind.UNKNOWN))
+        }
+        effects.add {
+            _events.tryEmit(
+                UpdateEvent.InstallFinished(
+                    launchedVersion,
+                    InstallOutcome(launchedVersion, InstallOutcomeKind.UNKNOWN),
+                ),
+            )
+        }
         return true
     }
 
@@ -1487,6 +1586,7 @@ class UpdateManager(
         }
         if (action.resolvePending) {
             scope.launch {
+                if (dispatch(Event.ConsumeInstallOutcome) as Boolean) return@launch
                 if (!(dispatch(Event.ResolveInstallerOutcome) as Boolean)) {
                     installPendingIfAny()
                 }

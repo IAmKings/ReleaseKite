@@ -2,6 +2,8 @@ package io.github.releasekite.internal
 
 import android.content.Context
 import android.content.SharedPreferences
+import io.github.releasekite.core.InstallOutcome
+import io.github.releasekite.core.InstallOutcomeKind
 import io.github.releasekite.core.RouteHealth
 import io.github.releasekite.core.UpdateChannel
 import io.github.releasekite.core.UpdateInfo
@@ -180,6 +182,38 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
             prefs.edit().putString(KEY_CONSUMED_WORK_ID, value).apply()
         }
 
+    override fun pendingInstallOutcome(): InstallOutcome? {
+        val version = prefs.getString(KEY_INSTALL_OUTCOME_VERSION, null)
+            ?.takeIf { it.isNotBlank() } ?: return null
+        val kind = runCatching {
+            InstallOutcomeKind.valueOf(prefs.getString(KEY_INSTALL_OUTCOME_KIND, null).orEmpty())
+        }.getOrDefault(InstallOutcomeKind.UNKNOWN)
+        return InstallOutcome(
+            versionName = version,
+            kind = kind,
+            message = prefs.getString(KEY_INSTALL_OUTCOME_MESSAGE, null),
+        )
+    }
+
+    override fun savePendingInstallOutcome(outcome: InstallOutcome?) {
+        if (outcome == null) {
+            prefs.edit()
+                .remove(KEY_INSTALL_OUTCOME_VERSION)
+                .remove(KEY_INSTALL_OUTCOME_KIND)
+                .remove(KEY_INSTALL_OUTCOME_MESSAGE)
+                .apply()
+            return
+        }
+        if (outcome.versionName.isBlank()) return
+        commitOrThrow(
+            prefs.edit()
+                .putString(KEY_INSTALL_OUTCOME_VERSION, outcome.versionName)
+                .putString(KEY_INSTALL_OUTCOME_KIND, outcome.kind.name)
+                .putString(KEY_INSTALL_OUTCOME_MESSAGE, outcome.message),
+            "install_outcome",
+        )
+    }
+
     override fun markInstallerLaunched(version: String, versionCode: Long) {
         commitOrThrow(
             prefs.edit()
@@ -309,6 +343,9 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
         const val KEY_INSTALLER_LAUNCHED_VERSION = "installer_launched_version"
         const val KEY_INSTALLER_LAUNCHED_VERSION_CODE = "installer_launched_version_code"
         const val KEY_CONSUMED_WORK_ID = "consumed_work_id"
+        const val KEY_INSTALL_OUTCOME_VERSION = "install_outcome_version"
+        const val KEY_INSTALL_OUTCOME_KIND = "install_outcome_kind"
+        const val KEY_INSTALL_OUTCOME_MESSAGE = "install_outcome_message"
         const val KEY_C_VERSION = "cached_version"
         const val KEY_C_TAG = "cached_tag"
         const val KEY_C_TITLE = "cached_title"
