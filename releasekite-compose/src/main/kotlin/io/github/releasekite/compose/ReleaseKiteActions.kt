@@ -15,4 +15,8 @@ data class ReleaseKiteActions(
     val onRetry: () -> Unit,
     /** 安装权限态「去设置」：跳系统「安装未知应用」页。 */
     val onOpenInstallSettings: () -> Unit,
+    /** 0.8.0：下载中「暂停」；默认 no-op，保持旧位置构造调用兼容。 */
+    val onPause: () -> Unit = {},
+    /** 0.8.0：暂停态「继续下载」；默认 no-op，保持旧位置构造调用兼容。 */
+    val onResume: () -> Unit = {},
 )

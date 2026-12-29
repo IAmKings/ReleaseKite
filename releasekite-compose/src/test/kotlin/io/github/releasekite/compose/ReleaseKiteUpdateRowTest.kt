@@ -145,6 +145,27 @@ class ReleaseKiteUpdateRowTest {
     }
 
     @Test
+    fun pausedDownloadingShowsPausedRowAndIsNotClickable() {
+        var clicks = 0
+        render(
+            UpdatePhase.Downloading(
+                ReleaseKiteTestData.info(),
+                35L * 1024 * 1024,
+                70L * 1024 * 1024,
+                bytesPerSecond = 2L * 1024 * 1024,
+                etaSeconds = 17L,
+                paused = true,
+            ),
+        ) { clicks++ }
+        composeRule.onNodeWithText("Download paused · 50%").assertExists()
+        composeRule.onNodeWithText("2.0 MB/s · ETA 17s").assertDoesNotExist()
+        composeRule.onNodeWithTag(ReleaseKiteTestTags.ROW).assertIsNotEnabled()
+        composeRule.onNodeWithTag(ReleaseKiteTestTags.ROW).performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, clicks)
+    }
+
+    @Test
     fun verifyingIsNotClickable() {
         render(UpdatePhase.Verifying(ReleaseKiteTestData.info()))
         composeRule.onNodeWithText("Verifying package…").assertExists()

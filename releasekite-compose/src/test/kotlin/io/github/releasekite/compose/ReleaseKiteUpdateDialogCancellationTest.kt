@@ -97,6 +97,13 @@ class ReleaseKiteUpdateDialogCancellationTest {
         70L * 1024 * 1024,
     )
 
+    private fun pausedDownloading() = UpdatePhase.Downloading(
+        ReleaseKiteTestData.info(),
+        35L * 1024 * 1024,
+        70L * 1024 * 1024,
+        paused = true,
+    )
+
     private fun forcedDownloadFailed(escapeAllowed: Boolean) = UpdatePhase.DownloadFailed(
         ReleaseKiteTestData.info(),
         UpdateFailure.Network,
@@ -110,6 +117,7 @@ class ReleaseKiteUpdateDialogCancellationTest {
     fun blockingPhasesDisableBackPressAndOutsideClick() {
         val blockingPhases = listOf(
             downloading(),
+            pausedDownloading(),
             UpdatePhase.Verifying(ReleaseKiteTestData.info()),
             UpdatePhase.Available(UpdateTrigger.MANUAL, ReleaseKiteTestData.info(), forced = true),
             forcedDownloadFailed(escapeAllowed = false),
@@ -169,6 +177,24 @@ class ReleaseKiteUpdateDialogCancellationTest {
         clickOutside()
         assertEquals(0, dismissals)
         assertTrue("下载中点击外部后弹窗应保持显示", latestDialog().isShowing)
+    }
+
+    @Test
+    fun pausedDownloadingBackPressDoesNotDismiss() {
+        render(pausedDownloading())
+        pressBack()
+        assertEquals(0, dismissals)
+        assertTrue("暂停态返回键后弹窗应保持显示", latestDialog().isShowing)
+        composeRule.onNodeWithTag(ReleaseKiteTestTags.RESUME).assertExists()
+    }
+
+    @Test
+    fun pausedDownloadingOutsideClickDoesNotDismiss() {
+        render(pausedDownloading())
+        clickOutside()
+        assertEquals(0, dismissals)
+        assertTrue("暂停态点击外部后弹窗应保持显示", latestDialog().isShowing)
+        composeRule.onNodeWithTag(ReleaseKiteTestTags.RESUME).assertExists()
     }
 
     @Test

@@ -24,4 +24,8 @@ internal object ReleaseKiteTestTags {
 
     /** 补充标记：「查看完整说明」入口（验证 LocalUriHandler 跳转接线）。 */
     const val VIEW_FULL = "releasekite_update_view_full"
+
+    /** 0.8.0 补充标记：下载暂停/继续按钮（便于宿主自动化与测试）。 */
+    const val PAUSE = "releasekite_update_pause"
+    const val RESUME = "releasekite_update_resume"
 }

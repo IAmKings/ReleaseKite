@@ -94,7 +94,7 @@ class ReleaseKiteUpdateDialogTest {
     }
 
     @Test
-    fun downloadingShowsProgressAndHidesActionButtons() {
+    fun downloadingShowsProgressAndPauseAction() {
         render(
             UpdatePhase.Downloading(
                 ReleaseKiteTestData.info(),
@@ -108,8 +108,51 @@ class ReleaseKiteUpdateDialogTest {
         composeRule.onNodeWithText("Preparing download…").assertExists()
         composeRule.onNodeWithText("The system installer opens automatically when the download completes")
             .assertExists()
+        composeRule.onNodeWithTag(ReleaseKiteTestTags.PAUSE).assertExists()
         composeRule.onNodeWithText("Update now").assertDoesNotExist()
         composeRule.onNodeWithText("Later").assertDoesNotExist()
+        composeRule.onNodeWithTag(ReleaseKiteTestTags.RESUME).assertDoesNotExist()
+    }
+
+    @Test
+    fun downloadingPauseButtonInvokesOnPauseCallback() {
+        var paused = 0
+        render(
+            UpdatePhase.Downloading(
+                ReleaseKiteTestData.info(),
+                35L * 1024 * 1024,
+                70L * 1024 * 1024,
+            ),
+            actions = ReleaseKiteTestData.noopActions().copy(onPause = { paused++ }),
+        )
+        composeRule.onNodeWithTag(ReleaseKiteTestTags.PAUSE).assertHasClickAction().performClick()
+        assertEquals(1, paused)
+    }
+
+    @Test
+    fun pausedDownloadingShowsPausedStateAndResumeCallback() {
+        var resumed = 0
+        render(
+            UpdatePhase.Downloading(
+                ReleaseKiteTestData.info(),
+                35L * 1024 * 1024,
+                70L * 1024 * 1024,
+                bytesPerSecond = 2L * 1024 * 1024,
+                etaSeconds = 17L,
+                paused = true,
+            ),
+            actions = ReleaseKiteTestData.noopActions().copy(onResume = { resumed++ }),
+        )
+        composeRule.onNodeWithText("Download paused").assertExists()
+        composeRule.onNodeWithText("50% · 35.0 MB / 70.0 MB").assertExists()
+        composeRule.onNodeWithContentDescription("Update download progress").assertExists()
+        composeRule.onNodeWithText("Download paused. Resume to continue where you left off.").assertExists()
+        composeRule.onNodeWithText("Preparing download…").assertDoesNotExist()
+        composeRule.onNodeWithText("The system installer opens automatically when the download completes")
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag(ReleaseKiteTestTags.PAUSE).assertDoesNotExist()
+        composeRule.onNodeWithTag(ReleaseKiteTestTags.RESUME).assertHasClickAction().performClick()
+        assertEquals(1, resumed)
     }
 
     @Test

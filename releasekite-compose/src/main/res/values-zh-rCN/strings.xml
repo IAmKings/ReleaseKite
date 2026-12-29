@@ -17,6 +17,7 @@
     <string name="releasekite_row_downloading">正在下载 %1$d%%</string>
     <string name="releasekite_row_downloading_speed">正在下载 %1$d%% · %2$s</string>
     <string name="releasekite_row_downloading_speed_eta">正在下载 %1$d%% · %2$s · 剩余 %3$s</string>
+    <string name="releasekite_row_paused">下载已暂停 · %1$d%%</string>
     <string name="releasekite_row_verifying">正在校验安装包…</string>
     <string name="releasekite_row_permission">等待安装权限</string>
     <string name="releasekite_row_install_not_completed">安装未完成</string>
@@ -46,6 +47,7 @@
     <string name="releasekite_dialog_title_available">发现新版本</string>
     <string name="releasekite_dialog_title_forced">需要更新</string>
     <string name="releasekite_dialog_title_downloading">正在下载更新</string>
+    <string name="releasekite_dialog_title_paused">下载已暂停</string>
     <string name="releasekite_dialog_title_verifying">正在校验安装包</string>
     <string name="releasekite_dialog_title_failed">更新失败</string>
     <string name="releasekite_dialog_title_permission">需要安装权限</string>
@@ -64,6 +66,8 @@
     <string name="releasekite_dialog_retry">重试</string>
     <string name="releasekite_dialog_close">关闭</string>
     <string name="releasekite_dialog_cancel">取消</string>
+    <string name="releasekite_dialog_pause">暂停</string>
+    <string name="releasekite_dialog_resume">继续下载</string>
     <string name="releasekite_dialog_open_settings">去设置</string>
     <string name="releasekite_dialog_exit_temporarily">暂时退出</string>
 
@@ -72,6 +76,7 @@
     <string name="releasekite_dialog_progress_speed">%1$s · 剩余 %2$s</string>
     <string name="releasekite_dialog_size_unknown">未知大小</string>
     <string name="releasekite_dialog_preparing_download">正在准备下载…</string>
+    <string name="releasekite_dialog_paused_message">下载已暂停，继续后将从中断处恢复。</string>
     <string name="releasekite_dialog_downloading_hint">下载完成后将自动打开系统安装界面</string>
     <string name="releasekite_dialog_verifying_detail">正在校验安装包完整性与签名…</string>
     <string name="releasekite_dialog_verifying_hint">校验通过后将自动打开系统安装界面</string>

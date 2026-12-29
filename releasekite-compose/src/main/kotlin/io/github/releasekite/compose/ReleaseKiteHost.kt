@@ -128,6 +128,8 @@ fun ReleaseKiteHost(
                 onDismiss = manager::dismiss,
                 onRetry = manager::retry,
                 onOpenInstallSettings = manager::openInstallPermissionSettings,
+                onPause = manager::pauseDownload,
+                onResume = manager::resumeDownload,
             ),
             style = style,
         )

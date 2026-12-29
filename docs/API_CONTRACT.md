@@ -668,6 +668,8 @@ data class ReleaseKiteActions(
     val onDismiss: () -> Unit,
     val onRetry: () -> Unit,
     val onOpenInstallSettings: () -> Unit,
+    val onPause: () -> Unit = {},    // 0.8.0：下载中「暂停」
+    val onResume: () -> Unit = {},   // 0.8.0：暂停态「继续下载」
 )
 
 data class ReleaseKiteDialogStyle(
@@ -702,10 +704,11 @@ data class ReleaseKiteDialogStyle(
 @Composable fun ReleaseKiteSettingsSection(manager: UpdateManager, modifier: Modifier = Modifier)
 ```
 - 可见 phase 与取消规则、按钮、进度、失败文案、设置行状态与 ZhiBox `AppUpdateDialog.kt` 完全一致。
-- `ReleaseKiteHost` 负责 `onAppEntered`（每进程一次）、`onAppResumed`、前后台、通知权限请求；UI 只用 `stringResource`，资源前缀 `releasekite_`；0.6.1 起设置行下载态展示速度/ETA，弹窗下载态在无速度样本时展示准备提示、校验态展示完整性与签名说明；0.7.0 起 `InstallNotCompleted` 按 `reason`（取消/拦截/失败/未知）展示对应中英文文案，并在有 `detail` 时展示系统诊断文本。
+- `ReleaseKiteHost` 负责 `onAppEntered`（每进程一次）、`onAppResumed`、前后台、通知权限请求；UI 只用 `stringResource`，资源前缀 `releasekite_`；0.6.1 起设置行下载态展示速度/ETA，弹窗下载态在无速度样本时展示准备提示、校验态展示完整性与签名说明；0.7.0 起 `InstallNotCompleted` 按 `reason`（取消/拦截/失败/未知）展示对应中英文文案，并在有 `detail` 时展示系统诊断文本；0.8.0 起暂停态展示标题「Download paused / 下载已暂停」、暂停提示、进度与「Resume download / 继续下载」按钮，非暂停下载态提供「Pause / 暂停」按钮（`onPause`/`onResume` 默认 no-op，Host 自动接 Manager）；暂停态不可通过返回键/点外部关闭，设置行显示「Download paused · N% / 下载已暂停 · N%」。
 - 默认英文，`values-zh-rCN` 中文；失败原因全覆盖；`testTag` 字符串：
   `releasekite_update_dialog`、`releasekite_update_now`、`releasekite_update_later`、
-  `releasekite_update_retry`、`releasekite_update_settings`、`releasekite_update_row`。
+  `releasekite_update_retry`、`releasekite_update_settings`、`releasekite_update_row`；
+  0.8.0 补充 `releasekite_update_pause`、`releasekite_update_resume`（暂停/继续按钮）。
   这些 tag 值属于稳定契约（宿主自动化/截图走查可按字符串匹配）；但常量对象
   `io.github.releasekite.compose.ReleaseKiteTestTags` 是 **internal**，不是公开 API，
   宿主不要 import，需要时用字面量或在宿主测试中自建常量。

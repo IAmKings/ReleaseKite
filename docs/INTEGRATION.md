@@ -263,6 +263,11 @@ Button(onClick = { ReleaseKite.manager.checkNow() }) { Text("检查更新") }
 `ReleaseKiteSettingsSection(state = ..., onAutoCheckChange = ..., ...)` 自己接状态，
 再用 `ReleaseKiteActions` 组合 `ReleaseKiteUpdateDialog`。
 
+`ReleaseKiteHost` 在 0.8.0 起自动把暂停/继续按钮接到 `manager.pauseDownload()`/`resumeDownload()`；
+自绘弹窗时在 `ReleaseKiteActions` 传入 `onPause = ReleaseKite.manager::pauseDownload`、
+`onResume = ReleaseKite.manager::resumeDownload`（均有默认 no-op，旧调用无需改动）。暂停态不可通过
+返回键/点外部关闭；设置页更新行显示暂停进度百分比。
+
 ## 5. 通知权限（Android 13+）
 
 | 场景 | 行为 |

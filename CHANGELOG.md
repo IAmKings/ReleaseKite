@@ -7,6 +7,11 @@
 
 ### Added
 
+- 0.8.0 M3 Compose 下载控制：`ReleaseKiteActions` 末尾新增可选 `onPause`/`onResume`（默认 no-op，
+  旧位置构造兼容）；`ReleaseKiteHost` 接线 `manager.pauseDownload()/resumeDownload()`；下载弹窗新增
+  暂停按钮、暂停态标题/提示/继续下载按钮（不可通过返回键/点外部关闭）；设置行暂停态显示进度百分比；
+  中英文资源与可访问性文案同步（`releasekite_update_pause`/`releasekite_update_resume` testTag）。
+
 - 0.8.0 M2 全局限速：`ReleaseKiteConfig.downloadMaxBytesPerSecond`（默认 0 不限速、负数构造拒绝）；
   `DownloadRequest.maxBytesPerSecond` 与 Worker input `max_bytes_per_second`（缺省/负值回退 0）透传；
   core `TokenBucketRateLimiter`（1 秒容量突发、单调时钟、可取消 `delay` 等待）通过 `TransferThrottle`

@@ -2,6 +2,7 @@ package io.github.releasekite.compose
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -123,6 +124,47 @@ class ReleaseKiteUpdateDialogZhTest {
         composeRule.onNodeWithText("下载完成后将自动打开系统安装界面").assertExists()
         composeRule.onNodeWithTag(ReleaseKiteTestTags.UPDATE_NOW).assertDoesNotExist()
         composeRule.onNodeWithTag(ReleaseKiteTestTags.LATER).assertDoesNotExist()
+    }
+
+    @Test
+    fun pausedDownloadingShowsChinesePausedTextsAndResumeCallback() {
+        var resumed = 0
+        render(
+            UpdatePhase.Downloading(
+                ReleaseKiteTestData.info(),
+                35L * 1024 * 1024,
+                70L * 1024 * 1024,
+                paused = true,
+            ),
+            actions = ReleaseKiteTestData.noopActions().copy(onResume = { resumed++ }),
+        )
+        composeRule.onNodeWithText("下载已暂停").assertExists()
+        composeRule.onNodeWithText("50% · 35.0 MB / 70.0 MB").assertExists()
+        composeRule.onNodeWithText("下载已暂停，继续后将从中断处恢复。").assertExists()
+        composeRule.onNodeWithTag(ReleaseKiteTestTags.PAUSE).assertDoesNotExist()
+        composeRule.onNodeWithTag(ReleaseKiteTestTags.RESUME).assertHasClickAction().performClick()
+        assertEquals(1, resumed)
+    }
+
+    @Test
+    fun pausedDownloadingShowsChineseRowState() {
+        composeRule.setContent {
+            MaterialTheme {
+                ReleaseKiteUpdateRow(
+                    state = ReleaseKiteTestData.state(
+                        UpdatePhase.Downloading(
+                            ReleaseKiteTestData.info(),
+                            35L * 1024 * 1024,
+                            70L * 1024 * 1024,
+                            paused = true,
+                        ),
+                    ),
+                    onClick = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("下载已暂停 · 50%").assertExists()
     }
 
     @Test

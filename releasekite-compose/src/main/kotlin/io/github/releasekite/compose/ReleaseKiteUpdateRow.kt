@@ -140,23 +140,27 @@ private fun rowStatusText(phase: UpdatePhase, currentVersionName: String): Strin
 
     is UpdatePhase.Downloading -> {
         val percent = progressPercent(phase.downloadedBytes, phase.totalBytes)
-        val speed = if (phase.bytesPerSecond > 0L) formatSpeed(phase.bytesPerSecond) else null
-        val eta = formatEta(phase.etaSeconds)
-        when {
-            speed != null && eta != null -> stringResource(
-                R.string.releasekite_row_downloading_speed_eta,
-                percent,
-                speed,
-                eta,
-            )
+        if (phase.paused) {
+            stringResource(R.string.releasekite_row_paused, percent)
+        } else {
+            val speed = if (phase.bytesPerSecond > 0L) formatSpeed(phase.bytesPerSecond) else null
+            val eta = formatEta(phase.etaSeconds)
+            when {
+                speed != null && eta != null -> stringResource(
+                    R.string.releasekite_row_downloading_speed_eta,
+                    percent,
+                    speed,
+                    eta,
+                )
 
-            speed != null -> stringResource(
-                R.string.releasekite_row_downloading_speed,
-                percent,
-                speed,
-            )
+                speed != null -> stringResource(
+                    R.string.releasekite_row_downloading_speed,
+                    percent,
+                    speed,
+                )
 
-            else -> stringResource(R.string.releasekite_row_downloading, percent)
+                else -> stringResource(R.string.releasekite_row_downloading, percent)
+            }
         }
     }
 

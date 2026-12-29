@@ -13,7 +13,7 @@
 | Compose UI | `releasekite-compose/src/test` | Robolectric + `createComposeRule` | 弹窗各 phase/按钮/取消规则/testTag、设置行、设置区、中英文案、格式化 |
 | 真机 | 宿主应用（或接入发布链路的 sample） | 人工 | 系统安装器、未知来源权限、通知、弱网/镜像、跨进程续传、OEM 差异 |
 
-## 2. 自动化矩阵（当前 360 个用例 = 94 个迁移 + 266 个新增）
+## 2. 自动化矩阵（当前 367 个用例 = 94 个迁移 + 273 个新增）
 
 ### 2.1 迁移用例（94，逐条对应 ZhiBox 行为，详见 [`MIGRATION_ZHIBOX.md`](MIGRATION_ZHIBOX.md)）
 
@@ -29,7 +29,7 @@
 | `:releasekite` `SharedPrefsUpdateStoreTest` | 2 | 缓存元数据 save→read 往返、旧缓存无 schema 标记未知、target prefs 独立绑定/恢复 |
 | `:releasekite-compose` `ReleaseKiteUpdateDialogTest` | 10 | 弹窗 5 态、强制/失败逃生、设置行状态、testTag、空 notes、按钮回调 |
 
-### 2.2 新增用例（266，ReleaseKite 泛化、加固与 UI 细节）
+### 2.2 新增用例（273，ReleaseKite 泛化、加固与 UI 细节）
 
 | 测试类 | 数量 | 覆盖 |
 |---|---|---|
@@ -53,12 +53,12 @@
 | `:releasekite` `InstallOutcomeReceiverTest` | 5 | 0.7.0 PackageInstaller 状态映射、结果跨 Store 实例持久化、pending user action 不落终态、`MY_PACKAGE_REPLACED` 记录成功；0.7.2 接收器后台落盘与无安装标记外部更新忽略 |
 | `:releasekite` `ReleaseKiteDownloadWorkerForegroundTest` | 3 | Android 12+ FGS 启动异常降级、不把通知失败误报成 Network、取消语义 |
 | `:releasekite` `ReleaseKiteForegroundTrackerTest` | 3 | 多 Activity 引用计数：A/B 重叠保持前台、全部 stop 后后台、clamp 不为负 |
-| `:releasekite-compose` `ReleaseKiteUpdateDialogTest` 新增部分 | 16 | testTag、空 notes 占位、无 publishedAt、按钮回调、失败文案全覆盖、安装未完成引导、下载速度/ETA 与仅速度分支、0.7.0 安装拦截细分原因与系统 detail |
-| `:releasekite-compose` `ReleaseKiteUpdateRowTest` | 16 | 行内 phase 文案、下载速度/ETA 与仅速度分支、0.7.0 安装取消/拦截/失败/未知行文案、下载/校验/待安装权限不可点、点击触发检查 |
+| `:releasekite-compose` `ReleaseKiteUpdateDialogTest` 新增部分 | 18 | testTag、空 notes 占位、无 publishedAt、按钮回调、失败文案全覆盖、安装未完成引导、下载速度/ETA 与仅速度分支、0.7.0 安装拦截细分原因与系统 detail、0.8.0 M3 暂停/继续按钮回调 |
+| `:releasekite-compose` `ReleaseKiteUpdateRowTest` | 17 | 行内 phase 文案、下载速度/ETA 与仅速度分支、0.8.0 M3 暂停态行文案与不可点、0.7.0 安装取消/拦截/失败/未知行文案、下载/校验/待安装权限不可点、点击触发检查 |
 | `:releasekite-compose` `ReleaseKiteSettingsSectionTest` | 8 | 两个开关回调、Beta 隐藏、重置线路、线路健康文案 |
-| `:releasekite-compose` `ReleaseKiteUpdateDialogZhTest` | 15 | 中文资源：弹窗/强制/失败/权限/安装未完成/行/设置区、下载速度与「剩余」ETA、校验详情、准备提示、设置行速度/ETA、0.7.0 安装取消中文提示/detail 与取消/拦截/失败行文案 |
+| `:releasekite-compose` `ReleaseKiteUpdateDialogZhTest` | 17 | 中文资源：弹窗/强制/失败/权限/安装未完成/行/设置区、下载速度与「剩余」ETA、校验详情、准备提示、设置行速度/ETA、0.7.0 安装取消中文提示/detail 与取消/拦截/失败行文案、0.8.0 M3 中文暂停标题/提示/继续按钮与暂停行文案 |
 | `:releasekite-compose` `ReleaseKiteFormattingTest` | 6 | 字节/日期/速度/ETA 格式化、进度百分比边界 |
-| `:releasekite-compose` `ReleaseKiteUpdateDialogCancellationTest` | 15 | 取消规则闭环：DialogProperties 语义、不可取消负向交互、可取消正相对照（返回键/点外部真实事件） |
+| `:releasekite-compose` `ReleaseKiteUpdateDialogCancellationTest` | 17 | 取消规则闭环：DialogProperties 语义、不可取消负向交互、可取消正相对照（返回键/点外部真实事件）、0.8.0 M3 暂停态返回键/点外部不可关闭 |
 
 | `:releasekite-compose` `ReleaseKiteHostLifecycleTest` | 2 | Host 移除/重挂与 STOP 后销毁的前台引用平衡 |
 
@@ -227,8 +227,8 @@ CI（`.github/workflows/ci.yml`）在每次 push/PR 执行：JDK 21 + Android SD
 
 - `:releasekite-core:test`：208 例（纯 JVM，秒级；0.5.x 基线 177 + 0.6.0 新增 8 + 0.7.0 新增 5 + 0.7.1 修复回归 1 + 0.7.2 复审修复 1 + 0.8.0 M1 暂停/恢复 8 + 0.8.0 M2 限速 8）
 - `:releasekite:testDebugUnitTest`：64 例（Robolectric/WorkManager；0.5.x 基线 41 + 0.6.0 新增 7 + 0.6.1 新增 5 + 0.7.0 新增 5 + 0.7.2 新增 4 + 0.8.0 M1 暂停快照持久化 1 + 0.8.0 M2 契约 1）
-- `:releasekite-compose:testDebugUnitTest`：88 例（Robolectric Compose，中英双语；0.5.x 基线 77 + 0.6.0 新增 4 + 0.6.1 新增 3 + 0.7.0 新增 4：安装原因弹窗/行/中文 4）；
-- 合计 360 例，0 失败为门禁。
+- `:releasekite-compose:testDebugUnitTest`：95 例（Robolectric Compose，中英双语；0.5.x 基线 77 + 0.6.0 新增 4 + 0.6.1 新增 3 + 0.7.0 新增 4 + 0.8.0 M3 新增 7：弹窗暂停/继续 2、取消保护 2、行 1、中文 2）；
+- 合计 367 例，0 失败为门禁。
 
 > 用例数随实现演进可能增加；以测试源码中的 `@Test` 计数与 CI 报告为准。
 

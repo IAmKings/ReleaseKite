@@ -19,6 +19,7 @@
     <string name="releasekite_row_downloading">Downloading %1$d%%</string>
     <string name="releasekite_row_downloading_speed">Downloading %1$d%% · %2$s</string>
     <string name="releasekite_row_downloading_speed_eta">Downloading %1$d%% · %2$s · ETA %3$s</string>
+    <string name="releasekite_row_paused">Download paused · %1$d%%</string>
     <string name="releasekite_row_verifying">Verifying package…</string>
     <string name="releasekite_row_permission">Waiting for install permission</string>
     <string name="releasekite_row_install_not_completed">Installation not completed</string>
@@ -48,6 +49,7 @@
     <string name="releasekite_dialog_title_available">Update available</string>
     <string name="releasekite_dialog_title_forced">Update required</string>
     <string name="releasekite_dialog_title_downloading">Downloading update</string>
+    <string name="releasekite_dialog_title_paused">Download paused</string>
     <string name="releasekite_dialog_title_verifying">Verifying package</string>
     <string name="releasekite_dialog_title_failed">Update failed</string>
     <string name="releasekite_dialog_title_permission">Install permission required</string>
@@ -66,6 +68,8 @@
     <string name="releasekite_dialog_retry">Retry</string>
     <string name="releasekite_dialog_close">Close</string>
     <string name="releasekite_dialog_cancel">Cancel</string>
+    <string name="releasekite_dialog_pause">Pause</string>
+    <string name="releasekite_dialog_resume">Resume download</string>
     <string name="releasekite_dialog_open_settings">Open settings</string>
     <string name="releasekite_dialog_exit_temporarily">Exit for now</string>
 
@@ -74,6 +78,7 @@
     <string name="releasekite_dialog_progress_speed">%1$s · ETA %2$s</string>
     <string name="releasekite_dialog_size_unknown">Unknown size</string>
     <string name="releasekite_dialog_preparing_download">Preparing download…</string>
+    <string name="releasekite_dialog_paused_message">Download paused. Resume to continue where you left off.</string>
     <string name="releasekite_dialog_downloading_hint">The system installer opens automatically when the download completes</string>
     <string name="releasekite_dialog_verifying_detail">Checking package integrity and signature…</string>
     <string name="releasekite_dialog_verifying_hint">The system installer opens automatically after verification</string>

@@ -123,6 +123,15 @@ fun ReleaseKiteUpdateDialog(
                     Text(stringResource(R.string.releasekite_dialog_update_now))
                 }
 
+                is UpdatePhase.Downloading -> if (phase.paused) {
+                    Button(
+                        onClick = actions.onResume,
+                        modifier = Modifier.testTag(ReleaseKiteTestTags.RESUME),
+                    ) {
+                        Text(stringResource(R.string.releasekite_dialog_resume))
+                    }
+                }
+
                 is UpdatePhase.DownloadFailed -> Button(
                     onClick = actions.onRetry,
                     modifier = Modifier.testTag(ReleaseKiteTestTags.RETRY),
@@ -148,6 +157,15 @@ fun ReleaseKiteUpdateDialog(
                         modifier = Modifier.testTag(ReleaseKiteTestTags.LATER),
                     ) {
                         Text(stringResource(R.string.releasekite_dialog_later))
+                    }
+                }
+
+                is UpdatePhase.Downloading -> if (!phase.paused) {
+                    TextButton(
+                        onClick = actions.onPause,
+                        modifier = Modifier.testTag(ReleaseKiteTestTags.PAUSE),
+                    ) {
+                        Text(stringResource(R.string.releasekite_dialog_pause))
                     }
                 }
 
@@ -220,7 +238,11 @@ private fun dialogTitleRes(phase: UpdatePhase): Int = when (phase) {
         R.string.releasekite_dialog_title_available
     }
 
-    is UpdatePhase.Downloading -> R.string.releasekite_dialog_title_downloading
+    is UpdatePhase.Downloading -> if (phase.paused) {
+        R.string.releasekite_dialog_title_paused
+    } else {
+        R.string.releasekite_dialog_title_downloading
+    }
     is UpdatePhase.Verifying -> R.string.releasekite_dialog_title_verifying
     is UpdatePhase.DownloadFailed -> R.string.releasekite_dialog_title_failed
     is UpdatePhase.NeedInstallPermission -> R.string.releasekite_dialog_title_permission
@@ -336,31 +358,39 @@ private fun DownloadingContent(phase: UpdatePhase.Downloading) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (phase.bytesPerSecond > 0L) {
-        val speedText = formatSpeed(phase.bytesPerSecond)
-        val etaText = formatEta(phase.etaSeconds)
-        val text = if (etaText != null) {
-            stringResource(R.string.releasekite_dialog_progress_speed, speedText, etaText)
-        } else {
-            speedText
-        }
+    if (phase.paused) {
         Text(
-            text,
+            stringResource(R.string.releasekite_dialog_paused_message),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     } else {
+        if (phase.bytesPerSecond > 0L) {
+            val speedText = formatSpeed(phase.bytesPerSecond)
+            val etaText = formatEta(phase.etaSeconds)
+            val text = if (etaText != null) {
+                stringResource(R.string.releasekite_dialog_progress_speed, speedText, etaText)
+            } else {
+                speedText
+            }
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(
+                stringResource(R.string.releasekite_dialog_preparing_download),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Text(
-            stringResource(R.string.releasekite_dialog_preparing_download),
+            stringResource(R.string.releasekite_dialog_downloading_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    Text(
-        stringResource(R.string.releasekite_dialog_downloading_hint),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }
 
 /** 安装未完成/结果细分文案：0.7.0 按平台回调原因展示，旧版未知原因保持兼容文案。 */
