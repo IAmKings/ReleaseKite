@@ -80,4 +80,33 @@ class AndroidUpdateNotifierTest {
         )
         assertEquals("版本 1.7.0 · 50% · 2.0 MB/s · 剩余 2m 5s", contentText(notification))
     }
+
+    @Test
+    fun updateAvailableNotificationShowsVersionAndViewAction() {
+        val notification = notifier.updateAvailableNotification(info)
+
+        assertEquals(
+            "Update available",
+            notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+        )
+        assertEquals(
+            "Version 1.7.0 is available. Tap to view.",
+            contentText(notification),
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "zh-rCN")
+    fun updateAvailableNotificationShowsChineseText() {
+        val notification = notifier.updateAvailableNotification(info)
+
+        assertEquals(
+            "发现新版本",
+            notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+        )
+        assertEquals(
+            "版本 1.7.0 已发布，点击查看。",
+            contentText(notification),
+        )
+    }
 }

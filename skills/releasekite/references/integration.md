@@ -37,9 +37,9 @@ dependencyResolutionManagement {
 
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.1")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.0")
     // 仅使用 Gitea 源时额外添加
-    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.10.1")
+    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.11.0")
 
     // 宿主自己的 Compose 栈（版本按宿主工程；BOM 可用宿主自己的覆盖库传递的约束）
     implementation(platform("androidx.compose:compose-bom:<宿主 BOM 版本>"))
@@ -49,7 +49,7 @@ dependencies {
 }
 ```
 
-GitHub Packages 备选（需要 `read:packages` token；artifact 版本 `0.10.1`）见
+GitHub Packages 备选（需要 `read:packages` token；artifact 版本 `0.11.0`）见
 [release-workflow.md](release-workflow.md) 的“GitHub Packages”一节；本地验证可先
 `./gradlew publishToMavenLocal` 后加 `mavenLocal()`。
 
@@ -116,7 +116,11 @@ class MainActivity : ComponentActivity() {
 ```
 
 `ReleaseKiteHost()` 负责：每进程一次的 `onAppEntered()`、回到前台的 `onAppResumed()`、前后台状态、
-Android 13+ `POST_NOTIFICATIONS` 请求。若不用 Compose 或不用 Host，必须自行补齐：
+Android 13+ `POST_NOTIFICATIONS` 请求。0.11.0 可选后台周期检查在 `ReleaseKite.initialize` 后调用
+`ReleaseKite.schedulePeriodicCheck(context, intervalMinutes = 360)`（最小 15 分钟，默认仅非计量网络+
+电量不低；`unmeteredOnly=false` 允许移动网络）；`ReleaseKite.cancelPeriodicCheck(context)` 取消。
+后台检查复用当前源与配置，发现新版本发「发现新版本」通知（ID 4204，点击只打开宿主），详见 [api-usage.md](api-usage.md) 与 canonical [INTEGRATION §5.5](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#55-后台周期检查0110)。
+若不用 Compose 或不用 Host，必须自行补齐：
 
 ```kotlin
 manager.onAppEntered()   // 冷启动每进程一次
@@ -160,7 +164,9 @@ if (intent?.getBooleanExtra("io.github.releasekite.extra.INSTALL_UPDATE", false)
 - **FileProvider**：库使用独立子类 `io.github.releasekite.internal.ReleaseKiteFileProvider`，
   authority 为 `${applicationId}.releasekite.updates`；不要复用该 authority，也不要重复声明；
 - **WorkManager**：不要禁用默认初始化；若宿主有自定义 `WorkerFactory`，确保
-  `ReleaseKiteDownloadWorker(Context, WorkerParameters)` 可构造；
+  `ReleaseKiteDownloadWorker(Context, WorkerParameters)` 与 0.11.0
+  `ReleaseKitePeriodicCheckWorker(Context, WorkerParameters)` 可构造；周期检查唯一工作
+  `releasekite-periodic-check`；
 - **多进程**：只在主进程初始化/挂 Host；库未启用 WorkManager 多进程模式；
 - **备份**：排除 `releasekite_update.xml` 与 `releasekite_download_target.xml`（示例见 INTEGRATION §6.3）；
 - **R8**：库自带 consumer rules；宿主 release 开启 minify 后跑一次 Worker/FileProvider 验证。
@@ -169,6 +175,7 @@ if (intent?.getBooleanExtra("io.github.releasekite.extra.INSTALL_UPDATE", false)
 
 - [ ] 已加 `releasekite-compose`（或按需 `releasekite`/`releasekite-core`）与宿主 Compose 栈；
 - [ ] `ReleaseKite.initialize` 早于任何 manager/Host；
+- [ ] 可选：`ReleaseKite.schedulePeriodicCheck(context, intervalMinutes)` 并确认通知权限（0.11.0，默认仅非计量网络+电量不低）；
 - [ ] 根布局挂了 `ReleaseKiteHost()`（或自绘 UI 补齐生命周期）；
 - [ ] 设置页使用 `ReleaseKiteUpdateRow`/`ReleaseKiteSettingsSection`（或按 API 自绘）；
 - [ ] 宿主已配置与 `ReleaseKiteConfig` 一致的 Release 资产；

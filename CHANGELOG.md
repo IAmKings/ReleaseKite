@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-30
+
+### Added
+
+- 后台周期检查（0.11.0）：`UpdateManager.checkForUpdateInBackground()` + `BackgroundCheckResult`；Android `ReleaseKite.schedulePeriodicCheck(context, intervalMinutes, unmeteredOnly = true)` / `cancelPeriodicCheck(context)`，WorkManager 唯一周期任务 `releasekite-periodic-check`（最小 15 分钟、默认仅非计量网络且电量不低）；`ReleaseKitePeriodicCheckWorker` 复用全局 manager/自定义源/store；发现可提示新版本发「发现新版本」通知（ID 4204，点击只打开宿主、不带安装 extra），无更新/灰度未命中/dismissed/NoRelease 取消提醒；强制优先、autoCheck 关闭/前台/下载·校验·待安装·暂停快照跳过；后台非 busy 时同步可展示 UI phase 与缓存（不发 `UpdateEvent`），不打断下载/安装；后台结果带 channel/taskId 代际校验，通道切换或前台/手动检查启动后丢弃旧结果且无副作用；dismiss/关闭自动检查/切换通道/前台检查完成/开始下载时清理更新可用通知，Worker `Skipped` 也取消旧提醒。
+- 测试新增 25 例（core 后台检查 16 + Android 调度/Worker/通知 9），总数 432（core 233 / Android 79 / Compose 99 / Gitea 21）；新增 R8 keep/consumer smoke 校验与文档/skills 同步。
+
 ## [0.10.1] - 2026-12-30
 
 ### Fixed

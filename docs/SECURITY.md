@@ -111,13 +111,19 @@
   进度，不含账号、设备标识或用户数据；暂停快照对应版本的 `.part`/分片即使超过 7 天也不会被缓存清理
   删除（保留到恢复、切换通道或放弃更新）。示例应用
   `allowBackup=false`；宿主如需备份请排除这两个文件（见 [`INTEGRATION.md`](INTEGRATION.md) §6.3）；
-- 通知只包含版本号与「更新已下载」，不含敏感内容。
+- 通知只包含版本号与状态文案（「发现新版本」/「更新已下载」），不含敏感内容；0.11.0 周期检查通知
+  点击只打开宿主 launcher，不携带安装标记/URL/凭据；
+- 0.11.0 后台周期检查由宿主显式启用（`ReleaseKite.schedulePeriodicCheck`），沿用同一 GitHub/Gitea/
+  自定义 `UpdateSource` 与缓存策略；`autoCheckEnabled=false` 时跳过且不联网；默认仅非计量网络且电量不低
+  （`unmeteredOnly=false` 可允许移动网络），不引入新的第三方 SDK/遥测/服务端；周期 Worker 无输入 Data，
+  不接收 token，复用进程内全局 manager 与安全的 `SharedPrefsUpdateStore`。
 
 ## 4. GitHub 匿名 API 限流
 
 - 客户端**不带 token**，使用 GitHub 匿名 API，限额约 **60 请求/小时/IP**；
 - 请求策略已尽量节省配额：冷启动成功后 24h 才再查、失败 1h 退避、手动检查才会绕过；
-  同进程内检查任务有代际取消，避免快速连点叠加请求；
+  同进程内检查任务有代际取消，避免快速连点叠加请求；0.11.0 可选的 WorkManager 周期检查由宿主显式
+  设置间隔（最小 15 分钟，默认仅非计量网络+电量不低），系统会合并/延后周期任务；
 - 403/429 归类为限流失败（`UpdateFailure.Http(code, rateLimited = true)`），展示可重试提示；
 - 不实现 token/代理绕过限流；需要更高频率时应自行实现 `UpdateSource`（例如企业内网版本服务），
   或使用 0.9.0 自定义源模式（其限额/鉴权由宿主或源站负责，默认 GitHub 仍保持匿名 API）。

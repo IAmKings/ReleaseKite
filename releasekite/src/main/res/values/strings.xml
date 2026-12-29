@@ -2,7 +2,9 @@
 <!-- ReleaseKite 通知文案（默认英文；中文见 values-zh-rCN）。 -->
 <resources>
     <string name="releasekite_notification_channel_name">App updates</string>
-    <string name="releasekite_notification_channel_desc">Update download progress and install reminders</string>
+    <string name="releasekite_notification_channel_desc">Update availability, download progress and install reminders</string>
+    <string name="releasekite_notification_available_title">Update available</string>
+    <string name="releasekite_notification_available_text">Version %1$s is available. Tap to view.</string>
     <string name="releasekite_notification_progress_title">Downloading update</string>
     <string name="releasekite_notification_progress_text">Version %1$s · %2$d%%</string>
     <string name="releasekite_notification_progress_text_speed">Version %1$s · %2$d%% · %3$s</string>

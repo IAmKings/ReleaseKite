@@ -15,4 +15,13 @@ interface UpdateNotifier {
 
     /** 取消完成通知（等价源 `UpdateNotifications.cancelComplete`）。 */
     fun cancelDownloadComplete()
+
+    /**
+     * 0.11.0：取消「发现新版本」后台提醒。
+     *
+     * 默认 no-op，保证旧自定义 notifier 源码/二进制兼容；Android 默认实现会清除
+     * `UPDATE_AVAILABLE_NOTIFICATION_ID`。Manager 在用户 dismiss、关闭自动检查、切换通道、
+     * 前台检查完成或开始下载时调用，避免旧通知残留。
+     */
+    fun cancelUpdateAvailable() {}
 }

@@ -31,9 +31,16 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **安全闭环**：HTTPS + host 白名单 → SHA-256 → 包名/versionCode/签名校验 → 系统安装器，
   不做静默安装。
 - **后台与弱网**：WorkManager 唯一任务、通知、跨进程 `.part` 续传、可选单链接多分片并发下载（`downloadSegments`，设为 0 时按 Wi‑Fi/文件大小/带宽估计自适应）、下载速度/ETA 观测展示、镜像/线路回退。
+- **后台周期检查（0.11.0）**：可选 WorkManager 周期检查（最小 15 分钟，默认仅非计量网络且电量不低），发现可提示新版本时发通知；支持自定义源/Gitea 源、强制/灰度/dismissed 与自动检查开关。
 - **策略完整**：Beta 通道、灰度分桶、强制更新、缓存与失败逃生阈值。
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可以只使用
   Android 适配层或纯 JVM core 自绘 UI。
+
+## 0.11.0 更新
+
+- **后台周期检查（可选）**：新增 `ReleaseKite.schedulePeriodicCheck(context, intervalMinutes, unmeteredOnly = true)` / `cancelPeriodicCheck(context)`；WorkManager 唯一周期任务（最小 15 分钟，默认仅非计量网络+电量不低），复用当前 `UpdateSource`/config/store（含 Gitea 源与自定义源）。
+- **发现新版本通知**：后台检查发现可提示新版本时发通知（ID 4204，点击只打开宿主、不携带安装标记）；强制更新优先，灰度未命中/已取消不发通知；`autoCheckEnabled=false`、前台、下载/校验/待安装/暂停快照时跳过；后台检查不打断下载/安装，但同步缓存/节流与可展示状态（Available/UpToDate/RolloutPending），通知点击或回到前台即可看到结果。
+- **测试**：新增 core 后台检查 16 例、Android 调度/Worker/通知 9 例；总数 **432 例**（core 233 / Android 79 / Compose 99 / Gitea 21）。
 
 ## 0.10.1 更新
 
@@ -185,7 +192,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.0")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -209,6 +216,8 @@ class App : Application() {
                 // downloadSegments = 4, // 可选：单链接 Range 多分片并行下载（默认 1 关闭）
             ),
         )
+        // 可选：每 6 小时后台检查一次（默认仅 Wi‑Fi/以太网且电量不低；发现新版本发通知）
+        // ReleaseKite.schedulePeriodicCheck(this, intervalMinutes = 360)
     }
 }
 ```
@@ -267,7 +276,7 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 | [发布与资产](docs/RELEASE_PIPELINE.md) | 资产命名、Actions 模板、Beta/灰度/强制、镜像 |
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
-| [路线图](docs/ROADMAP.md) | 0.10.1 审查修复、0.10.0 Gitea 可选源模块与历史版本归档 |
+| [路线图](docs/ROADMAP.md) | 0.11.0 后台周期检查、0.10.1 审查修复、0.10.0 Gitea 可选源模块与历史版本归档 |
 | [Gitea 源示例](samples/gitea-source/README.md) | Gitea 可选源模块接入示例与鉴权边界 |
 | [自定义源示例](samples/custom-source/README.md) | 公共/私有更新源接入示例、校验工具与安全边界 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
@@ -312,7 +321,7 @@ background downloads, SHA-256/signature validation, installation and optional st
 rollout/forced updates without a backend.
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.0")
 ```
 
 See the [documentation site](https://iamkings.github.io/ReleaseKite/),

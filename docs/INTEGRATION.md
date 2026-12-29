@@ -32,7 +32,7 @@ dependencyResolutionManagement {
 dependencies {
     // JitPack 多模块坐标：com.github.IAmKings.ReleaseKite:<module>:<tag>
     // Compose UI + Android 适配层 + core（api 传递依赖，一步到位）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.1")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.0")
 
     // 宿主自己的 Compose 栈（库仅 api 暴露 compose-ui/ui-graphics；
     // BOM/material3/activity-compose 等由宿主按自己的 Compose 版本声明）
@@ -44,22 +44,22 @@ dependencies {
 ```
 
 > **坐标说明**：本仓库 JitPack 坐标为 `com.github.IAmKings.ReleaseKite:<module>:<tag>`
-> （tag 如 `v0.10.1`）；根工程本身不发布制品，不要依赖
+> （tag 如 `v0.11.0`）；根工程本身不发布制品，不要依赖
 > `com.github.IAmKings:ReleaseKite`。
 >
 > 只需要部分模块时使用同样的坐标格式：
 >
 > ```kotlin
 > // Android 适配层（无 Compose UI）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.10.1")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.11.0")
 > // 纯 JVM 引擎（自建平台适配/工具）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.10.1")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.11.0")
 > // Gitea 可选源（仅需要 Gitea 时加，0.10.0）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.10.1")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.11.0")
 > ```
 >
 > 本地验证/离线场景用 `./gradlew publishToMavenLocal` 发布后走 `mavenLocal()`，
-> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.1`（见 §1.2）。
+> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.11.0`（见 §1.2）。
 
 ### 1.2 本地 Maven 仓库 / GitHub Packages
 
@@ -75,8 +75,8 @@ repositories { mavenLocal() }
 
 // app/build.gradle.kts
 dependencies {
-    // mavenLocal artifact 版本为 0.10.1（不带 v；JitPack tag 为 v0.10.1）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.1")
+    // mavenLocal artifact 版本为 0.11.0（不带 v；JitPack tag 为 v0.11.0）
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.11.0")
 }
 ```
 
@@ -98,8 +98,8 @@ repositories {
     }
 }
 
-// app/build.gradle.kts（GitHub Packages artifact 版本 0.10.1）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.10.1")
+// app/build.gradle.kts（GitHub Packages artifact 版本 0.11.0）
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.11.0")
 ```
 
 若依赖解析报 `401 Unauthorized`，先确认 token 带 `read:packages`（组织包还需检查包的可见性）；
@@ -235,7 +235,7 @@ ReleaseKite.initialize(
 
 ```kotlin
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.10.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.11.0")
 ```
 
 ```kotlin
@@ -346,12 +346,12 @@ Button(onClick = { ReleaseKite.manager.checkNow() }) { Text("检查更新") }
 | 场景 | 行为 |
 |---|---|
 | Host 默认（`requestNotificationPermission = true`） | 首次需要下载时请求 `POST_NOTIFICATIONS`；`AndroidManifest` 中的权限由库清单合并 |
-| 通知被允许 | 后台下载显示进度通知；完成后「更新已下载，点击安装」 |
-| 通知被拒绝/通知不可见 | 后台下载**继续**，只是没有通知；用户回到应用前台时 `onAppResumed` 自动校验并拉起安装器 |
+| 通知被允许 | 后台下载显示进度通知；完成后「更新已下载，点击安装」；0.11.0 后台周期检查发现新版本时显示「发现新版本」通知（点击打开应用，不触发安装） |
+| 通知被拒绝/通知不可见 | 后台下载**继续**，只是没有通知；用户回到应用前台时 `onAppResumed` 自动校验并拉起安装器；周期检查仍缓存结果，下次前台展示 |
 | 宿主自行管理权限 | `ReleaseKiteHost(requestNotificationPermission = false)`，在点击「立即更新」前自行请求，体验更可控 |
 
-通知渠道：`releasekite_update`（由库创建）；进度 4201 / 完成 4202 通知 ID 与
-PendingIntent requestCode 4203 均为库内部约定，宿主不要复用这些 ID。
+通知渠道：`releasekite_update`（由库创建）；进度 4201 / 完成 4202 / 更新可用 4204 通知 ID 与
+PendingIntent requestCode 4203/4205 均为库内部约定，宿主不要复用这些 ID。
 
 ### 5.1 通知点击续装（可选但推荐）
 
@@ -488,6 +488,37 @@ ReleaseKite.initialize(
 > 移除权限后 Play 渠道仍按 Play 政策与官方指南处理安装，ReleaseKite 的 `PackageInstaller`
 > 路径不再可用。
 
+### 5.5 后台周期检查（0.11.0）
+
+宿主可在 `Application.onCreate` 中 `initialize` 之后按需启用后台周期检查（可选，默认关闭）：
+
+```kotlin
+ReleaseKite.initialize(context = this, config = ReleaseKiteConfig(repository = "your-name/your-app"))
+
+// 可选：每 6 小时后台检查一次；默认仅 Wi‑Fi/以太网（非计量网络）且电量不低时执行
+ReleaseKite.schedulePeriodicCheck(this, intervalMinutes = 360)
+// 允许移动网络也检查：ReleaseKite.schedulePeriodicCheck(this, 360, unmeteredOnly = false)
+// 运行时关闭：ReleaseKite.cancelPeriodicCheck(this)
+```
+
+- 调度使用 WorkManager 唯一周期任务 `releasekite-periodic-check`（tag 同名），最小间隔 `15` 分钟，
+  重复调用会更新间隔与约束；`unmeteredOnly=true`（默认）要求 `NetworkType.UNMETERED`，
+  `false` 允许 `CONNECTED`；同时要求 `requiresBatteryNotLow=true`。系统 Doze/厂商省电策略可能延后
+  实际触发时间，不是精确定时服务；
+- 必须在 `ReleaseKite.initialize` 之后调用（否则抛 `IllegalStateException`）；Worker 复用当前
+  `UpdateSource`/config/store（含 Gitea 可选源与自定义 `downloadScheduler`），无额外 token 输入/持久化；
+- 后台检查不打断下载/安装流程：自动检查关闭、应用在前台、下载/校验/待安装/暂停快照存在或已有待安装
+  记录时跳过；使用当前通道并遵守灰度/强制/dismissed（强制更新即使 dismissed 也提示）；仍在后台且非
+  busy 时会同步可展示的 UI phase 与缓存（不发 `UpdateEvent`），因此点击通知回到同一进程也能立即展示结果；
+- 发现可提示新版本 → 发「发现新版本」通知（通知 ID `4204`，点击打开宿主 launcher，**不携带**
+  `INSTALL_UPDATE` extra，不会误触发安装）；无更新/灰度未命中/已取消/`NoRelease` 会取消旧提醒；
+  检查失败只记录日志与尝试时间，不弹失败提示；
+- 通知权限仍遵循 §5：Android 13+ 未授权时通知静默不可见，但检查结果已写入缓存，下次打开应用按正常
+  流程展示；点击安装/下载流程不受周期检查影响；Manager 在 dismiss、关闭自动检查、切换通道、前台检查
+  完成或开始下载时清理「发现新版本」通知（下载完成通知也会取消）；
+- 自定义 `WorkerFactory` 需同时能构造 `ReleaseKiteDownloadWorker` 与 `ReleaseKitePeriodicCheckWorker`
+  （库 consumer rules 已保留两者）；多进程宿主仍只在主进程初始化与调度。
+
 ## 6. FileProvider / WorkManager / 备份 / R8
 
 ### 6.1 FileProvider
@@ -518,9 +549,11 @@ ReleaseKite.initialize(
 
 - 依赖由 `:releasekite` 传入，宿主无需额外声明；
 - 库使用 WorkManager 默认实例与唯一工作名 `releasekite-update-download`、tag `releasekite-update`；
-  下载任务互斥，不会并发下载两个版本；
+  下载任务互斥，不会并发下载两个版本；0.11.0 可选周期检查使用唯一周期工作
+  `releasekite-periodic-check`、tag 同名（见 §5.5）；
 - 如果宿主自定义了 `Configuration.Provider` / `WorkerFactory`，必须保证默认
-  `ReleaseKiteDownloadWorker(Context, WorkerParameters)` 构造器可被实例化（consumer rules 已保留）；
+  `ReleaseKiteDownloadWorker(Context, WorkerParameters)` 与
+  `ReleaseKitePeriodicCheckWorker(Context, WorkerParameters)` 构造器可被实例化（consumer rules 已保留）；
 - 不要禁用 WorkManager 的默认初始化（`androidx.work.WorkManagerInitializer`）；
 - **多进程宿主**：`ReleaseKite.initialize` 会创建进程内单例、WorkManager 调度器与 SharedPreferences
   状态；库未启用 WorkManager 多进程模式，请只在**主进程**初始化/挂 Host，避免子进程重复处理
@@ -593,7 +626,8 @@ your-app-<version>-<sha7>-update.json        # 可选：灰度/强制；metadata
 | 下载完成但安装提示「安装包无效或签名不一致」 | 包名、`versionCode`（必须更大）或签名证书与已安装应用不一致——自更新必须同签名、版本号递增 |
 | 通知不出现 | Android 13+ `POST_NOTIFICATIONS` 被拒；下载仍继续，回前台会自动续装（也可让 Host 请求权限） |
 | 弹「需要安装权限」 | 首次安装未知应用需授权；点「去设置」授权后返回即可自动继续安装 |
-| 冷启动/隔几小时不自动检查 | 设计节流：成功后 24h、失败后 1h 退避；手动「立即检查」始终绕过 |
+| 冷启动/隔几小时不自动检查 | 冷启动设计节流：成功后 24h、失败后 1h 退避；需要后台周期检查时显式调用 `ReleaseKite.schedulePeriodicCheck(context, intervalMinutes)`（0.11.0，最小 15 分钟，默认仅非计量网络+电量不低）；手动「立即检查」始终绕过 |
+| 周期检查没有准时触发/没通知 | 检查 WorkManager 约束（默认仅非计量网络、电量不低）、系统 Doze/省电策略与通知权限；只有可提示新版本且未被 dismissed/灰度拦截时才发通知，强制更新优先 |
 | 打开 Beta 仍看不到预发布 | 通道开关未开（`setChannel(BETA)` / 设置区开关）、tag 未含 `-`、或 Release 未标记 prerelease |
 | 新版本存在但只显示「分批推送」 | 灰度未命中本机分桶（`rolloutPercent < 100`）；0% 与 100% 是可验证边界 |
 | 下载长时间 0% | 旧版本 WorkManager 约束问题；新版本有 20s 启动看门狗 + 网络预检，会转为可重试失败 |
@@ -604,6 +638,7 @@ your-app-<version>-<sha7>-update.json        # 可选：灰度/强制；metadata
 - [ ] `settings.gradle.kts` 添加 JitPack/本地仓库；
 - [ ] `app/build.gradle.kts` 依赖 `releasekite-compose`；
 - [ ] `Application.onCreate` 调用 `ReleaseKite.initialize(...)`；
+- [ ] 可选：`ReleaseKite.schedulePeriodicCheck(context, intervalMinutes)` 并确认通知权限（0.11.0）；
 - [ ] 根布局挂 `ReleaseKiteHost()`；
 - [ ] 设置页放 `ReleaseKiteSettingsSection(manager = ReleaseKite.manager)` 或
       `ReleaseKiteUpdateRow(manager = ReleaseKite.manager)`；

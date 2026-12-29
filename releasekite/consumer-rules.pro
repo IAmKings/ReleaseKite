@@ -3,3 +3,6 @@
 -keep class io.github.releasekite.internal.ReleaseKiteDownloadWorker {
     <init>(android.content.Context, androidx.work.WorkerParameters);
 }
+-keep class io.github.releasekite.internal.ReleaseKitePeriodicCheckWorker {
+    <init>(android.content.Context, androidx.work.WorkerParameters);
+}

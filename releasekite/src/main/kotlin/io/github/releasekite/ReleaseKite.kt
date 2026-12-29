@@ -5,6 +5,7 @@ import io.github.releasekite.core.GitHubUpdateSource
 import io.github.releasekite.core.ApkValidator
 import io.github.releasekite.core.ReleaseKiteConfig
 import io.github.releasekite.core.UpdateDownloadScheduler
+import io.github.releasekite.core.UpdateDefaults
 import io.github.releasekite.core.UpdateSource
 import io.github.releasekite.core.UpdateInstaller
 import io.github.releasekite.core.UpdateManager
@@ -12,6 +13,7 @@ import io.github.releasekite.internal.AndroidApkValidator
 import io.github.releasekite.internal.AndroidUpdateEnvironment
 import io.github.releasekite.internal.AndroidUpdateInstaller
 import io.github.releasekite.internal.AndroidUpdateNotifier
+import io.github.releasekite.internal.PeriodicUpdateCheckScheduler
 import io.github.releasekite.internal.ReleaseKiteForegroundTracker
 import io.github.releasekite.internal.SharedPrefsUpdateStore
 import io.github.releasekite.internal.WorkManagerUpdateDownloadScheduler
@@ -96,6 +98,36 @@ object ReleaseKite {
             ?: error("ReleaseKite 尚未初始化：请先在 Application/入口处调用 ReleaseKite.initialize(context, config)")
 
     fun isInitialized(): Boolean = instance != null
+
+    /**
+     * 0.11.0：启用/更新后台周期检查（WorkManager 唯一周期任务）。
+     *
+     * 必须在 [initialize] 之后调用；Worker 复用当前全局 manager 的 source/config/store。
+     * 默认仅非计量网络（Wi‑Fi/以太网）且电量不低时执行，最小间隔 15 分钟（系统省电策略可能延后）。
+     * 检查发现可提示新版本时发「发现新版本」通知，点击打开宿主；灰度未命中/已取消/强制规则与
+     * 前台检查一致（强制更新优先，仍会提示）。
+     *
+     * @param intervalMinutes 检查间隔（分钟），必须 >= [UpdateDefaults.MIN_PERIODIC_CHECK_INTERVAL_MINUTES]。
+     * @param unmeteredOnly 是否仅在非计量网络执行（默认 true）；false 允许移动网络。
+     */
+    fun schedulePeriodicCheck(
+        context: Context,
+        intervalMinutes: Long,
+        unmeteredOnly: Boolean = true,
+    ) {
+        require(intervalMinutes >= UpdateDefaults.MIN_PERIODIC_CHECK_INTERVAL_MINUTES) {
+            "periodicCheck 间隔必须 >= ${UpdateDefaults.MIN_PERIODIC_CHECK_INTERVAL_MINUTES} 分钟：$intervalMinutes"
+        }
+        check(isInitialized()) {
+            "ReleaseKite 尚未初始化：请先调用 ReleaseKite.initialize(...) 再启用后台周期检查"
+        }
+        PeriodicUpdateCheckScheduler.schedule(context.applicationContext, intervalMinutes, unmeteredOnly)
+    }
+
+    /** 0.11.0：取消后台周期检查（幂等；已发出的「发现新版本」通知保留，除非宿主自行清除）。 */
+    fun cancelPeriodicCheck(context: Context) {
+        PeriodicUpdateCheckScheduler.cancel(context.applicationContext)
+    }
 
     /**
      * 宿主回到前台（引用计数 +1）：Worker 据此选择「直接拉起安装器」而不是发完成通知。

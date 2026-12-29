@@ -4,6 +4,7 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -223,6 +224,7 @@ class AppUpdateManagerTest {
         var prepareCalls: Int = 0
         var notifyCompleteCalls: Int = 0
         var cancelCompleteCalls: Int = 0
+        var cancelAvailableCalls: Int = 0
         override fun prepare() {
             prepareCalls++
         }
@@ -233,6 +235,10 @@ class AppUpdateManagerTest {
 
         override fun cancelDownloadComplete() {
             cancelCompleteCalls++
+        }
+
+        override fun cancelUpdateAvailable() {
+            cancelAvailableCalls++
         }
     }
 
@@ -2554,6 +2560,385 @@ class AppUpdateManagerTest {
         assertTrue("暂停快照对应版本的分片目录即使超过 7 天也不能清理", pausedSegDir.isDirectory)
         assertTrue(File(pausedSegDir, "segment-0").isFile)
         assertFalse("其它过期版本残留仍应清理", staleOther.exists())
+    }
+
+    // ── 0.11.0 后台周期检查 ─────────────────────────────────────
+
+    @Test
+    fun backgroundCheckSkipsWhenAutoCheckDisabled() = runTest {
+        val source = FakeSource(mutableListOf(Result.success(info("0.1.7"))))
+        val store = FakeStore().apply { autoCheckEnabled = false }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = source,
+            foreground = false,
+        )
+
+        assertEquals(BackgroundCheckResult.Skipped, manager.checkForUpdateInBackground())
+        assertEquals(0, source.calls)
+    }
+
+    @Test
+    fun backgroundCheckSkipsWhenForegroundOrPendingInstall() = runTest {
+        val source = FakeSource(mutableListOf(Result.success(info("0.1.7"))))
+        val foregroundManager = manager(scope = testScope(this), source = source, foreground = true)
+        assertEquals(BackgroundCheckResult.Skipped, foregroundManager.checkForUpdateInBackground())
+        assertEquals(0, source.calls)
+
+        val pendingStore = FakeStore().apply {
+            downloadedVersion = "0.1.7"
+            downloadedApkPath = "/tmp/releasekite-0.1.7.apk"
+        }
+        val pendingManager = manager(
+            scope = testScope(this),
+            store = pendingStore,
+            source = source,
+            foreground = false,
+        )
+        assertEquals(BackgroundCheckResult.Skipped, pendingManager.checkForUpdateInBackground())
+        assertEquals(0, source.calls)
+
+        val pausedStore = FakeStore().apply {
+            paused = PausedDownload(info("0.1.7"), downloadedBytes = 8L, totalBytes = 16L)
+        }
+        val pausedManager = manager(
+            scope = testScope(this),
+            store = pausedStore,
+            source = source,
+            foreground = false,
+        )
+        assertEquals(BackgroundCheckResult.Skipped, pausedManager.checkForUpdateInBackground())
+        assertEquals(0, source.calls)
+    }
+
+    @Test
+    fun backgroundCheckSkipsWhileDownloadInProgress() = runTest {
+        val source = FakeSource(mutableListOf(Result.success(info("0.1.7"))))
+        val manager = manager(
+            scope = testScope(this),
+            source = source,
+            foreground = false,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        assertTrue(manager.state.value.phase is UpdatePhase.Available)
+        manager.startDownload()
+        assertTrue(manager.state.value.phase is UpdatePhase.Downloading)
+
+        val result = manager.checkForUpdateInBackground()
+
+        assertEquals(BackgroundCheckResult.Skipped, result)
+        assertEquals("下载进行中不得再次发起后台检查", 1, source.calls)
+        assertTrue(manager.state.value.phase is UpdatePhase.Downloading)
+    }
+
+    @Test
+    fun backgroundCheckAvailableSavesCacheAndPublishesAvailableState() = runTest {
+        val now = 1_700_000_000_000L
+        val source = FakeSource(mutableListOf(Result.success(info("0.1.7"))))
+        val store = FakeStore()
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = source,
+            now = now,
+            foreground = false,
+        )
+        val emitted = mutableListOf<UpdateEvent>()
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            manager.events.collect { emitted += it }
+        }
+
+        val result = manager.checkForUpdateInBackground()
+
+        assertTrue(result is BackgroundCheckResult.UpdateAvailable)
+        val available = result as BackgroundCheckResult.UpdateAvailable
+        assertEquals("0.1.7", available.info.versionName)
+        assertFalse(available.forced)
+        assertEquals("后台检查应写入缓存供下次打开复用", "0.1.7", store.cachedInfo()?.versionName)
+        assertEquals(now, store.lastSuccessAtMillis)
+        assertEquals(now, store.lastAttemptAtMillis)
+        val phase = manager.state.value.phase as UpdatePhase.Available
+        assertEquals(UpdateTrigger.AUTO, phase.trigger)
+        assertEquals("0.1.7", phase.info.versionName)
+        assertFalse(phase.forced)
+        assertEquals(now, manager.state.value.lastCheckAtMillis)
+        assertTrue("后台检查不得发 UpdateEvent", emitted.isEmpty())
+        collector.cancel()
+    }
+
+    @Test
+    fun backgroundCheckUsesPersistedBetaChannel() = runTest {
+        val source = FakeSource(mutableListOf(Result.success(info("0.1.7"))))
+        val store = FakeStore().apply { channel = UpdateChannel.BETA }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = source,
+            foreground = false,
+        )
+
+        val result = manager.checkForUpdateInBackground()
+
+        assertTrue(result is BackgroundCheckResult.UpdateAvailable)
+        assertEquals(listOf(UpdateChannel.BETA), source.channels)
+    }
+
+    @Test
+    fun backgroundCheckRespectsDismissedAndRollout() = runTest {
+        val dismissedStore = FakeStore().apply { dismissedVersion = "0.1.7" }
+        val dismissedManager = manager(
+            scope = testScope(this),
+            store = dismissedStore,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            foreground = false,
+        )
+        val dismissedResult = dismissedManager.checkForUpdateInBackground()
+        assertTrue(dismissedResult is BackgroundCheckResult.Dismissed)
+        assertEquals("0.1.7", dismissedStore.cachedInfo()?.versionName)
+        assertTrue(
+            "dismissed 版本回到 UpToDate，不保留旧弹窗",
+            dismissedManager.state.value.phase is UpdatePhase.UpToDate,
+        )
+
+        val rolloutManager = manager(
+            scope = testScope(this),
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7", rolloutPercent = 0)))),
+            foreground = false,
+        )
+        val rolloutResult = rolloutManager.checkForUpdateInBackground()
+        assertTrue(rolloutResult is BackgroundCheckResult.RolloutPending)
+        assertTrue(rolloutManager.state.value.phase is UpdatePhase.RolloutPending)
+    }
+
+    @Test
+    fun backgroundCheckForcedUpdateBypassesDismissed() = runTest {
+        val store = FakeStore().apply { dismissedVersion = "0.1.7" }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(
+                mutableListOf(
+                    Result.success(info("0.1.7", rolloutPercent = 0, minSupportedVersion = "0.1.7")),
+                ),
+            ),
+            foreground = false,
+        )
+
+        val result = manager.checkForUpdateInBackground() as BackgroundCheckResult.UpdateAvailable
+
+        assertTrue("强制更新优先于 dismissed/灰度", result.forced)
+        assertEquals("0.1.7", result.info.versionName)
+        val phase = manager.state.value.phase as UpdatePhase.Available
+        assertTrue("强制更新同步到 UI 状态", phase.forced)
+    }
+
+    @Test
+    fun backgroundCheckUpToDateClearsCache() = runTest {
+        val store = FakeStore().apply { saveCached(info("0.1.7")) }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.6")))),
+            foreground = false,
+        )
+
+        val result = manager.checkForUpdateInBackground()
+
+        assertTrue(result is BackgroundCheckResult.UpToDate)
+        assertNull("不高于当前版本时应清理旧缓存", store.cachedInfo())
+        assertTrue(manager.state.value.phase is UpdatePhase.UpToDate)
+    }
+
+    @Test
+    fun backgroundCheckReplacesStaleUiPhaseWithFoundUpdate() = runTest {
+        val source = FakeSource(
+            mutableListOf(
+                Result.failure(UpdateException(UpdateFailure.Network)),
+                Result.success(info("0.1.7")),
+            ),
+        )
+        val manager = manager(
+            scope = testScope(this),
+            source = source,
+            foreground = false,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        assertTrue(manager.state.value.phase is UpdatePhase.CheckFailed)
+
+        val result = manager.checkForUpdateInBackground()
+
+        assertTrue(result is BackgroundCheckResult.UpdateAvailable)
+        val phase = manager.state.value.phase as UpdatePhase.Available
+        assertEquals("0.1.7", phase.info.versionName)
+    }
+
+    @Test
+    fun backgroundCheckFailureMapsFailureAndNoReleaseClearsCache() = runTest {
+        val now = 1_700_000_000_000L
+        val store = FakeStore().apply {
+            saveCached(info("0.1.7"))
+            lastSuccessAtMillis = 123L
+        }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.failure(UpdateException(UpdateFailure.NoRelease)))),
+            now = now,
+            foreground = false,
+        )
+
+        val result = manager.checkForUpdateInBackground()
+
+        assertEquals(BackgroundCheckResult.Failed(UpdateFailure.NoRelease), result)
+        assertNull("NoRelease 应撤销缓存", store.cachedInfo())
+        assertEquals(now, store.lastAttemptAtMillis)
+        assertEquals("失败不应刷新成功时间", 123L, store.lastSuccessAtMillis)
+    }
+
+    @Test
+    fun backgroundCheckOrdinaryFailureKeepsCacheAndPhase() = runTest {
+        val now = 1_700_000_000_000L
+        val store = FakeStore().apply {
+            saveCached(info("0.1.7"))
+            lastSuccessAtMillis = 123L
+        }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.failure(UpdateException(UpdateFailure.Network)))),
+            now = now,
+            foreground = false,
+        )
+
+        val result = manager.checkForUpdateInBackground()
+
+        assertEquals(BackgroundCheckResult.Failed(UpdateFailure.Network), result)
+        assertEquals("普通网络失败应保留缓存与当前 UI 状态", "0.1.7", store.cachedInfo()?.versionName)
+        assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+        assertEquals(now, store.lastAttemptAtMillis)
+        assertEquals(123L, store.lastSuccessAtMillis)
+    }
+
+    @Test
+    fun backgroundCheckSourceExceptionMapsToNetworkFailure() = runTest {
+        val source = object : UpdateSource {
+            override suspend fun fetchLatest(channel: UpdateChannel): Result<UpdateInfo> =
+                throw IllegalStateException("custom source crashed")
+        }
+        val manager = manager(
+            scope = testScope(this),
+            source = source,
+            foreground = false,
+        )
+
+        val result = manager.checkForUpdateInBackground()
+
+        assertEquals(BackgroundCheckResult.Failed(UpdateFailure.Network), result)
+    }
+
+    @Test
+    fun backgroundCheckDropsStaleResultAfterChannelChange() = runTest {
+        val gate = CompletableDeferred<Result<UpdateInfo>>()
+        val source = object : UpdateSource {
+            override suspend fun fetchLatest(channel: UpdateChannel): Result<UpdateInfo> = gate.await()
+        }
+        val store = FakeStore()
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = source,
+            foreground = false,
+        )
+        val job = async { manager.checkForUpdateInBackground() }
+        runCurrent()
+
+        manager.setChannel(UpdateChannel.BETA)
+        gate.complete(Result.success(info("0.1.7")))
+
+        assertEquals(BackgroundCheckResult.Skipped, job.await())
+        assertNull("通道切换后旧结果不得写入缓存", store.cachedInfo())
+        assertEquals(0L, store.lastSuccessAtMillis)
+        assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+    }
+
+    @Test
+    fun backgroundCheckDropsResultWhenAppReturnsForegroundDuringFetch() = runTest {
+        val gate = CompletableDeferred<Result<UpdateInfo>>()
+        val source = object : UpdateSource {
+            override suspend fun fetchLatest(channel: UpdateChannel): Result<UpdateInfo> = gate.await()
+        }
+        val environment = FakeEnvironment(
+            workDir = tempFolder.newFolder(),
+            currentVersionName = "0.1.6",
+            isAppForeground = false,
+        )
+        val store = FakeStore()
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = source,
+            environment = environment,
+        )
+        val job = async { manager.checkForUpdateInBackground() }
+        runCurrent()
+
+        environment.isAppForeground = true
+        gate.complete(Result.success(info("0.1.7")))
+
+        assertEquals(BackgroundCheckResult.Skipped, job.await())
+        assertNull("回到前台后旧后台结果不得写缓存", store.cachedInfo())
+        assertEquals(0L, store.lastSuccessAtMillis)
+        assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+    }
+
+    @Test
+    fun managerCancelsUpdateAvailableNotificationOnCheckDismissAndDisable() = runTest {
+        val notifier = FakeNotifier()
+        val source = FakeSource(mutableListOf(Result.success(info("0.1.7"))))
+        val manager = manager(
+            scope = testScope(this),
+            source = source,
+            notifier = notifier,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        assertTrue("前台检查结果应清理后台提醒", notifier.cancelAvailableCalls >= 1)
+
+        notifier.cancelAvailableCalls = 0
+        manager.dismiss()
+        advanceUntilIdle()
+        assertEquals("dismiss 后应清理更新可用通知", 1, notifier.cancelAvailableCalls)
+
+        notifier.cancelAvailableCalls = 0
+        manager.setAutoCheckEnabled(false)
+        advanceUntilIdle()
+        assertEquals("关闭自动检查后应清理更新可用通知", 1, notifier.cancelAvailableCalls)
+
+        notifier.cancelAvailableCalls = 0
+        manager.setChannel(UpdateChannel.BETA)
+        advanceUntilIdle()
+        assertEquals("切换通道后应清理更新可用通知", 1, notifier.cancelAvailableCalls)
+    }
+
+    @Test
+    fun startDownloadCancelsUpdateAvailableNotification() = runTest {
+        val notifier = FakeNotifier()
+        val manager = manager(
+            scope = testScope(this),
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            notifier = notifier,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        notifier.cancelAvailableCalls = 0
+
+        manager.startDownload()
+        runCurrent()
+
+        assertTrue("进入下载后应清理更新可用通知", notifier.cancelAvailableCalls >= 1)
     }
 
 }

@@ -215,6 +215,9 @@ object UpdateDefaults {
     /** Beta 通道列表每页条数（`releases?per_page=N`）。 */
     const val RELEASES_PER_PAGE = 10
 
+    /** 后台周期检查的最小间隔（WorkManager PeriodicWorkRequest 下限，单位分钟）。 */
+    const val MIN_PERIODIC_CHECK_INTERVAL_MINUTES = 15L
+
     /** Release 列表/详情响应体上限（beta 列表包含多个 release body）。 */
     const val MAX_RELEASE_BODY_BYTES = 1_024 * 1_024
 

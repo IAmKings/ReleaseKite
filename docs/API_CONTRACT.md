@@ -104,6 +104,7 @@ object UpdateDefaults {
         "https://ghproxy.net/",
     )
     const val RELEASES_PER_PAGE = 10
+    const val MIN_PERIODIC_CHECK_INTERVAL_MINUTES = 15L
     const val MAX_RELEASE_BODY_BYTES = 1_024 * 1_024
     const val MAX_META_BODY_BYTES = 64 * 1024
     const val MAX_SHA_FILE_BYTES = 4 * 1024
@@ -549,6 +550,7 @@ interface UpdateNotifier {
     fun prepare()                                  // 创建通知渠道等
     fun notifyDownloadComplete(info: UpdateInfo)
     fun cancelDownloadComplete()
+    fun cancelUpdateAvailable() {}                 // 0.11.0：取消「发现新版本」后台提醒（默认 no-op）
 }
 
 interface UpdateEnvironment {
@@ -579,6 +581,7 @@ class UpdateManager(
     fun onAppEntered()
     fun onAppResumed()
     fun checkNow()
+    suspend fun checkForUpdateInBackground(): BackgroundCheckResult // 0.11.0 后台周期检查
     fun startDownload()
     fun pauseDownload() // 0.8.0：仅非暂停下载态生效
     fun resumeDownload() // 0.8.0：仅暂停态生效
@@ -591,6 +594,33 @@ class UpdateManager(
     fun openInstallPermissionSettings()
 }
 ```
+
+0.11.0 后台周期检查（供 Android WorkManager 周期 Worker 调用；不打断下载/安装，后台非 busy 时同步可展示的 UI phase）：
+
+```kotlin
+sealed interface BackgroundCheckResult {
+    data class UpdateAvailable(val info: UpdateInfo, val forced: Boolean = false) : BackgroundCheckResult
+    data class UpToDate(val info: UpdateInfo) : BackgroundCheckResult
+    data class RolloutPending(val info: UpdateInfo) : BackgroundCheckResult
+    data class Dismissed(val info: UpdateInfo) : BackgroundCheckResult
+    data class Failed(val failure: UpdateFailure) : BackgroundCheckResult
+    data object Skipped : BackgroundCheckResult
+}
+
+suspend fun checkForUpdateInBackground(): BackgroundCheckResult
+```
+
+- 自动检查关闭、应用在前台、下载/校验/待安装/暂停快照存在、已有待安装记录时返回 `Skipped`（不联网、不写状态）；
+- 开始抓取时记录 `store.channel` 与当前 `taskId`；在途期间切通道或启动前台/手动检查（`taskId` 递增）后，
+  旧结果直接返回 `Skipped` 且不写缓存/时间戳/UI；结果返回时应用回到前台也直接 `Skipped` 且无副作用；
+- 语义与前台 `CheckCompleted` 一致：成功写 `lastSuccessAtMillis`/`lastAttemptAtMillis` 与缓存，不高于当前版本清缓存；
+  失败只写 `lastAttemptAtMillis` 并保留缓存/当前 phase；`NoRelease` 清缓存并在非 busy 时回到 `Idle`；
+- 强制更新优先（`UpdateAvailable(forced=true)`，即使已 dismissed 或灰度未命中）；否则 dismissed 返回
+  `Dismissed`，灰度未命中返回 `RolloutPending`，均不提示通知；若应用仍在后台且非下载/校验/待安装 busy，
+  同步 `state.phase`（`Available`/`UpToDate`/`RolloutPending`；`NoRelease`→`Idle`）与 `lastCheckAtMillis`，
+  使通知点击回到同一进程时立即展示结果；不修改下载/安装流程，不发 `UpdateEvent`（跨进程场景下一次
+  `onAppEntered()` 从缓存快速展示）。
+
 0.5.0 起所有 UI 状态/代际/看门狗/安装迁移经单一 `dispatch(Event)` 进入 `reduce`（`transitionLock`
 内执行，等价事件队列 reducer）。store 读取（含首次 `installId` 生成、`routeHealth` 解析）在进入
 `transitionLock` 前的 `StoreSnapshot` 中完成；`reduce` 只做状态迁移并收集 `Effects` 列表（store 写、
@@ -664,6 +694,13 @@ object ReleaseKite {
     ): UpdateManager
     val manager: UpdateManager
     fun isInitialized(): Boolean
+    // 0.11.0：后台周期检查（必须在 initialize 之后调用；最小间隔 15 分钟）
+    fun schedulePeriodicCheck(
+        context: Context,
+        intervalMinutes: Long,
+        unmeteredOnly: Boolean = true,
+    )
+    fun cancelPeriodicCheck(context: Context)
     fun onForeground()
     fun onBackground()
 }
@@ -671,6 +708,11 @@ object ReleaseKite {
 - `initialize` 读取 `packageManager.getPackageInfo(packageName, 0).versionName` 与 `PackageInfoCompat.getLongVersionCode`；默认 UA `"ReleaseKite/${BuildConfig.RELEASEKITE_VERSION} (${packageName})"`（若 config.userAgent 仍为默认 `"ReleaseKite"`）。
 - 默认实现：`GitHubUpdateSource`、`HttpUpdateDownloader`、`WorkManagerUpdateDownloadScheduler`、`SharedPrefsUpdateStore`、`AndroidApkValidator`、`AndroidUpdateInstaller`、`AndroidUpdateNotifier`、`AndroidUpdateEnvironment`；`CoroutineScope(SupervisorJob() + Dispatchers.IO)`。0.5.0 起同一个 `SharedPrefsUpdateStore` 同时注入 `GitHubUpdateSource`（ETag/304）与 `UpdateManager`。
 - `initialize(..., updateSource = ...)`：注入自定义 `UpdateSource`（企业内网/Gitee/自建 JSON 等），此时不创建默认 GitHub 源；`initialize(..., releasesApiBase = ...)`：使用默认 GitHub 源但覆盖 API base，要求非空且以 `https://` 开头（尾部 `/` 会归一化）；两者都为 null 时保持匿名 `api.github.com`。0.7.0 起 `initialize(..., installer = ...)` 可注入自定义 `UpdateInstaller`（如 Play In-App Updates/企业分发适配器）；省略时使用 `AndroidUpdateInstaller(context, config.installMode)`。0.9.0 起 `initialize(..., downloadScheduler = ...)` 可注入自定义下载调度器/Worker（私有/鉴权源）；省略时使用 `WorkManagerUpdateDownloadScheduler`。自定义源公共/签名 URL 优先使用 `config.downloadHostAllowlist` + 内置 Worker；重复调用仍幂等，首次创建后忽略后续参数。
+- 0.11.0 `schedulePeriodicCheck(context, intervalMinutes, unmeteredOnly = true)`：要求已 `initialize`，
+  `intervalMinutes >= 15`（`UpdateDefaults.MIN_PERIODIC_CHECK_INTERVAL_MINUTES`）；唯一周期任务
+  `releasekite-periodic-check`（tag 同名，`ExistingPeriodicWorkPolicy.UPDATE`），约束默认
+  `NetworkType.UNMETERED` + `requiresBatteryNotLow=true`，`unmeteredOnly=false` 改为 `NETWORK_CONNECTED`；
+  重复调度更新间隔/约束。`cancelPeriodicCheck(context)` 取消唯一周期任务（已发通知保留）。
 - `config.installMode` 默认 `LEGACY_INTENT`（旧 `ACTION_VIEW` 路径不变）；设为 `PACKAGE_INSTALLER` 时 Android 实现通过 `PackageInstaller` 会话提交并通过 `InstallResultReceiver` 映射 `STATUS_SUCCESS/FAILURE_ABORTED/FAILURE_BLOCKED/其它失败`；`STATUS_PENDING_USER_ACTION` 会拉起系统确认界面。`PackageReplacedReceiver` 监听 `MY_PACKAGE_REPLACED` 记录成功。结果保存在 `releasekite_update` 的 `install_outcome_*` key，由 Manager 在回前台/冷启动时消费。
 
 内部契约：
@@ -678,10 +720,12 @@ object ReleaseKite {
 - prefs：`releasekite_update`（key 与 ZhiBox `SharedPrefsUpdateStore` 一致；`CACHE_META_SCHEMA=2`；ETag key `etag_stable` / `etag_beta`，`clearCache()` 一并清除）。
 - 下载目标 prefs：`releasekite_download_target`（独立文件；按 `workId` 保存本次下载的完整
   `UpdateInfo`，在 WorkRequest 提交前用 `commit()` 写入，供跨进程恢复使用）。
-- 通知：channel `releasekite_update`，进度 ID 4201，完成 ID 4202，PendingIntent requestCode 4203；小图标 `R.drawable.releasekite_ic_notification`。
+- 通知：channel `releasekite_update`，进度 ID 4201，完成 ID 4202，更新可用 ID 4204，PendingIntent requestCode 4203/4205；小图标 `R.drawable.releasekite_ic_notification`。更新可用通知（0.11.0）只打开宿主、不带 `EXTRA_INSTALL_UPDATE`；下载完成通知会取消更新可用通知。
 - FileProvider authority：`"${context.packageName}.releasekite.updates"`。
 - 0.7.0 安装结果接收器（均 `exported=false`，由库清单声明）：`io.github.releasekite.internal.InstallResultReceiver`（action `io.github.releasekite.action.INSTALL_STATUS`，PackageInstaller 状态回调）与 `io.github.releasekite.internal.PackageReplacedReceiver`（action `android.intent.action.MY_PACKAGE_REPLACED`）。0.7.2 起接收器在 `onReceive` 用 `goAsync()` 把持久化/通知工作切到后台线程并捕获异常；`PackageReplacedReceiver` 仅在存在 `installerLaunchedVersion`/`downloadedVersion` 标记时记录 `SUCCESS`。
 - Worker：`io.github.releasekite.internal.ReleaseKiteDownloadWorker`；唯一工作名 `releasekite-update-download`，tag `releasekite-update`；无 Network/Storage 约束。
+- 0.11.0 周期 Worker：`io.github.releasekite.internal.ReleaseKitePeriodicCheckWorker`；唯一周期工作名与 tag 均为 `releasekite-periodic-check`，无输入 Data；调用 `ReleaseKite.manager.checkForUpdateInBackground()`；发现可提示新版本发更新可用通知，无更新/灰度未命中/已取消/`NoRelease`/`Skipped` 取消该通知；普通检查失败记录日志并保留现有缓存/phase 与周期任务，不修改下载/安装流程。宿主多进程/自定义 `WorkerFactory` 需同时支持该 Worker 构造器（consumer rules 已保留）。
+- 更新可用通知清理（0.11.0）：Manager 在 `dismiss()`、关闭自动检查、切换通道、前台检查完成、开始/恢复下载、后台下载完成时调用 `UpdateNotifier.cancelUpdateAvailable()`；Android 默认实现清除 ID 4204（`notifyDownloadComplete` 也会取消）。下载完成通知 ID 4202 与更新可用通知互不复用。
 - Worker input keys：`version`、`apk_url`、`apk_size`、`sha256`、`sha256_url`、`html_url`、`repository`、`file_prefix`、`user_agent`、`mirrors`（`\n` 分隔）、`require_checksum`、`timeout_ms`、`segments`（默认 1；`0`=自适应，`1`=关闭，`2..16`=固定；负值等非法值安全回退 `1`）、`adaptive_segments_unmetered_only`（默认 `true`，仅 `segments=0` 生效）、`max_bytes_per_second`（默认 `0`，0=不限速，负值安全回退 `0`）、`network_policy`（0.9.0，默认 `ANY`，支持 `UNMETERED_ONLY`）、`download_host_allowlist`（0.9.0，`\n` 分隔 host，缺省空集合）；output：`apk_path`、`failure`（**固定字符串编码**，见下）、`network_policy_blocked`（0.9.0，布尔，默认 false）。不保留 `installed_already`：目标版本已安装时 Worker 返回 `Result.success()` 且无 `apk_path`，Manager 按 SUCCEEDED + 无 apkPath 清理。
 - 进度通知（前台服务/通知栏）是 Android 实现细节：`AndroidUpdateNotifier` 可提供 `progressNotification()/notifyProgress()/cancelProgress()` 等 public 方法供 Worker 使用，**不要求** core 的 `UpdateNotifier` 接口包含它们。0.6.1 起 `progressNotification()/notifyProgress()` 追加可选 `bytesPerSecond: Long = 0L`、`etaSeconds: Long = -1L` 参数（旧调用兼容）；通知文案展示速度与 ETA（未知 ETA 只显示速度，无速度样本保持百分比文案）。
 - `UpdateDownloadContract.encodeUpdateFailure/decodeUpdateFailure` 使用**固定字符串**（不受 R8/

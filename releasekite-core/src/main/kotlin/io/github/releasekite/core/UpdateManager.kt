@@ -141,6 +141,12 @@ class UpdateManager(
             val trigger: UpdateTrigger,
             val result: Result<UpdateInfo>,
         ) : Event
+        data class BackgroundCheckCompleted(
+            val channel: UpdateChannel,
+            val taskId: Long,
+            val result: Result<UpdateInfo>,
+        ) : Event
+        data object BackgroundCheckStart : Event
         data class VerifyCachedCompleted(
             val id: Long,
             val result: Result<UpdateInfo>,
@@ -236,6 +242,11 @@ class UpdateManager(
         val deliveryToken: DeliveryToken,
     )
 
+    private data class BackgroundCheckContext(
+        val channel: UpdateChannel,
+        val taskId: Long,
+    )
+
     private data class AppResumedAction(
         val checkInstallPermission: Boolean,
         val resolvePending: Boolean,
@@ -317,7 +328,13 @@ class UpdateManager(
             } else {
                 null
             },
-            pausedDownload = if (event is Event.Init) store.pausedDownload() else null,
+            pausedDownload = if (
+                event is Event.Init || event is Event.BackgroundCheckCompleted
+            ) {
+                store.pausedDownload()
+            } else {
+                null
+            },
         )
     }
 
@@ -366,11 +383,13 @@ class UpdateManager(
         Event.ResolveInstallerOutcome -> return reduceResolveInstallerOutcome(effects, snapshot)
         Event.ConsumeInstallOutcome -> return consumeInstallOutcome(effects, snapshot)
         Event.IsDownloadInProgress -> return isDownloadInProgressPhase(_state.value.phase)
+        Event.BackgroundCheckStart -> return BackgroundCheckContext(snapshot.channel, taskId)
 
         is Event.StartCheck -> startCheckInternal(event.trigger, snapshot, effects)
         Event.CheckNow -> checkNowInternal(snapshot, effects)
 
         is Event.SetAutoCheckEnabled -> {
+            if (!event.enabled) effects.add { notifier.cancelUpdateAvailable() }
             effects.add { store.autoCheckEnabled = event.enabled }
             _state.update { it.copy(autoCheckEnabled = event.enabled) }
         }
@@ -387,6 +406,7 @@ class UpdateManager(
                 store.lastAttemptAtMillis = 0L
                 store.dismissedVersion = null
             }
+            effects.add { notifier.cancelUpdateAvailable() }
             taskId++
             checkJob?.cancel()
             deliveryGuard.revokeDelivery()
@@ -403,6 +423,7 @@ class UpdateManager(
 
         is Event.ShowCached -> {
             if (isDownloadInProgressPhase(_state.value.phase)) return null
+            effects.add { notifier.cancelUpdateAvailable() }
             // 冷启动展示缓存时也必须重新计算 forced 与灰度资格（21ba14b / 038699a）：
             // - 否则「暂时退出」后重启的强制弹窗会丢失 forced，变成可取消；
             // - 未命中灰度的设备也不能因为缓存而绕过 rollout。
@@ -430,6 +451,7 @@ class UpdateManager(
 
         is Event.ShowRolloutPending -> {
             if (isDownloadInProgressPhase(_state.value.phase)) return null
+            effects.add { notifier.cancelUpdateAvailable() }
             _state.update { current ->
                 if (isDownloadInProgressPhase(current.phase)) {
                     current
@@ -456,6 +478,7 @@ class UpdateManager(
                         store.lastAttemptAtMillis = nowAttempt
                         store.saveCached(info)
                     }
+                    effects.add { notifier.cancelUpdateAvailable() }
                     effects.add { _events.tryEmit(UpdateEvent.CheckCompleted(event.trigger, info, null)) }
                     // 新检查结果代表新一轮更新：清空上一次强制更新的失败计数。
                     downloadFailureCount = 0
@@ -493,6 +516,9 @@ class UpdateManager(
                     effects.add {
                         store.lastAttemptAtMillis = attemptNow
                         if (failure == UpdateFailure.NoRelease) store.clearCache()
+                    }
+                    if (failure == UpdateFailure.NoRelease) {
+                        effects.add { notifier.cancelUpdateAvailable() }
                     }
                     effects.add { _events.tryEmit(UpdateEvent.CheckCompleted(event.trigger, null, failure)) }
                     // NoRelease 的 clearCache 已在副作用中排队；本次 fallback 读取必须按清空后处理。
@@ -532,6 +558,12 @@ class UpdateManager(
                 },
             )
         }
+
+        is Event.BackgroundCheckCompleted -> return reduceBackgroundCheckCompleted(
+            event,
+            effects,
+            snapshot,
+        )
 
         is Event.VerifyCachedCompleted -> {
             if (event.id != taskId) return null
@@ -671,6 +703,7 @@ class UpdateManager(
 
         is Event.DownloadCompletedInBackground -> {
             if (!completeDelivery(event.deliveryToken)) return null
+            effects.add { notifier.cancelUpdateAvailable() }
             effects.add { notifier.notifyDownloadComplete(event.info) }
             _state.update { it.copy(phase = UpdatePhase.Idle) }
         }
@@ -808,6 +841,143 @@ class UpdateManager(
         dispatch(Event.CheckNow)
     }
 
+    /**
+     * 后台周期检查入口（0.11.0）：供 Android WorkManager 周期 Worker 调用。
+     *
+     * 与前台检查共享 source/config/store，不打断下载/安装流程：
+     * - 自动检查关闭、应用在前台、下载/校验/待安装/暂停快照/待安装记录存在时跳过（不联网）；
+     * - 成功后按既有检查语义写入 `lastSuccessAtMillis`/`saveCached`，不高于当前版本时清缓存；
+     *   应用仍在后台且非 busy 时同步 phase（Available/UpToDate/RolloutPending）与 lastCheckAt，
+     *   保证通知点击回到同一进程时立即展示结果；不发 UpdateEvent；
+     * - 失败只记录 `lastAttemptAtMillis`（`NoRelease` 同时清缓存并回到 Idle），不弹出前台失败状态；
+     * - 强制更新优先于 dismissed/灰度，其余已 dismissed 版本返回 [BackgroundCheckResult.Dismissed]；
+     *   灰度未命中返回 [BackgroundCheckResult.RolloutPending]，均不提示。
+     *
+     * 调用方（Host/Worker）负责仅在后台执行，并按 [BackgroundCheckResult.UpdateAvailable] 发通知。
+     */
+    suspend fun checkForUpdateInBackground(): BackgroundCheckResult {
+        if (!store.autoCheckEnabled) return BackgroundCheckResult.Skipped
+        if (environment.isAppForeground) return BackgroundCheckResult.Skipped
+        if (store.downloadedVersion != null || store.downloadedApkPath != null) {
+            return BackgroundCheckResult.Skipped
+        }
+        if (store.pausedDownload() != null) return BackgroundCheckResult.Skipped
+        val phase = _state.value.phase
+        if (isDownloadInProgressPhase(phase) || phase is UpdatePhase.InstallNotCompleted) {
+            return BackgroundCheckResult.Skipped
+        }
+        val context = dispatch(Event.BackgroundCheckStart) as BackgroundCheckContext
+        val result = try {
+            source.fetchLatest(context.channel)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(UpdateException(UpdateFailure.Network, e.message))
+        }
+        return dispatch(
+            Event.BackgroundCheckCompleted(context.channel, context.taskId, result),
+        ) as BackgroundCheckResult
+    }
+
+    /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
+    private fun reduceBackgroundCheckCompleted(
+        event: Event.BackgroundCheckCompleted,
+        effects: Effects,
+        snapshot: StoreSnapshot,
+    ): BackgroundCheckResult {
+        // 后台请求在途期间若通道切换、前台/手动检查启动（taskId 递增），旧结果直接丢弃且不写任何状态。
+        if (event.taskId != taskId || event.channel != snapshot.channel) return BackgroundCheckResult.Skipped
+        if (!snapshot.autoCheckEnabled) return BackgroundCheckResult.Skipped
+        if (snapshot.downloadedVersion != null || snapshot.downloadedApkPath != null) {
+            return BackgroundCheckResult.Skipped
+        }
+        if (snapshot.pausedDownload != null) return BackgroundCheckResult.Skipped
+        val phase = _state.value.phase
+        if (isDownloadInProgressPhase(phase) || phase is UpdatePhase.InstallNotCompleted) {
+            return BackgroundCheckResult.Skipped
+        }
+        if (environment.isAppForeground) return BackgroundCheckResult.Skipped
+        return event.result.fold(
+            onSuccess = { info ->
+                val nowSuccess = clock()
+                val nowAttempt = clock()
+                effects.add {
+                    store.lastSuccessAtMillis = nowSuccess
+                    store.lastAttemptAtMillis = nowAttempt
+                }
+                val newer = isNewerVersion(info.versionName, environment.currentVersionName)
+                if (!newer) {
+                    effects.add { store.clearCache() }
+                    val outcome = BackgroundCheckResult.UpToDate(info)
+                    publishBackgroundPhase(outcome, info, nowSuccess)
+                    outcome
+                } else {
+                    effects.add { store.saveCached(info) }
+                    val forced = UpdateRollout.isForced(info, environment.currentVersionName)
+                    val outcome = when {
+                        forced -> BackgroundCheckResult.UpdateAvailable(info, forced = true)
+                        info.versionName == snapshot.dismissedVersion -> BackgroundCheckResult.Dismissed(info)
+                        !UpdateRollout.isEligible(snapshot.installId, info) ->
+                            BackgroundCheckResult.RolloutPending(info)
+
+                        else -> BackgroundCheckResult.UpdateAvailable(info)
+                    }
+                    publishBackgroundPhase(outcome, info, nowSuccess)
+                    outcome
+                }
+            },
+            onFailure = { error ->
+                val failure = (error as? UpdateException)?.failure ?: UpdateFailure.Network
+                val attemptNow = clock()
+                effects.add {
+                    store.lastAttemptAtMillis = attemptNow
+                    if (failure == UpdateFailure.NoRelease) store.clearCache()
+                }
+                if (failure == UpdateFailure.NoRelease) {
+                    _state.update { current ->
+                        if (isDownloadInProgressPhase(current.phase)) {
+                            current
+                        } else {
+                            current.copy(phase = UpdatePhase.Idle)
+                        }
+                    }
+                }
+                BackgroundCheckResult.Failed(failure)
+            },
+        )
+    }
+
+    /**
+     * 仅允许在 reducer 内调用：后台检查不打断下载/安装，但把已缓存的检查结果同步到非活跃
+     * UI 状态，保证通知点击回到同一进程时立即展示更新（而不是停留在此前的 UpToDate/CheckFailed）。
+     */
+    private fun publishBackgroundPhase(
+        outcome: BackgroundCheckResult,
+        info: UpdateInfo,
+        checkedAt: Long,
+    ) {
+        val phase = when (outcome) {
+            is BackgroundCheckResult.UpdateAvailable ->
+                UpdatePhase.Available(UpdateTrigger.AUTO, info, forced = outcome.forced)
+
+            is BackgroundCheckResult.RolloutPending ->
+                UpdatePhase.RolloutPending(info, info.rolloutPercent)
+
+            is BackgroundCheckResult.Dismissed,
+            is BackgroundCheckResult.UpToDate,
+            -> UpdatePhase.UpToDate(UpdateTrigger.AUTO, environment.currentVersionName)
+
+            else -> return
+        }
+        _state.update { current ->
+            if (isDownloadInProgressPhase(current.phase) || current.phase is UpdatePhase.InstallNotCompleted) {
+                current
+            } else {
+                current.copy(phase = phase, lastCheckAtMillis = checkedAt)
+            }
+        }
+    }
+
     private fun checkNowInternal(snapshot: StoreSnapshot, effects: Effects) {
         if (!isDownloadInProgressPhase(_state.value.phase)) {
             startCheckInternal(UpdateTrigger.MANUAL, snapshot, effects)
@@ -868,6 +1038,7 @@ class UpdateManager(
         deliveryGuard.retireWorkId(activeDownloadWorkId)
         deliveryGuard.revokeDelivery()
         effects.add { notifier.prepare() }
+        effects.add { notifier.cancelUpdateAvailable() }
         effects.add { store.savePendingInstallOutcome(null) }
         clearPausedSnapshot(effects)
         clearPendingInstall(effects)
@@ -1000,6 +1171,7 @@ class UpdateManager(
         downloadActiveInProcess = true
         activeDownloadWorkId = null
         cancelDownloadWatchdog()
+        effects.add { notifier.cancelUpdateAvailable() }
         activeForced = activeForced ||
             UpdateRollout.isForced(snapshot.info, environment.currentVersionName)
         _state.update {
@@ -1604,6 +1776,7 @@ class UpdateManager(
                 if (phase.forced) return
                 val version = phase.info.versionName
                 effects.add { store.dismissedVersion = version }
+                effects.add { notifier.cancelUpdateAvailable() }
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
             }
 

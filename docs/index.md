@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.10.1 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.11.0 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -48,6 +48,12 @@
 
     Beta 通道、灰度分桶、强制更新、镜像/线路回退、缓存与强制逃生阈值。
 
+-   **后台周期检查（0.11.0）**
+
+    ---
+
+    可选 WorkManager 周期检查（最小 15 分钟，默认仅非计量网络且电量不低），发现新版本发通知；复用自定义源/Gitea 源与强制/灰度规则。
+
 -   **Compose 原生**
 
     ---
@@ -61,6 +67,11 @@
     `releasekite-core`（纯 JVM）、`releasekite`（Android）、`releasekite-compose`（UI）、可选 `releasekite-source-gitea`（Gitea 源）按需引入。
 
 </div>
+
+## 0.11.0 亮点
+
+- 新增可选后台周期检查：`ReleaseKite.schedulePeriodicCheck` / `cancelPeriodicCheck`，默认仅非计量网络+电量不低，最小 15 分钟；复用现有 `UpdateSource`/Gitea 源/store，后台同步可展示状态与缓存（不打断下载/安装）。
+- 发现可提示新版本时发「发现新版本」通知（点击只打开应用）；强制更新优先，灰度未命中/已取消不通知；检查失败不影响下载/UI，测试总数 432 例。
 
 ## 0.10.1 亮点
 
@@ -154,7 +165,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.10.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.0")
 ```
 
 ```kotlin

@@ -18,8 +18,8 @@ import io.github.releasekite.core.UpdateInfo
 import io.github.releasekite.core.UpdateNotifier
 
 /**
- * 应用更新通知（契约 §2）：渠道 `releasekite_update`，进度 4201 / 完成 4202 /
- * PendingIntent requestCode 4203，小图标 `R.drawable.releasekite_ic_notification`。
+ * 应用更新通知（契约 §2）：渠道 `releasekite_update`，进度 4201 / 完成 4202 / 更新可用 4204、
+ * PendingIntent requestCode 4203/4205，小图标 `R.drawable.releasekite_ic_notification`。
  *
  * 与 ZhiBox `UpdateNotifications` 的差异：
  * - 通知点击不再硬编码宿主 MainActivity，而是用 PackageManager 的 launch intent 打开宿主，
@@ -145,6 +145,7 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
     override fun notifyDownloadComplete(info: UpdateInfo) {
         runCatching {
             prepare()
+            cancelUpdateAvailable()
             if (!canPostNotifications()) return
             val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
                 .setSmallIcon(R.drawable.releasekite_ic_notification)
@@ -170,17 +171,56 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
     }
 
     /**
+     * 0.11.0 后台周期检查发现可用新版本时的通知（best-effort；点击打开宿主应用）。
+     * 与下载完成通知分离：展示「有新版本」而非「点击安装」，安装标记不会误触发。
+     */
+    fun updateAvailableNotification(info: UpdateInfo): Notification {
+        prepare()
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setSmallIcon(R.drawable.releasekite_ic_notification)
+            .setContentTitle(appContext.getString(R.string.releasekite_notification_available_title))
+            .setContentText(
+                appContext.getString(
+                    R.string.releasekite_notification_available_text,
+                    info.versionName,
+                ),
+            )
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+        launchPendingIntent(includeInstall = false, requestCode = REQUEST_VIEW_UPDATE)?.let {
+            builder.setContentIntent(it)
+        }
+        return builder.build()
+    }
+
+    @SuppressLint("MissingPermission")
+    fun notifyUpdateAvailable(info: UpdateInfo) {
+        runCatching {
+            if (!canPostNotifications()) return
+            NotificationManagerCompat.from(appContext)
+                .notify(UPDATE_AVAILABLE_NOTIFICATION_ID, updateAvailableNotification(info))
+        }
+    }
+
+    override fun cancelUpdateAvailable() {
+        runCatching { NotificationManagerCompat.from(appContext).cancel(UPDATE_AVAILABLE_NOTIFICATION_ID) }
+    }
+
+    /**
      * 宿主启动入口的 PendingIntent：库态下不引用宿主 Activity 类名，
      * 用 `getLaunchIntentForPackage` + 安装标记 extra（宿主在入口读取并调用安装）。
      */
-    private fun launchPendingIntent(): PendingIntent? {
+    private fun launchPendingIntent(
+        includeInstall: Boolean = true,
+        requestCode: Int = REQUEST_INSTALL,
+    ): PendingIntent? {
         val launch = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)
             ?: return null
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        launch.putExtra(EXTRA_INSTALL_UPDATE, true)
+        if (includeInstall) launch.putExtra(EXTRA_INSTALL_UPDATE, true)
         return PendingIntent.getActivity(
             appContext,
-            REQUEST_INSTALL,
+            requestCode,
             launch,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -210,6 +250,12 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
 
         /** 「点击安装」PendingIntent requestCode（契约 §2）。 */
         const val REQUEST_INSTALL = 4203
+
+        /** 0.11.0：后台周期检查「发现新版本」通知 id。 */
+        const val UPDATE_AVAILABLE_NOTIFICATION_ID = 4204
+
+        /** 0.11.0：「发现新版本」点击打开宿主的 PendingIntent requestCode。 */
+        const val REQUEST_VIEW_UPDATE = 4205
 
         /** 通知点击时附带给宿主的 extra：宿主入口可据此调用 installDownloadedIfReady()。 */
         const val EXTRA_INSTALL_UPDATE = "io.github.releasekite.extra.INSTALL_UPDATE"

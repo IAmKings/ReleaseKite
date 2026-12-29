@@ -176,6 +176,33 @@ sealed interface UpdateEvent {
 }
 
 /**
+ * 后台周期检查结果（0.11.0；供 Android 周期 Worker 决定是否发「发现新版本」通知）。
+ *
+ * - 后台检查不打断下载/安装流程，但会更新缓存/节流时间戳，并在应用后台且非 busy 时同步可展示的 UI phase（不发 UpdateEvent）；
+ * - [UpdateAvailable] 仅在版本更新、未处于灰度未命中/用户已取消提示时返回；
+ * - 强制更新优先于 dismissed 与灰度（与前台检查一致）。
+ */
+sealed interface BackgroundCheckResult {
+    /** 有可提示的新版本；[forced] 表示当前版本低于 `minSupportedVersion`。 */
+    data class UpdateAvailable(val info: UpdateInfo, val forced: Boolean = false) : BackgroundCheckResult
+
+    /** 当前已是最新（或服务端返回版本不高于当前版本）。 */
+    data class UpToDate(val info: UpdateInfo) : BackgroundCheckResult
+
+    /** 命中灰度但当前安装不在投放比例内，不通知。 */
+    data class RolloutPending(val info: UpdateInfo) : BackgroundCheckResult
+
+    /** 用户已取消过该版本的自动提示，不通知。 */
+    data class Dismissed(val info: UpdateInfo) : BackgroundCheckResult
+
+    /** 网络/解析等检查失败；沿用既有失败分类。 */
+    data class Failed(val failure: UpdateFailure) : BackgroundCheckResult
+
+    /** 自动检查关闭、应用在前台或下载/安装流程进行中，本次跳过且不发通知。 */
+    data object Skipped : BackgroundCheckResult
+}
+
+/**
  * 0.8.0 暂停快照：跨进程恢复暂停态所需的最小状态（目标版本 + 进度）。
  * 下载文件本身的 `.part`/分片进度由下载器保留，本快照只用于 UI 与重建任务。
  *

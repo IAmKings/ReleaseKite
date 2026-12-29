@@ -161,6 +161,35 @@ Worker 在应用不在前台时自行落盘并发出「更新已下载」通知�
 调用 `installDownloadedIfReady()` 立即续装）；通知被拒绝或不可见时，下次回到前台由
 `onAppResumed` 自动续装。
 
+### 5.7 后台周期检查（0.11.0）
+
+```text
+宿主 Application 初始化后显式调用 ReleaseKite.schedulePeriodicCheck(context, intervalMinutes)
+  └─ WorkManager 唯一周期任务 releasekite-periodic-check（≥15 分钟；默认 UNMETERED + batteryNotLow）
+       └─ ReleaseKitePeriodicCheckWorker.doWork()
+            ├─ 未初始化 → 记录日志并 no-op success（保持周期任务）
+            ├─ manager.checkForUpdateInBackground()
+            │    ├─ autoCheck 关闭 / 前台 / 下载·校验·待安装·暂停快照/待安装记录 → Skipped（不联网）
+            │    ├─ source.fetchLatest(store.channel) → 写节流时间戳与缓存（语义同前台检查）
+            │    └─ 强制优先 → UpdateAvailable；dismissed → Dismissed；灰度未命中 → RolloutPending
+            │       （后两者不通知；不发 UpdateEvent）
+            ├─ 仍在后台且非下载/安装 busy：同步 UI phase（Available/UpToDate/RolloutPending/Idle）与 lastCheckAt
+            │  （不发 UpdateEvent；保证通知点击回到同一进程时立即展示）
+            └─ UpdateAvailable → AndroidUpdateNotifier 发「发现新版本」通知（ID 4204，点击打开宿主，不带安装标记）
+               UpToDate/Dismissed/RolloutPending/NoRelease → 取消更新可用通知
+```
+
+- 后台检查通过 `UpdateManager.dispatch(BackgroundCheckCompleted)` 与前台状态机共享事件锁/缓存写入，
+  不打断下载/安装；仅在非 busy 时同步可展示的 UI phase（不发 UpdateEvent），成功缓存也让下一次 `onAppEntered()` 直接展示，失败仅更新退避时间。
+- 周期任务默认省电：非计量网络（可显式 `unmeteredOnly=false` 允许移动网络）+ 电量不低；系统 Doze/厂商
+  省电策略仍可延后实际执行时间；不提供实时推送/服务端。
+- 宿主必须在 `initialize` 后调用调度 API；Worker 复用全局 manager（含自定义 `UpdateSource`/Gitea 源/store）。
+- 后台结果事件携带开始时的 `channel` 与 `taskId`：在途期间切通道或启动前台/手动检查会使旧结果直接丢弃，
+  不写缓存/时间戳/UI；回到前台后旧结果也丢弃且无副作用（避免覆盖更新结果）。
+- 通知清理：Manager 在 dismiss、关闭自动检查、切换通道、前台检查完成、开始/恢复下载、后台下载完成时调用
+  `notifier.cancelUpdateAvailable()`；Worker 返回 `Skipped` 也取消旧「发现新版本」通知（默认 no-op 保持自定义
+  notifier 兼容）。
+
 ## 6. 状态机
 
 `UpdatePhase` 是 UI 的唯一数据源（`UpdateUiState.phase`）：
@@ -243,12 +272,12 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 313 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 338 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
    Host 生命周期/多分片下载/取消断连（含建连、响应头与源 body）/并发 Mock 服务端/单入口
    reducer/ETag 条件请求与 304 元数据刷新/ETag 仅首跳与缓存接受后提交/交付守卫与迟到 workId
    隔离/待安装恢复与安装器挂起窗口 token 复验/下载速度与 ETA 采样/自适应分片策略等），当前总计
-   **407**（core 217 / Android 70 / Compose 99 / Gitea 21）。
+   **432**（core 233 / Android 79 / Compose 99 / Gitea 21）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/
@@ -270,6 +299,7 @@ Application.onCreate()
        ├─ 读取 packageManager 的 versionName / longVersionCode
        ├─ 组装默认实现（source/downloader/scheduler/store/validator/installer/notifier/environment）
        └─ new UpdateManager(...)
+  └─ 可选：ReleaseKite.schedulePeriodicCheck(context, intervalMinutes)  // 0.11.0 后台周期检查
 
 Activity（或根 Composable）
   └─ ReleaseKiteHost()
@@ -293,6 +323,9 @@ Activity（或根 Composable）
   `downloadHostAllowlist` 后可直接复用内置 Worker/下载器）。默认 `HttpUpdateDownloader` 保持
   GitHub release 资产路径/镜像白名单，不附带鉴权头；自定义源模式见 §14.3。GitHub 源支持 ETag/304 条件请求，
   `UpdateStore` 的 ETag 方法有默认实现，旧自定义存储无需改动即可编译。
+- **后台周期检查**：0.11.0 起 `ReleaseKite.schedulePeriodicCheck(context, intervalMinutes, unmeteredOnly)`
+  注册 WorkManager 周期任务，检查复用当前 `UpdateSource`/config/store；`cancelPeriodicCheck(context)`
+  取消。后台检查不打断下载/安装，但在应用后台且非 busy 时同步可展示的 UI phase 与缓存（不发 UpdateEvent），使通知点击/回到前台立即生效；通知由 `AndroidUpdateNotifier` 的更新可用通知（ID 4204）负责。
 - **UI 定制**：`ReleaseKiteDialogStyle`（形状/容器色）与 `ReleaseKiteActions` 回调；
   也可以不用 `ReleaseKiteHost`，自行根据 `manager.state` 渲染（`ReleaseKiteUpdateDialog`
   是无状态的）。
@@ -311,6 +344,10 @@ Activity（或根 Composable）
 - 灰度分桶是确定性的本地抽样，无法证明真实用户覆盖比例（0%/100% 是可验证边界）；
 - 强制更新在完全离线时只能「失败 3 次后暂时退出」，无法强制联网；
 - GitHub 匿名 API 限流 60 次/小时/IP，客户端不做绕过；默认源会发送 ETag 条件请求以节省配额；
+- 0.11.0 后台周期检查是宿主显式启用的可选 WorkManager 周期任务：最小间隔 15 分钟，默认仅非计量网络且
+  电量不低；实际触发受系统 Doze/厂商省电策略影响，不保证准确时刻，也不提供服务端实时推送；
+  宿主须在 Application 调用 `initialize`，Worker 依赖主进程全局 manager（多进程宿主仍须遵守
+  §6.2/§12 的主进程约束）。检查失败只记录尝试时间/日志，不发失败通知。
 - 默认 GitHub 源不内置私有仓库鉴权/企业内网 API 鉴权：可通过 `ReleaseKite.initialize(updateSource = ...)`
   注入自定义 `UpdateSource` 或覆盖 `releasesApiBase`（仅改变版本发现 API host）；0.9.0 起下载层支持
   显式 `downloadHostAllowlist` 的自定义 HTTPS 源（路径不限 GitHub release 布局、禁用内置镜像），或通过

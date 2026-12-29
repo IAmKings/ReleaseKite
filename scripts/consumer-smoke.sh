@@ -201,10 +201,14 @@ grep -q "io.github.releasekite.internal.ReleaseKiteDownloadWorker" "$SEEDS" || {
   echo "R8 seeds 未保留 ReleaseKiteDownloadWorker（consumer ProGuard 规则失效）" >&2
   exit 1
 }
+grep -q "io.github.releasekite.internal.ReleaseKitePeriodicCheckWorker" "$SEEDS" || {
+  echo "R8 seeds 未保留 ReleaseKitePeriodicCheckWorker（consumer ProGuard 规则失效）" >&2
+  exit 1
+}
 grep -q "io.github.releasekite.internal.ReleaseKiteFileProvider" "$SEEDS" || {
   echo "R8 seeds 未保留 ReleaseKiteFileProvider" >&2
   exit 1
 }
 
 echo "==> OK: $APK"
-echo "==> R8 seeds 保留 Worker/FileProvider；POM + mavenLocal consumer 编译/打包通过"
+echo "==> R8 seeds 保留 Download/PeriodicCheck Worker 与 FileProvider；POM + mavenLocal consumer 编译/打包通过"
