@@ -70,6 +70,7 @@ jobs:
         run: |
           python3 scripts/test-publish-workflow.py
           python3 scripts/test-site-links.py
+          python3 scripts/test-custom-source-tool.py
 
       - name: Validate AI skills
         run: python3 scripts/test-skills.py

@@ -1,0 +1,16 @@
+{
+  "versionName": "1.2.3",
+  "tagName": "v1.2.3",
+  "title": "Example App v1.2.3",
+  "notes": "Custom update source example release notes.",
+  "publishedAt": "2026-12-30T00:00:00Z",
+  "htmlUrl": "https://files.example.com/releases/v1.2.3",
+  "apkUrl": "https://files.example.com/releases/example-app-1.2.3.apk",
+  "apkSizeBytes": 12345678,
+  "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "sha256Url": "https://files.example.com/releases/example-app-1.2.3.apk.sha256",
+  "channel": "STABLE",
+  "rolloutPercent": 100,
+  "minSupportedVersion": null,
+  "metaUrl": "https://files.example.com/releases/example-app-1.2.3-update.json"
+}

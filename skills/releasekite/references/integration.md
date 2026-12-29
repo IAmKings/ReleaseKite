@@ -82,13 +82,18 @@ class App : Application() {
   `api.github.com`；`releasesApiBase` 必须 HTTPS）。默认 `GitHubUpdateSource` 会自动使用 ETag
   `If-None-Match`/304 复用缓存（304 仍会重新拉取 `-update.json`，保持 0.4.0 灰度/强制语义）；仅覆盖
   API base 时路径语义仍为 `<base>/latest` 与 `<base>?per_page=...`。
-- 注意：`updateSource`/`releasesApiBase` 只改变版本发现，`ReleaseKite.initialize` 的下载仍走内置
-  GitHub 资产下载器（只允许 `https://github.com` 本仓库 release 路径与镜像前缀，不带鉴权）。Gitee、
-  企业内网或私有仓库资产需要高级装配 `UpdateManager` + 自定义 `UpdateDownloadScheduler`/Worker
-  与自定义 `UpdateDownloader`（`UpdateManager` 本身没有 downloader 参数）。仅配置 `releasesApiBase`
-  指向 GitHub Enterprise 也不会放宽下载器白名单；资产不在 github.com 时需配置镜像前缀或高级装配。
-  细节见
-  [INTEGRATION §2.1](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#21-自定义更新源--私有-api-base050)。
+- 0.9.0 起支持自定义/私有下载源：
+  - 公共/预签名 HTTPS 资产：在 `ReleaseKiteConfig` 传 `downloadHostAllowlist = setOf("files.example.com", ...)`
+    后配合自定义 `UpdateSource` 调用 `ReleaseKite.initialize(context, config, updateSource = mySource)`，
+    可复用内置 WorkManager/Worker/下载器；自定义源模式只允许白名单内的 HTTPS host（路径不限 GitHub
+    release 布局，不使用内置 GitHub 镜像）；默认空集合保持 GitHub Release 行为。
+  - 私有/鉴权源：在 `ReleaseKite.initialize(..., downloadScheduler = myScheduler)` 注入自定义
+    `UpdateDownloadScheduler`/Worker，用 `HttpUpdateDownloader(allowedDownloadHosts = ..., requestHeadersProvider = ...)`
+    下载；鉴权头仅每次尝试首跳发送、重定向剥离，token 不得写入 `DownloadRequest`/WorkManager Data/日志。
+  - `releasesApiBase` 仍只改变版本检查 API base，不自动放宽下载 host 白名单。Gitee/Gitea 当前未内置
+    适配器，可先实现自定义 `UpdateSource` + 上述下载配置/调度器；可选源模块列为后续候选（见 ROADMAP）。
+  - 完整示例与校验工具见 `samples/custom-source/README.md` 与 `scripts/validate-custom-source.py`；细节见
+    [INTEGRATION §2.1](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#21-自定义更新源--私有-api-base050)。
 
 ## 5. 挂载全局 UI（Compose）
 

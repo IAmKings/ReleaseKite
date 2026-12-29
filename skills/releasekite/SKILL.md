@@ -77,6 +77,7 @@ implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.9.0")
 - [安全模型](https://github.com/IAmKings/ReleaseKite/blob/main/docs/SECURITY.md)
 - [测试与验收](https://github.com/IAmKings/ReleaseKite/blob/main/docs/TESTING.md)
 - [宿主发布模板](https://github.com/IAmKings/ReleaseKite/blob/main/samples/github-workflows/release.yml)
+- [自定义源示例与校验工具](https://github.com/IAmKings/ReleaseKite/tree/main/samples/custom-source)
 - [release-policy 示例](https://github.com/IAmKings/ReleaseKite/blob/main/samples/release-policy.json)
 - [可运行示例](https://github.com/IAmKings/ReleaseKite/tree/main/sample)
 
@@ -91,4 +92,3 @@ implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.9.0")
 - **维护本仓库**：按 `docs/TESTING.md` 跑门禁（单测、Debug/Release、lint、publish、consumer smoke），
   不把“部分测试通过”当成发布通过；不修改历史 tag。
 - **任何改动**：最后报告改了什么、验证命令、未覆盖的边界；不要把 secrets、keystore、token 写进 repo 或对话输出。
-

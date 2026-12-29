@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- 自定义/私有更新源接入示例与校验工具：新增 `samples/custom-source/`（公共/预签名源示例、
+  `JsonUpdateSource.kt` 参考实现、私有鉴权源 `downloadScheduler` 说明与示例 manifest）与
+  `scripts/validate-custom-source.py`（manifest/APK SHA-256/`update.json` 校验，带单元测试
+  `scripts/test-custom-source-tool.py` 并接入 CI）；`skills/releasekite/references/integration.md`
+  同步 0.9.0 自定义源能力。
+- `docs/ROADMAP.md` 新增「后续候选评估项（0.9.0 之后）」，集中记录 Gitea/Gitee 可选源模块、Play
+  In-App Updates、后台周期检查、自动重试、增量/多 ABI、Maven Central 等未实施项的优先级与决策状态。
+
 ## [0.9.0] - 2026-12-29
 
 ### Added

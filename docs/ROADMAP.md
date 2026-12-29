@@ -49,6 +49,25 @@
 - JitPack `v0.9.0` 构建状态 `ok`（commit `fd9d1c6`，modules 三模块）；三模块 pom/module/jar|aar 共 9 个制品回读 200。
 - 文档站已显示「当前版本 v0.9.0」。
 
+## 后续候选评估项（0.9.0 之后）
+
+> 本表汇总前期评估中尚未实施的项；不代表已承诺版本，进入版本前需单独立项/设计/验证。
+> 自定义/私有源与下载网络策略已在 0.9.0 交付，见上方章节。
+
+| 项 | 优先级 | 状态/决策 | 说明与验收方向 |
+|---|---|---|---|
+| 自定义源接入示例、校验工具、skill 同步 | P1 | **已完成（2026-12-30）** | 新增 `samples/custom-source/`（公共/预签名源示例、鉴权源指引、示例 JSON）与 `scripts/validate-custom-source.py`（manifest/APK/update.json 校验）；同步 `skills/releasekite/references/integration.md`；不改变库 API/版本 |
+| Gitea 可选源模块 `releasekite-source-gitea` | P1（自托管/国内替代优先） | **建议立项（0.10.0 候选）** | 独立可选模块，提供 `GiteaUpdateSource`：可配置 base URL、owner/repo、token；复用 0.9.0 host allowlist/鉴权下载能力；需用真实公开/私有 Gitea 实例验收，不进入默认 core |
+| Gitee 可选源模块 `releasekite-source-gitee` | P2（视国内用户需求） | 待 API/鉴权验证后立项 | Gitee Release API/字段/限流/资产 URL 与 GitHub 不同，不能直接复用 GitHub parser；独立可选模块，先验证公开/私有仓库与 token 流程 |
+| Play In-App Updates 可选适配器 | P1（若服务 Google Play）；当前侧载定位为边界 | 待立项 | 独立可选模块/适配器（Play Core 不进入 core）；当前仍按 SECURITY 指引由宿主接入 Play 流程或注入 `UpdateInstaller` |
+| 后台周期检查/推送触发 | P2 | 候选 | 当前只有冷启动 `onAppEntered()` 节流检查与手动 `checkNow()`；需设计周期 Worker、通知与省电策略 |
+| 跨任务自动重试/退避 | P2 | 候选 | 单次任务内有线路重试与镜像回退；跨任务失败目前需用户手动重试；需避免与暂停/网络策略冲突 |
+| 增量/差分更新 | P3 / 已知边界 | 暂不做 | APK v2/v3 签名覆盖整文件，应用内无 release 私钥无法重签补丁；需单独协议与签名方案评估 |
+| 多 APK/ABI/App Bundle 选择 | P2 / 已知边界 | 待评估 | 当前单 universal APK；若对标商店级分发需单独立项 |
+| 通知栏暂停/恢复动作、运行时调整限速/显示当前限速 | P2 | 0.8.0 Should 未做 | 延续 0.8.0 Should 项，需独立设计/验证 |
+| Maven Central 发布 | P3（发行渠道） | 待凭据 | 非更新功能；需要命名空间、GPG 签名密钥与 Secrets |
+| 更多 UI 语言 | P3 | 候选 | 当前英文 + 简体中文 |
+
 ## 0.8.2 复审修复（已发布）
 
 **状态：0.8.2 已发布（2026-12-29）；兼容性与文档修复完成，二次两轴审查通过，371 例测试、完整发布门禁与制品验证通过。**

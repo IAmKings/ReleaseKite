@@ -46,7 +46,8 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
   Worker 在计量网络预检阶段拦截下载（不计强制失败次数、不消耗流量），`UpdatePhase.DownloadFailed.networkPolicyBlocked`
   标记并在 Compose 弹窗/设置行展示 Wi‑Fi 专属提示；默认 `ANY` 保持旧行为。
 - **测试与文档**：新增自定义 host/header、网络策略、契约/facade/UI 回归，测试总数 382 例
-  （core 215 / Android 68 / Compose 99）。
+  （core 215 / Android 68 / Compose 99）；自定义源示例与校验工具见
+  [`samples/custom-source`](samples/custom-source/README.md) 与 [`scripts/validate-custom-source.py`](scripts/validate-custom-source.py)。
 
 ## 0.8.2 更新
 
@@ -242,7 +243,8 @@ myapp-1.2.3-<sha7>-update.json        # 可选：灰度比例 / 强制下限
 | [发布与资产](docs/RELEASE_PIPELINE.md) | 资产命名、Actions 模板、Beta/灰度/强制、镜像 |
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
-| [路线图](docs/ROADMAP.md) | 0.9.0 下载源扩展与网络策略、0.8.2 复审修复、0.8.1 复审修复、0.8.0 下载控制与限速与历史版本归档 |
+| [路线图](docs/ROADMAP.md) | 0.9.0 下载源扩展与网络策略、后续候选评估项与历史版本归档 |
+| [自定义源示例](samples/custom-source/README.md) | 公共/私有更新源接入示例、校验工具与安全边界 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
 
 ## 构建与测试
