@@ -317,3 +317,65 @@ Activity（或根 Composable）
 - **OkHttp/HTTP2 迁移**：本版不切换依赖。`SafeHttpClient` 已统一重定向/白名单，`withDisconnectOnCancel`
   通过主动断连补齐阻塞读取消；继续使用平台 `HttpURLConnection` 可避免新增依赖、APK 体积与
   TLS/cleartext 配置矩阵。待自适应分片/连接复用成为实际瓶颈时，再做单独 POC 并评估连接池收益。
+
+## 14. 0.8.0 架构决策（M0：暂停/恢复与全局限速）
+
+> 状态：M0 设计评审完成，待 M1–M3 实现验证；以下约定以不破坏 0.7.2 公开 API 源码兼容为前提。
+
+### 14.1 暂停/恢复状态机
+
+- **模型**：`UpdatePhase.Downloading` 末尾追加 `paused: Boolean = false`（位于 `bytesPerSecond`/
+  `etaSeconds` 之后，默认 `false`），不新增 `UpdatePhase`/`UpdateEvent` sealed 子类；暂停态通过同一个
+  `Downloading` 类型表达，避免破坏宿主的穷举 `when`。
+- **暂停快照**：core 新增 `data class PausedDownload(val info: UpdateInfo, val downloadedBytes: Long = 0L,
+  val totalBytes: Long = info.apkSizeBytes, val pausedAtMillis: Long = 0L)`。`UpdateStore` 增带默认实现的
+  `pausedDownload()` / `savePausedDownload(paused: PausedDownload?)`；`InMemoryUpdateStore` 与
+  `SharedPrefsUpdateStore` 实现（键统一 `paused_*` 前缀，写入 `releasekite_update`；旧自定义 Store
+  默认不持久化，但 Manager 内仍保持暂停快照，进程内暂停/恢复可用）。
+- **状态迁移**：
+  - `pauseDownload()` 仅在 `phase is Downloading && !paused` 时生效：记录当前位置快照（`downloadedBytes`/
+    `totalBytes`；速度/ETA 归零）、递增 `downloadGeneration`、取消当前 Work（保留 `.part`/`.segments`）、
+    取消看门狗、标记 `downloadActiveInProcess=false`、清理 `activeDownloadWorkId`，状态切为
+    `Downloading(info, downloaded, total, bytesPerSecond=0, etaSeconds=-1, paused=true)`；不触发失败弹窗、
+    不写安装记录。
+  - **迟到事件隔离**：暂停会使旧代际失效；旧 Work 的 WAITING/RUNNING/FAILED/CANCELLED 不得覆盖暂停态，
+    也不得取消新代际任务。暂停发生前尚未绑定 workId 的入队在 `BindWork`/`AfterEnqueue` 中按旧代际拒绝
+    并取消其自身任务。
+  - `resumeDownload()` 仅在暂停态且存在快照时生效：按当前 `ReleaseKiteConfig`（含 `downloadSegments`/
+    `downloadMaxBytesPerSecond`）与快照中的 `UpdateInfo` 构造新 `DownloadRequest`，代际 +1，状态切回
+    `Downloading(paused=false, downloadedBytes=快照字节, ...)` 并重新武装看门狗；新任务 WAITING/RUNNING
+    到达前保留暂停快照，首个 WAITING/RUNNING/终态确认后清除；重复调用/无暂停快照时为 no-op。
+  - **跨进程恢复**：`Event.Init`/`onAppEntered` 读取 `store.pausedDownload()`；若目标版本已不高于当前版本
+    则清理快照，否则恢复 `Downloading(paused=true, ...)`，暂停态同样阻止冷启动检查/重复入队覆盖；
+    用户须显式 `resumeDownload()`（不自动恢复下载）。`startDownload()`/切换通道/新检查产生新目标/
+    `dismiss` 清理暂停快照；通道切换同时取消可能存在的旧 Work。
+  - **保留进度**：单流 `.part` 与分片 `segment-<i>` 在取消时保留（现状已支持）；恢复时 Worker 复用既有
+    续传逻辑，不删除半包；若配置变更导致分片 plan 资产身份/分段数不匹配，按现有 SegmentStore 规则
+    重新规划（不静默混用旧分片）。Worker 取消路径负责清理前台进度通知（`cancelProgress()`），不留僵尸通知。
+  - **通知/错误语义**：暂停不是 `DownloadFailed`/`Cancelled` 错误；`retry` 仅作用于失败态，暂停态由
+    `resumeDownload` 驱动；`UpdateEvent` 不新增类型，宿主通过 `state.phase` 的 `paused` 字段感知。
+
+### 14.2 全局下载限速
+
+- **配置与契约**：`ReleaseKiteConfig` 末尾新增 `downloadMaxBytesPerSecond: Long = 0L`（0=不限速；构造时
+  `require(value >= 0)`）；`DownloadRequest` 末尾新增 `maxBytesPerSecond: Long = 0L`；Worker input 新增
+  `max_bytes_per_second`（缺省 0），Worker 重建配置时透传。旧任务缺少 key 时保持不限速。
+- **令牌桶**：core 内部 `DownloadRateLimiter`（令牌桶）按 `rate = downloadMaxBytesPerSecond` 初始化；
+  容量/突发取 1 秒配额（首秒可突发，长期平均不超过上限），以单调时钟补充令牌。读取 APK 响应体每块前/
+  后（按实际读取字节）申请配额，不足时挂起等待（`delay` 可被取消/超时中断）；等待期间不持状态锁。
+- **共享粒度**：一次 `HttpUpdateDownloader.download()` 创建/持有一个限速器实例，单流尝试、线路重试与
+  `SegmentDownloader` 的所有并发分片共用同一实例，保证多分片合计吞吐不超过上限；`.sha256`/元数据等
+  小文件请求不限速。`downloadMaxBytesPerSecond=0` 时不创建限速器、不增加延迟/内存分配；负数在配置
+  构造期拒绝。
+- **可测试性**：限速器的单调时钟与挂起等待函数可注入（测试用虚拟时钟/调度器，生产默认
+  `System.nanoTime` + `delay`），以确定性验证稳态速率、突发上界、多片共享、取消/超时与 0 值快速路径。
+- **观测**：速度采样仍由 Worker `TransferSampler` 基于实际接收字节与单调时钟计算；限速后速度/ETA 自然
+  反映限速值，不额外改写进度契约。暂停/恢复后首个采样窗口仍按 0.6.0 的「首个进度作为基线」规则处理。
+
+### 14.3 API 兼容与测试边界
+
+- 公开构造器/数据类只在末尾追加带默认值的参数：`UpdatePhase.Downloading.paused`、
+  `ReleaseKiteConfig.downloadMaxBytesPerSecond`、`DownloadRequest.maxBytesPerSecond`、
+  `ReleaseKiteActions.onPause/onResume`；`UpdateStore` 新方法默认实现；不新增 sealed 子类。
+- 单测分层：core 纯 JVM 覆盖状态机/令牌桶/契约；Android Robolectric 覆盖 Worker 契约/通知清理；
+  Compose 覆盖暂停态中英文与回调；真机 M4 验证暂停→杀进程→重开恢复进度与限速冒烟。
