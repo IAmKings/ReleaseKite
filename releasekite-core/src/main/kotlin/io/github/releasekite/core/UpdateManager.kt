@@ -918,6 +918,7 @@ class UpdateManager(
                             timeoutMs = config.downloadTimeoutMs,
                             segments = config.downloadSegments,
                             adaptiveSegmentsUnmeteredOnly = config.adaptiveSegmentsUnmeteredOnly,
+                            maxBytesPerSecond = config.downloadMaxBytesPerSecond,
                         ),
                     ) { id ->
                         boundWorkId = id

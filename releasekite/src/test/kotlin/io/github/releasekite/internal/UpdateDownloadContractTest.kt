@@ -71,6 +71,7 @@ class UpdateDownloadContractTest {
         assertEquals(true, data.getBoolean("require_checksum", false))
         assertEquals(300_000L, data.getLong("timeout_ms", 0L))
         assertEquals(4, data.getInt("segments", 0))
+        assertEquals(0L, data.getLong("max_bytes_per_second", -1L))
 
         assertEquals(request, UpdateDownloadContract.parseRequest(data))
     }
@@ -87,6 +88,17 @@ class UpdateDownloadContractTest {
         val parsed = UpdateDownloadContract.parseRequest(data)
         assertEquals(0, parsed?.segments)
         assertEquals(false, parsed?.adaptiveSegmentsUnmeteredOnly)
+    }
+
+    @Test
+    fun maxBytesPerSecondRoundTripsAndNegativeFallsBackToUnlimited() {
+        val request = sampleRequest().copy(maxBytesPerSecond = 65_536L)
+        val data = UpdateDownloadContract.inputData(request)
+        assertEquals(65_536L, data.getLong("max_bytes_per_second", -1L))
+        assertEquals(request, UpdateDownloadContract.parseRequest(data))
+
+        val negative = UpdateDownloadContract.inputData(sampleRequest().copy(maxBytesPerSecond = -5L))
+        assertEquals(0L, UpdateDownloadContract.parseRequest(negative)?.maxBytesPerSecond)
     }
 
     @Test

@@ -2166,6 +2166,25 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun downloadRequestCarriesConfiguredRateLimit() = runTest {
+        val scheduler = FakeScheduler()
+        val manager = manager(
+            scope = testScope(this),
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            scheduler = scheduler,
+            config = ReleaseKiteConfig(
+                repository = "IAmKings/ZhiBox",
+                downloadMaxBytesPerSecond = 65_536L,
+            ),
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+        assertEquals(65_536L, scheduler.request?.maxBytesPerSecond)
+    }
+
+    @Test
     fun pauseDownloadPreservesProgressAndCancelsWork() = runTest {
         val store = FakeStore()
         val scheduler = FakeScheduler()

@@ -31,6 +31,8 @@ data class DownloadRequest(
     val timeoutMs: Long,
     /** 仅 segments=0 自适应模式使用：是否只在非计量网络启用（默认 true）。 */
     val adaptiveSegmentsUnmeteredOnly: Boolean = true,
+    /** 0.8.0 全局限速（bytes/s）；0 = 不限速（缺省，兼容旧任务数据）。 */
+    val maxBytesPerSecond: Long = 0L,
 )
 
 /** 下载工作状态（manager 订阅后映射为 [UpdatePhase]）。 */

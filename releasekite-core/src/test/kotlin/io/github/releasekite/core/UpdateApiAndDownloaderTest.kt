@@ -9,6 +9,7 @@ import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -916,6 +917,95 @@ class UpdateApiAndDownloaderTest {
 
             assertTrue("取消应原样上抛：$error", error is CancellationException)
             assertTrue("取消不应记为线路失败", recorded.isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloader_rateLimitUsesSingleSharedThrottleAcrossSingleAndMultiSegments() = runBlocking {
+        val payload = largePayload
+        rangeAwareServer(payload).use { server ->
+            listOf(1, 2, 4).forEach { segmentCount ->
+                val dir = createTempDir("update-dl-ratelimit-$segmentCount")
+                try {
+                    val acquired = AtomicLong(0L)
+                    val calls = AtomicInteger(0)
+                    val throttle = object : TransferThrottle {
+                        override suspend fun acquire(bytes: Long) {
+                            calls.incrementAndGet()
+                            acquired.addAndGet(bytes)
+                        }
+                    }
+                    var factoryCalls = 0
+                    var configuredRate = -1L
+                    val downloader = HttpUpdateDownloader(
+                        config = config.copy(
+                            downloadSegments = segmentCount,
+                            downloadMaxBytesPerSecond = 262_144L,
+                        ),
+                        testAllowedHosts = setOf("127.0.0.1"),
+                        freeBytes = { Long.MAX_VALUE },
+                    )
+                    downloader.throttleFactory = { rate ->
+                        factoryCalls++
+                        configuredRate = rate
+                        throttle
+                    }
+                    val progress = mutableListOf<Pair<Long, Long>>()
+                    val file = downloader.download(
+                        info = testInfo(
+                            apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                            size = payload.size.toLong(),
+                            sha = sha256(payload),
+                        ),
+                        targetDir = dir,
+                        filePrefix = "releasekite",
+                        onProgress = { downloaded, total -> progress += downloaded to total },
+                    )
+                    assertArrayEquals(payload, file.readBytes())
+                    assertEquals("segments=$segmentCount 只创建一次限速器", 1, factoryCalls)
+                    assertEquals(262_144L, configuredRate)
+                    assertEquals(
+                        "segments=$segmentCount 合计读取字节应全部经过共享限速器",
+                        payload.size.toLong(),
+                        acquired.get(),
+                    )
+                    assertTrue("segments=$segmentCount 应分块读取并逐个申请配额", calls.get() > 1)
+                    assertEquals(payload.size.toLong(), progress.last().first)
+                } finally {
+                    dir.deleteRecursively()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun downloader_zeroRateLimitNeverCreatesThrottle() = runBlocking {
+        val payload = largePayload
+        val dir = createTempDir("update-dl-nolimit")
+        try {
+            rangeAwareServer(payload).use { server ->
+                val downloader = HttpUpdateDownloader(
+                    config = config.copy(downloadSegments = 1, downloadMaxBytesPerSecond = 0L),
+                    testAllowedHosts = setOf("127.0.0.1"),
+                    freeBytes = { Long.MAX_VALUE },
+                )
+                downloader.throttleFactory = { error("0=不限速时不得创建限速器") }
+                val progress = mutableListOf<Pair<Long, Long>>()
+                val file = downloader.download(
+                    info = testInfo(
+                        apkUrl = server.baseUrl("/repos/x/releases/download/v0.1.7/x.apk"),
+                        size = payload.size.toLong(),
+                        sha = sha256(payload),
+                    ),
+                    targetDir = dir,
+                    filePrefix = "releasekite",
+                    onProgress = { downloaded, total -> progress += downloaded to total },
+                )
+                assertArrayEquals(payload, file.readBytes())
+                assertEquals(payload.size.toLong(), progress.last().first)
+            }
         } finally {
             dir.deleteRecursively()
         }

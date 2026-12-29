@@ -83,6 +83,12 @@ data class ReleaseKiteConfig(
      * 放在末尾以保持既有位置参数构造调用源码兼容。
      */
     val installMode: UpdateInstallMode = UpdateInstallMode.LEGACY_INTENT,
+    /**
+     * 0.8.0 全局限速（bytes/s）：0 表示不限速（默认）；>0 时单流/多分片/线路重试共享同一令牌桶，
+     * 合计吞吐不超过该值（容量为 1 秒配额，允许首秒突发）。负数构造时拒绝。
+     * 放在末尾以保持既有位置参数构造调用源码兼容。
+     */
+    val downloadMaxBytesPerSecond: Long = 0L,
 ) {
 
     init {
@@ -109,6 +115,7 @@ data class ReleaseKiteConfig(
         require(downloadTimeoutMs >= 0L) { "downloadTimeoutMs 必须 >= 0" }
         require(downloadStartTimeoutMs >= 0L) { "downloadStartTimeoutMs 必须 >= 0" }
         require(forcedEscapeFailures >= 1) { "forcedEscapeFailures 必须 >= 1" }
+        require(downloadMaxBytesPerSecond >= 0L) { "downloadMaxBytesPerSecond 必须 >= 0（0=不限速）" }
     }
 
     /**

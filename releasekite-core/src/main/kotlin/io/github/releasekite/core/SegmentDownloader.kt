@@ -52,6 +52,7 @@ internal class SegmentDownloader(
         allowResume: Boolean,
         onProgress: (Long, Long) -> Unit,
         segments: List<SegmentRange>,
+        throttle: TransferThrottle? = null,
     ): File = coroutineScope {
         val total = info.apkSizeBytes
         val store = SegmentStore(SegmentStore.dirFor(part))
@@ -79,6 +80,7 @@ internal class SegmentDownloader(
                     total = total,
                     store = store,
                     reportBytes = reportBytes,
+                    throttle = throttle,
                 )
             }
         }.awaitAll()
@@ -101,6 +103,7 @@ internal class SegmentDownloader(
         total: Long,
         store: SegmentStore,
         reportBytes: (Long) -> Unit,
+        throttle: TransferThrottle?,
     ) {
         val file = store.segmentFile(segment.index)
         var offset = if (file.isFile) file.length() else 0L
@@ -156,6 +159,7 @@ internal class SegmentDownloader(
                                                 "分片越界",
                                             )
                                         }
+                                        throttle?.acquire(read.toLong())
                                         try {
                                             output.write(buffer, 0, read)
                                         } catch (e: IOException) {

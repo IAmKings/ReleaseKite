@@ -49,13 +49,14 @@ data class ReleaseKiteConfig(
     val forcedEscapeFailures: Int = UpdateDefaults.FORCED_ESCAPE_FAILURES,
     val adaptiveSegmentsUnmeteredOnly: Boolean = true, // downloadSegments=0 时仅非计量网络启用
     val installMode: UpdateInstallMode = UpdateInstallMode.LEGACY_INTENT, // 0.7.0：PACKAGE_INSTALLER 可细分安装结果
+    val downloadMaxBytesPerSecond: Long = 0L, // 0.8.0：0=不限速；>0 单流/分片/线路重试共享令牌桶
 )
 ```
 构造时 `require(...)` 校验：
 - `repository` 匹配 `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`；
 - `downloadMirrors` 每项 `https://` 且以 `/` 结尾；`downloadSegments` 在 `0..MAX_DOWNLOAD_SEGMENTS`（0=自适应，1=关闭，2..16=固定，默认 1）；
 - `apkAssetPattern` 非空；`checksumAssetSuffix` 非空且以 `.` 开头；
-- 所有 `*Ms >= 0`，`forcedEscapeFailures >= 1`；
+- 所有 `*Ms >= 0`，`forcedEscapeFailures >= 1`；`downloadMaxBytesPerSecond >= 0`（0=不限速，负数拒绝）；
 - `downloadFilePrefix` 仅允许 `[A-Za-z0-9._-]`（非法字符替换为 `_`，不抛异常）。
 
 默认镜像 `UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS`（面向中国大陆的公共 GitHub 代理，按顺序回退）：
@@ -429,6 +430,8 @@ data class DownloadRequest(
     val requireChecksum: Boolean,
     val timeoutMs: Long,
     val segments: Int = 1,
+    val adaptiveSegmentsUnmeteredOnly: Boolean = true,
+    val maxBytesPerSecond: Long = 0L, // 0.8.0：0=不限速
 )
 
 data class DownloadWorkState(
@@ -462,6 +465,12 @@ interface UpdateDownloadScheduler {
 与 Worker input `segments` 允许 0，缺省仍为 1；`adaptiveSegmentsUnmeteredOnly` 经 Worker input
 `adaptive_segments_unmetered_only`（默认 true）透传。网络状态（互联网/非计量/带宽估计）在 Worker 任务
 开始时取一次快照，下载中途切换网络不会重新规划分片，仅下一次任务生效。
+
+0.8.0 全局限速：`ReleaseKiteConfig.downloadMaxBytesPerSecond` 默认 `0` 不限速（构造拒绝负数），经
+`DownloadRequest.maxBytesPerSecond` 与 Worker input `max_bytes_per_second`（缺省 0，负值安全回退 0）
+透传。core 令牌桶容量为 1 秒配额（允许首秒突发，长期平均不超过上限），按单调时钟补充并可用取消/超时
+中断等待；一次 `HttpUpdateDownloader.download()` 内单流、线路重试与所有并发分片共享同一限速器，
+仅 APK 响应体计入限速（`.sha256`/元数据不限速）；限速值为 0 时不创建限速器、不增加等待。
 
 `DownloadWorkState.info` 语义（本轮修复新增/明确）：
 - 它是**与 `workId` 绑定的持久化下载目标**（完整 `UpdateInfo`），不是「最新检查缓存」；
@@ -642,7 +651,7 @@ object ReleaseKite {
 - FileProvider authority：`"${context.packageName}.releasekite.updates"`。
 - 0.7.0 安装结果接收器（均 `exported=false`，由库清单声明）：`io.github.releasekite.internal.InstallResultReceiver`（action `io.github.releasekite.action.INSTALL_STATUS`，PackageInstaller 状态回调）与 `io.github.releasekite.internal.PackageReplacedReceiver`（action `android.intent.action.MY_PACKAGE_REPLACED`）。0.7.2 起接收器在 `onReceive` 用 `goAsync()` 把持久化/通知工作切到后台线程并捕获异常；`PackageReplacedReceiver` 仅在存在 `installerLaunchedVersion`/`downloadedVersion` 标记时记录 `SUCCESS`。
 - Worker：`io.github.releasekite.internal.ReleaseKiteDownloadWorker`；唯一工作名 `releasekite-update-download`，tag `releasekite-update`；无 Network/Storage 约束。
-- Worker input keys：`version`、`apk_url`、`apk_size`、`sha256`、`sha256_url`、`html_url`、`repository`、`file_prefix`、`user_agent`、`mirrors`（`\n` 分隔）、`require_checksum`、`timeout_ms`、`segments`（默认 1；`0`=自适应，`1`=关闭，`2..16`=固定；负值等非法值安全回退 `1`）、`adaptive_segments_unmetered_only`（默认 `true`，仅 `segments=0` 生效）；output：`apk_path`、`failure`（**固定字符串编码**，见下）。不保留 `installed_already`：目标版本已安装时 Worker 返回 `Result.success()` 且无 `apk_path`，Manager 按 SUCCEEDED + 无 apkPath 清理。
+- Worker input keys：`version`、`apk_url`、`apk_size`、`sha256`、`sha256_url`、`html_url`、`repository`、`file_prefix`、`user_agent`、`mirrors`（`\n` 分隔）、`require_checksum`、`timeout_ms`、`segments`（默认 1；`0`=自适应，`1`=关闭，`2..16`=固定；负值等非法值安全回退 `1`）、`adaptive_segments_unmetered_only`（默认 `true`，仅 `segments=0` 生效）、`max_bytes_per_second`（默认 `0`，0=不限速，负值安全回退 `0`）；output：`apk_path`、`failure`（**固定字符串编码**，见下）。不保留 `installed_already`：目标版本已安装时 Worker 返回 `Result.success()` 且无 `apk_path`，Manager 按 SUCCEEDED + 无 apkPath 清理。
 - 进度通知（前台服务/通知栏）是 Android 实现细节：`AndroidUpdateNotifier` 可提供 `progressNotification()/notifyProgress()/cancelProgress()` 等 public 方法供 Worker 使用，**不要求** core 的 `UpdateNotifier` 接口包含它们。0.6.1 起 `progressNotification()/notifyProgress()` 追加可选 `bytesPerSecond: Long = 0L`、`etaSeconds: Long = -1L` 参数（旧调用兼容）；通知文案展示速度与 ETA（未知 ETA 只显示速度，无速度样本保持百分比文案）。
 - `UpdateDownloadContract.encodeUpdateFailure/decodeUpdateFailure` 使用**固定字符串**（不受 R8/
   混淆影响）：Http 为 `Http:<code>:<rateLimited>`，其余为与失败名一致的稳定字符串

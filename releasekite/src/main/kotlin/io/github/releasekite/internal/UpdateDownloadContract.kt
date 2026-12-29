@@ -38,6 +38,7 @@ object UpdateDownloadContract {
     const val KEY_TIMEOUT_MS = "timeout_ms"
     const val KEY_SEGMENTS = "segments"
     const val KEY_ADAPTIVE_SEGMENTS_UNMETERED_ONLY = "adaptive_segments_unmetered_only"
+    const val KEY_MAX_BYTES_PER_SECOND = "max_bytes_per_second"
 
     /** WorkManager 进度 Data（仅供 observe() 映射 RUNNING 进度，非持久化输出）。 */
     const val KEY_DOWNLOADED = "downloaded"
@@ -116,6 +117,7 @@ object UpdateDownloadContract {
         .putLong(KEY_TIMEOUT_MS, request.timeoutMs)
         .putInt(KEY_SEGMENTS, request.segments)
         .putBoolean(KEY_ADAPTIVE_SEGMENTS_UNMETERED_ONLY, request.adaptiveSegmentsUnmeteredOnly)
+        .putLong(KEY_MAX_BYTES_PER_SECOND, request.maxBytesPerSecond)
         .build()
 
     /** WorkManager 输入 Data → [DownloadRequest]；`version` 缺失视为非法任务数据返回 null。 */
@@ -150,6 +152,7 @@ object UpdateDownloadContract {
             timeoutMs = input.getLong(KEY_TIMEOUT_MS, UpdateDefaults.DOWNLOAD_TIMEOUT_MS),
             segments = parseSegments(input.getInt(KEY_SEGMENTS, 1)),
             adaptiveSegmentsUnmeteredOnly = input.getBoolean(KEY_ADAPTIVE_SEGMENTS_UNMETERED_ONLY, true),
+            maxBytesPerSecond = input.getLong(KEY_MAX_BYTES_PER_SECOND, 0L).coerceAtLeast(0L),
         )
     }
 

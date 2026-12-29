@@ -79,6 +79,9 @@ class HttpUpdateDownloader(
     private val throughputHintBytesPerSecond: Long = 0L,
 ) : UpdateDownloader {
 
+    /** 仅测试用：注入限速器工厂，验证单流/分片共享与限速接入；生产走 [TokenBucketRateLimiter]。 */
+    internal var throttleFactory: ((Long) -> TransferThrottle)? = null
+
     private val httpClient = SafeHttpClient(userAgent, openConnection)
 
     private val mirrorHosts: Set<String> = mirrorPrefixes.mapNotNull { prefix ->
@@ -126,6 +129,11 @@ class HttpUpdateDownloader(
             throw UpdateException(UpdateFailure.InsufficientSpace)
         }
         val monotonicProgress = monotonicProgressCallback(onProgress)
+        val throttle: TransferThrottle? = config.downloadMaxBytesPerSecond
+            .takeIf { it > 0L }
+            ?.let { limit ->
+                (throttleFactory ?: { rate -> TokenBucketRateLimiter(rate) })(limit)
+            }
 
         // 线路健康驱动的尝试顺序：直连未冷却时优先直连，否则优先健康镜像。
         val effectiveMirrors = if (testAllowedHosts.isNotEmpty()) emptyList() else mirrorPrefixes
@@ -165,6 +173,7 @@ class HttpUpdateDownloader(
                     expectedSha = expectedSha,
                     allowResume = true,
                     onProgress = monotonicProgress,
+                    throttle = throttle,
                 )
                 onRouteResult(
                     UpdateRouteSelector.record(
@@ -250,6 +259,7 @@ class HttpUpdateDownloader(
         expectedSha: String?,
         allowResume: Boolean,
         onProgress: (Long, Long) -> Unit,
+        throttle: TransferThrottle?,
     ): File {
         val segments = SegmentStore.planFor(info.apkSizeBytes, effectiveSegments(info.apkSizeBytes))
         if (segments.isNotEmpty()) {
@@ -262,16 +272,17 @@ class HttpUpdateDownloader(
                     expectedSha = expectedSha,
                     allowResume = allowResume,
                     onProgress = onProgress,
+                    throttle = throttle,
                     segments = segments,
                 )
             } catch (e: RangeUnsupportedException) {
                 // 服务器忽略 Range（回 200 整包）或分段协议不可用：清理分段状态后回退单流。
                 SegmentStore.dirFor(part).deleteRecursively()
                 part.delete()
-                attemptSingleStreamDownload(attempt, info, part, target, expectedSha, allowResume, onProgress)
+                attemptSingleStreamDownload(attempt, info, part, target, expectedSha, allowResume, onProgress, throttle)
             }
         }
-        return attemptSingleStreamDownload(attempt, info, part, target, expectedSha, allowResume, onProgress)
+        return attemptSingleStreamDownload(attempt, info, part, target, expectedSha, allowResume, onProgress, throttle)
     }
 
     private suspend fun attemptSingleStreamDownload(
@@ -282,6 +293,7 @@ class HttpUpdateDownloader(
         expectedSha: String?,
         allowResume: Boolean,
         onProgress: (Long, Long) -> Unit,
+        throttle: TransferThrottle?,
     ): File {
         var resumeFrom = if (allowResume && part.isFile) part.length() else 0L
         var connection: HttpURLConnection? = null
@@ -329,6 +341,7 @@ class HttpUpdateDownloader(
                             currentCoroutineContext().ensureActive()
                             val read = input.read(buffer)
                             if (read < 0) break
+                            throttle?.acquire(read.toLong())
                             output.write(buffer, 0, read)
                             downloaded += read
                             onProgress(downloaded, total)
@@ -367,6 +380,7 @@ class HttpUpdateDownloader(
         expectedSha: String?,
         allowResume: Boolean,
         onProgress: (Long, Long) -> Unit,
+        throttle: TransferThrottle?,
         segments: List<SegmentRange>,
     ): File = segmentDownloader.download(
         attempt = attempt,
@@ -376,6 +390,7 @@ class HttpUpdateDownloader(
         expectedSha = expectedSha,
         allowResume = allowResume,
         onProgress = onProgress,
+        throttle = throttle,
         segments = segments,
     )
 

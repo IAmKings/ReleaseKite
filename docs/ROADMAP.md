@@ -9,7 +9,7 @@
 
 ## 0.8.0 当前迭代：下载控制与限速
 
-**状态：M0 基线/设计完成；M1 暂停/恢复状态机与持久化完成（2026-12-29，351 例）；M2 全局限速待开始；0.8.0 版本号/tag/Release 尚未开始。**
+**状态：M0/M1/M2 完成（2026-12-29，360 例）；M2 全局限速与 Worker 契约完成；M3 Compose 控制入口待开始；0.8.0 版本号/tag/Release 尚未开始。**
 
 ### 目标
 
@@ -23,7 +23,7 @@
 | 编号 | 内容 | 状态 |
 |---|---|---|
 | D1 | **暂停/恢复状态机与持久化**：`UpdateManager` 新增 `pauseDownload()` / `resumeDownload()`；暂停时及时取消当前 Work 并保留 `.part`/`.segments`，以持久化暂停快照跨进程恢复；继续时重建下载任务并从已下载字节续传。`UpdatePhase.Downloading` 以可选 `paused` 字段表达暂停态（不新增 sealed 子类、不破坏既有构造器/when）；`UpdateStore` 增带默认实现的暂停快照读写，旧自定义 Store 无需改动；并发暂停/恢复/开始新下载/看门狗/迟到 WorkState 必须幂等且不误判为失败。 | [x] |
-| D2 | **全局下载限速**：`ReleaseKiteConfig` 末尾新增 `downloadMaxBytesPerSecond: Long = 0L`（0=不限速，负数构造时拒绝）；`DownloadRequest`/Worker input 契约透传 `max_bytes_per_second`（缺省 0）；core 实现单流/分片共享的令牌桶限速器（单调时钟、取消可中断、空闲无额外开销），`HttpUpdateDownloader` 对 APK 响应体按上限读取，多分片合计不超过配置上限；不限速时走原路径不增加延迟/分配。 | [ ] |
+| D2 | **全局下载限速**：`ReleaseKiteConfig` 末尾新增 `downloadMaxBytesPerSecond: Long = 0L`（0=不限速，负数构造时拒绝）；`DownloadRequest`/Worker input 契约透传 `max_bytes_per_second`（缺省 0）；core 实现单流/分片共享的令牌桶限速器（单调时钟、取消可中断、空闲无额外开销），`HttpUpdateDownloader` 对 APK 响应体按上限读取，多分片合计不超过配置上限；不限速时走原路径不增加延迟/分配。 | [x] |
 | D3 | **Compose 控制入口与文案**：暂停态弹窗/设置行展示「已暂停」与已下载字节/总大小；`ReleaseKiteActions` 末尾新增可选 `onPause`/`onResume`（默认 no-op，保持旧构造调用兼容），`ReleaseKiteHost` 接线 `manager.pauseDownload()/resumeDownload()`；中英文资源与可访问性文案同步；暂停状态不可被误当作错误/可取消关闭。 | [ ] |
 | D4 | **文档、全门禁、真机验收与发布收尾**：CHANGELOG/API_CONTRACT/ARCHITECTURE/INTEGRATION/TESTING/README/网站/skill 坐标同步；完整门禁与 CI；真机验证暂停/恢复（保留 `.part`/分片进度）与限速行为；tag `v0.8.0`、GitHub Release、GitHub Packages 与 JitPack 制品验证。 | [ ] |
 
@@ -70,7 +70,7 @@
   Compose 88）；完整本地门禁通过；在 `ARCHITECTURE.md` §14 记录暂停/恢复状态机、暂停快照持久化、
   WorkManager 取消/重建时序、令牌桶限速与 API 兼容边界。
 - [x] **M1 Core 暂停/恢复状态机与持久化**：D1 模型、Manager 动作、暂停快照存储、续传/并发回归测试。
-- **M2 全局限速与 Worker/契约**：D2 限速器、单流/分片接入、Config/Request/Worker 契约与确定性测试。
+- [x] **M2 全局限速与 Worker/契约**：D2 限速器、单流/分片接入、Config/Request/Worker 契约与确定性测试。
 - **M3 Compose 控制入口与文案**：D3 暂停态 UI、Actions/Host 接线、中英文与交互回归测试。
 - **M4 文档、全门禁、真机验收与发布收尾**：D4 文档同步、完整门禁、真机冒烟、tag `v0.8.0` 与发布验证。
 
@@ -97,6 +97,16 @@
   取消/续传测试覆盖。三模块测试 351 例（core 200 / Android 63 / Compose 88）；本地完整门禁通过
   （三模块 351 例、sample Debug、三模块 Release、lint Debug+Release、publishToMavenLocal、consumer smoke、
   4 个 python 校验）。M2 待开始。
+- **2026-12-29（M2 完成）**：实现 D2 全局限速：`ReleaseKiteConfig.downloadMaxBytesPerSecond`（默认 0，
+  负数构造拒绝）、`DownloadRequest.maxBytesPerSecond`、Worker input `max_bytes_per_second`（缺省/负值
+  安全回退 0）与 Worker 重建配置透传；core `TokenBucketRateLimiter` / `TransferThrottle`（容量 1 秒
+  突发、单调时钟、可取消 delay 等待、大请求切片、时钟/等待可注入）；`HttpUpdateDownloader` 在单次
+  `download()` 内为单流、线路重试与全部并发分片共享同一限速器，仅 APK 响应体计费，0 值不创建限速器。
+  新增 9 例测试：`TokenBucketRateLimiterTest` 4 例（突发/稳态、大请求切片、并发共享桶、取消等待）、
+  `UpdateApiAndDownloaderTest` 2 例（1/2/4 分片共享限速器与合计字节、0 值不创建）、配置负值拒绝 1、
+  契约 `max_bytes_per_second` 往返/缺省/负值回退 1、Manager `DownloadRequest` 透传 1；三模块测试 360 例
+  （core 208 / Android 64 / Compose 88）；本地完整门禁通过（360 例、sample Debug、三模块 Release、lint
+  Debug+Release、publishToMavenLocal、consumer smoke、4 个 python 校验）。M3 待开始。
 
 ## 0.7.2 复审修复（已发布）
 

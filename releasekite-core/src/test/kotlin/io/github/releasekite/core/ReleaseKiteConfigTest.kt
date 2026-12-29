@@ -170,6 +170,15 @@ class ReleaseKiteConfigTest {
     }
 
     @Test
+    fun rejectsNegativeDownloadRateLimitAndDefaultsToUnlimited() {
+        assertEquals(0L, ReleaseKiteConfig(repository = "a/b").downloadMaxBytesPerSecond)
+        ReleaseKiteConfig(repository = "a/b", downloadMaxBytesPerSecond = 1_024L)
+        assertThrows("负数限速应在构造期拒绝", IllegalArgumentException::class.java) {
+            ReleaseKiteConfig(repository = "a/b", downloadMaxBytesPerSecond = -1L)
+        }
+    }
+
+    @Test
     fun installModeDefaultsToLegacyAndCanSelectPackageInstaller() {
         assertEquals(
             UpdateInstallMode.LEGACY_INTENT,

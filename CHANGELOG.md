@@ -7,6 +7,11 @@
 
 ### Added
 
+- 0.8.0 M2 全局限速：`ReleaseKiteConfig.downloadMaxBytesPerSecond`（默认 0 不限速、负数构造拒绝）；
+  `DownloadRequest.maxBytesPerSecond` 与 Worker input `max_bytes_per_second`（缺省/负值回退 0）透传；
+  core `TokenBucketRateLimiter`（1 秒容量突发、单调时钟、可取消 `delay` 等待）通过 `TransferThrottle`
+  在单次 `download()` 的单流、线路重试与多分片间共享，APK 响应体数据合计受上限约束；0 值不创建限速器。
+
 - 0.8.0 M1 下载暂停/恢复：`UpdatePhase.Downloading` 末尾新增 `paused: Boolean = false`；
   `UpdateManager.pauseDownload()`/`resumeDownload()` 支持暂停保留 `.part`/分片进度、跨进程恢复暂停快照
   与重新入队续传；`UpdateStore` 新增带默认实现的 `pausedDownload()`/`savePausedDownload()`；

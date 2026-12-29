@@ -185,6 +185,7 @@ class ReleaseKiteDownloadWorker(
             userAgent = request.userAgent,
             downloadSegments = request.segments,
             adaptiveSegmentsUnmeteredOnly = request.adaptiveSegmentsUnmeteredOnly,
+            downloadMaxBytesPerSecond = request.maxBytesPerSecond,
         )
         return HttpUpdateDownloader(
             config = config,
