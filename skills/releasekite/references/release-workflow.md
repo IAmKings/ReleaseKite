@@ -75,6 +75,8 @@ myapp-1.2.3-<sha7>-mapping.txt                 # 可选
 - APK 的包名、`versionCode > 当前`、签名证书必须与已安装应用一致；
 - 资产匹配由宿主 `ReleaseKiteConfig.apkAssetPattern` 决定，必须只命中一个，否则
   `IncompleteRelease`；发布模板会排除 `*-unsigned.apk`；
+- **资产命名只决定资产选择/匹配**：`versionName` 来自 tag（去 `v/V`）、`versionCode` 来自 APK manifest；Beta 来自 Release 的 `prerelease` 字段；灰度/强制只由 `-update.json` 内容决定（`.sha256` 与 `-update.json` 分别按 `checksumAssetSuffix`/`metadataAssetSuffix` 后缀匹配）；文件名/标题不决定策略；
+- `.sha256` 内容为 hex（可带文件名）；Release API 的 `digest` 优先，缺失时回退 `.sha256`；`requireChecksum=true` 且两者皆无 → `NoChecksum`；
 - 模板校验 tag/versionName、APK 非 debuggable、签名与证书指纹；它**不比较上一次 versionCode**，
   也不强制 applicationId 等于某个固定值。宿主必须在发版前自行确认 versionCode 递增、包名未变
   （可加一步 `aapt2 dump badging` 与已知包名/包名清单对比）。
@@ -105,7 +107,8 @@ tag 含 `-`（如 `v1.2.3-beta.1`）模板自动 `--prerelease`；Beta 不应进
 
 - `rolloutPercent`：0–100；0% 用于暂停，100% 全量；中间值由客户端按 installId 确定性分桶；
 - `minSupportedVersion`：当前版本低于它时强制更新；仅关键版本使用；
-- policy 文件缺失时模板会跳过元数据生成（warning），客户端按 100%/非强制处理；
+- policy 文件缺失时模板会跳过元数据生成（warning），`-update.json` 缺失/拉取失败/非法时客户端按 100%/非强制处理；
+- 灰度分桶公式：`sha256(installId + "|" + versionName)` 前 8 字节按大端拼 64-bit、清符号位后 `% 100` 得 `cohort`，命中条件 `rolloutPercent >= 100 || cohort < rolloutPercent`；未命中不弹窗，手动检查显示 `RolloutPending`；
 - 客户端生成的 `-update.json` 还包含 `versionName/tagName/channel/publishedAt/htmlUrl/apk{...}`；
   `apk.sha256` 必须与实际上传 APK 一致；
 - 调整灰度/强制优先发**新 Release/tag**；`gh release upload --clobber` 可能被 CDN 缓存导致
@@ -113,10 +116,9 @@ tag 含 `-`（如 `v1.2.3-beta.1`）模板自动 `--prerelease`；Beta 不应进
 
 ## 7. Beta / 灰度 / 强制操作摘要
 
-- **Beta**：`v1.2.3-beta.1` tag 含 `-`，Release 标 prerelease；客户端开启 Beta 后按 semver 选择；
+- **Beta**：Release 必须标记 `prerelease`；模板在 tag 含 `-`（如 `v1.2.3-beta.1`）时自动 `--prerelease`；客户端以 Release `prerelease` 字段判断，开启 Beta 后在 `releases?per_page=10` 中按 semver 选最高（含 prerelease）；Stable 走 `latest` 并拒绝 prerelease/draft；
 - **灰度**：policy `rolloutPercent` → 新 tag；未命中用户不弹窗，手动检查显示 `RolloutPending`；
-- **强制**：policy `minSupportedVersion` → 新 tag；强制态不可取消；连续失败达到
-  `forcedEscapeFailures` 后才允许暂时退出；
+- **强制**：policy `minSupportedVersion` → 新 tag；强制态不可取消；连续下载失败达到 `forcedEscapeFailures`（默认 3，进程内累计；计量网络策略拦截不计；单纯重试不归零，新检查成功/进程重启才清零）后才允许暂时退出；
 - **Beta 的强制范围**：pre-release 不进入 `releases/latest`，stable 客户端根本看不到它；
   Beta 里的 `minSupportedVersion` 只影响已开启 Beta 通道的用户。要强制全体 stable 用户，
   必须发布不带 `-` 的正式 Release（并确认 semver/versionCode 高于线上版本），不要把 beta 的
@@ -138,7 +140,7 @@ gh release download "$TAG" --repo "$REPO" --dir /tmp/rk-check
 # 5) aapt2 dump badging APK 的包名/versionCode 符合预期；6) stable latest 不指向 beta、Release 非 draft。
 ```
 
-如果客户端仍读旧策略：先等待 CDN/客户端缓存（普通 6h/强制 24h 校验窗口），换网络复测；
+如果客户端仍读旧策略：先等待 CDN/客户端缓存（普通/灰度 6h、强制 24h 校验窗口；自动检查成功 24h 节流、失败 1h 退避），换网络复测；
 不要立刻断言客户端 bug。
 
 ## 9. GitHub Packages（发布库制品，不是宿主 App）
@@ -178,4 +180,3 @@ GitHub Packages 版本不可覆盖：同版本重复发布返回 409；发新版
 | 资产 404/缓存旧值 | CDN/镜像；换新 tag 或等待缓存过期，核对 `.sha256` |
 
 参见 [troubleshooting.md](troubleshooting.md)。
-

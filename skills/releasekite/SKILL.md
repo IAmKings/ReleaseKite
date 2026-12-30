@@ -1,6 +1,6 @@
 ---
 name: releasekite
-description: 处理 ReleaseKite 的接入、使用与发布：Android/Compose 依赖（JitPack/GitHub Packages）、Application 初始化与更新 UI、下载/安装 API、GitHub Release 资产与 Actions 发布流程，以及本库自身的测试、JitPack/GitHub Packages 发版和排障。
+description: 处理 ReleaseKite 的接入、使用与发布：Android/Compose 依赖（JitPack/GitHub Packages）、Application 初始化与更新 UI、下载/安装 API、权限缺失诊断与警告日志、后台周期检查、GitHub Release 资产与 Actions 发布流程，以及本库自身的测试、JitPack/GitHub Packages 发版和排障。
 ---
 
 # ReleaseKite
@@ -25,6 +25,31 @@ description: 处理 ReleaseKite 的接入、使用与发布：Android/Compose �
 - 如果用户没有给出 `owner/repo`、包名、模块名、签名/Secrets 现状，先问清楚，不要猜。
 - 如果任务同时涉及接入与发布，先完成接入，再按发布 reference 配置资产。
 
+## 快速接入骨架（可直接复制）
+
+```kotlin
+// 1) app/build.gradle.kts（JitPack tag；GitHub Packages 用不带 v 的 0.11.1）
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.1")
+
+// 2) Application.onCreate()
+ReleaseKite.initialize(
+    context = this,
+    config = ReleaseKiteConfig(
+        repository = "owner/repo",
+        apkAssetPattern = Regex(""".*-release-signed\.apk$"""),
+        metadataAssetSuffix = "-update.json",
+    ),
+)
+// 可选：ReleaseKite.schedulePeriodicCheck(context = this, intervalMinutes = 360)
+
+// 3) 根 Composable
+ReleaseKiteHost()
+```
+
+宿主不需要手写权限声明（库 manifest 自动合并）；权限缺失时库会安全降级并输出 `ReleaseKite` 警告日志，
+用 `adb logcat -s ReleaseKite` 查看。完整步骤见 [integration.md](references/integration.md)，权限表与更新策略见
+[README](https://github.com/IAmKings/ReleaseKite/blob/main/README.md)。
+
 ## 硬约束
 
 1. **默认版本源是公开 GitHub Release**：单仓库、单 universal APK、匿名 API（60 次/小时/IP），默认模式不做服务端、不绕过限流；0.9.0 起可显式配置自定义/私有源（`downloadHostAllowlist` 或注入 `downloadScheduler`），源站/鉴权/隐私由宿主负责，默认行为保持不变。
@@ -43,6 +68,13 @@ description: 处理 ReleaseKite 的接入、使用与发布：Android/Compose �
 8. **多进程宿主只在主进程初始化/挂 Host**；FileProvider authority `${applicationId}.releasekite.updates`
    不要复用，也不要重复声明库的 provider。
 9. **验证先于宣布成功**：接入要能 `assembleDebug`；发布要核对资产、SHA、签名、tag 和 CI；不能用“看起来成功”代替检查。
+10. **权限缺失不崩溃且有日志**：库自身权限为 `INTERNET`、`ACCESS_NETWORK_STATE`、`REQUEST_INSTALL_PACKAGES`、
+    `POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`（无存储权限）。缺少 `POST_NOTIFICATIONS`
+    通知静默跳过；缺少安装权限进入 `NeedInstallPermission`；`ACCESS_NETWORK_STATE` 缺失按计量网络保守降级；
+    FGS 启动失败降级无 FGS 下载；所有情况输出 `ReleaseKite` 警告日志，禁止把权限失败当成崩溃/下载失败误报。
+11. **更新策略以 README/canonical docs 为准**：Beta 由 Release `prerelease` 标记决定（tag 含 `-` 只是模板自动标记约定）；
+    资产文件名只参与匹配，不决定版本/通道/灰度/强制；`-update.json` 内容决定灰度/强制；强制失败计数重试不归零、
+    新检查成功或进程重启清零，计量网络策略拦截不计。详见 README「更新策略与发布约定」。
 
 ## 最小事实
 
@@ -91,6 +123,7 @@ implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.11.1")
 ## 完成前验证
 
 - **接入**：宿主 `assembleDebug` 通过；初始化早于 manager；Host 已挂载；Release 资产契约与配置匹配。
+- **权限/诊断**：宿主合并 manifest 后核对权限；权限缺失路径不崩溃；用 `adb logcat -s ReleaseKite` 确认无权限警告或按警告修复。
 - **发布**：tag/versionName 一致；APK 唯一且签名连续；`.sha256` 正确；需要灰度/强制时 `-update.json` 存在且 schema 正确；
   Actions 的 draft→publish 成功；发布后按 reference 做自检。
 - **维护本仓库**：按 `docs/TESTING.md` 跑门禁（单测、Debug/Release、lint、publish、consumer smoke），

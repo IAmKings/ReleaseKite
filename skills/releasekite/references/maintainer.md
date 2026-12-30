@@ -55,7 +55,10 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 # 独立 consumer（mavenLocal AAR + R8）与发布元数据测试
 bash scripts/consumer-smoke.sh
 python3 scripts/test-release-metadata.py
+python3 scripts/test-publish-workflow.py
+python3 scripts/test-site-links.py
 python3 scripts/test-skills.py
+python3 scripts/test-custom-source-tool.py
 
 # 发布物校验（可选）：包含 POM/坐标/consumer rules
 ```
@@ -70,6 +73,8 @@ python3 scripts/test-skills.py
   `scripts/test-release-metadata.py` 与 CI；
 - 改测试数量/覆盖 → 同步 `README.md` 与 `docs/TESTING.md`；skill 只写“按 TESTING 当前门禁”，
   不复制易过期数字；
+- 改权限/日志/降级行为 → 同步 `README.md` 权限清单、`docs/INTEGRATION.md` §5.6、`docs/SECURITY.md`、
+  `docs/TESTING.md` 与 `skills/releasekite/references/troubleshooting.md`；
 - 修改 `skills/` → 跑 `python3 scripts/test-skills.py`，并确保 references 链接和 frontmatter 有效。
 
 ## 5. 发布库制品
@@ -112,10 +117,21 @@ python3 scripts/test-skills.py
 | workflow | 触发 | 作用 |
 |---|---|---|
 | `ci.yml` | push main/PR/manual | 单测、Debug/Release 构建、lint、publishToMavenLocal、consumer smoke、skill 校验 |
+| `pages.yml` | push docs/相关文件或 manual | 构建 MkDocs 文档站并部署 GitHub Pages；首次需仓库 Settings → Pages → Source = GitHub Actions |
 | `publish-github-packages.yml` | workflow_dispatch / release published | 发布库到 GitHub Packages，验证 POM/JAR/AAR 可下载 |
 
 每次 push 后检查最新 run；不要只看“提交成功”。GitHub Actions 的 `setup-java@v4`/Node 20
 deprecation 警告不是失败，但升级 actions 时要重新跑门禁。
+
+### 6.1 仓库/CI 权限
+
+| 场景 | 需要权限/配置 | 位置 |
+|---|---|---|
+| CI 构建/测试/lint | `contents: read`（默认 `GITHUB_TOKEN` 即可） | `.github/workflows/ci.yml` |
+| 文档站构建/部署 | `contents: read`、`pages: write`、`id-token: write`；环境 `github-pages`；首次在 Settings → Pages 选择 Source = GitHub Actions | `.github/workflows/pages.yml` |
+| 发布 GitHub Packages | `contents: read`、`packages: write`；使用仓库自带 `GITHUB_TOKEN`，不额外需要 Secrets | `.github/workflows/publish-github-packages.yml` |
+| 消费 GitHub Packages | 宿主 token 需要 `read:packages` | [INTEGRATION §1.2](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#12-本地-maven-仓库--github-packages) |
+| 宿主 App 发布 | 宿主仓库自己的 Actions Secrets（`RELEASE_STORE_BASE64` 等）与 release keystore；不是本仓库权限 | `samples/github-workflows/release.yml` |
 
 ## 7. 发布检查清单
 
@@ -141,4 +157,3 @@ deprecation 警告不是失败，但升级 actions 时要重新跑门禁。
 - [发布流水线](https://github.com/IAmKings/ReleaseKite/blob/main/docs/RELEASE_PIPELINE.md)
 - [安全模型](https://github.com/IAmKings/ReleaseKite/blob/main/docs/SECURITY.md)
 - [API 契约](https://github.com/IAmKings/ReleaseKite/blob/main/docs/API_CONTRACT.md)
-

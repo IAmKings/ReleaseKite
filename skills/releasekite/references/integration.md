@@ -72,6 +72,7 @@ class App : Application() {
                 // 关闭传 emptyList()，自建镜像整体替换（https:// 且 / 结尾）
             ),
         )
+        // 可选：ReleaseKite.schedulePeriodicCheck(this, intervalMinutes = 360) // 最小 15 分钟；默认仅非计量网络+电量不低
     }
 }
 ```
@@ -164,6 +165,9 @@ if (intent?.getBooleanExtra("io.github.releasekite.extra.INSTALL_UPDATE", false)
   不申请存储权限。缺失权限不会崩溃：通知静默跳过、安装进入 `NeedInstallPermission`、网络状态按计量保守降级、
   FGS 启动失败降级无 FGS 下载；统一输出 `ReleaseKite` 警告日志（`adb logcat -s ReleaseKite`），详见 canonical INTEGRATION §5.6；
   WorkManager 依赖还会合并 `WAKE_LOCK`/`RECEIVE_BOOT_COMPLETED`，AndroidX 可能生成签名级 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`；
+  宿主合并后的完整权限表、缺失行为与日志示例见 canonical
+  [README 权限清单与诊断](https://github.com/IAmKings/ReleaseKite/blob/main/README.md#权限清单与诊断) 与
+  [INTEGRATION §5.6](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#56-权限清单与缺失诊断0111)；
 - **FileProvider**：库使用独立子类 `io.github.releasekite.internal.ReleaseKiteFileProvider`，
   authority 为 `${applicationId}.releasekite.updates`；不要复用该 authority，也不要重复声明；
 - **WorkManager**：不要禁用默认初始化；若宿主有自定义 `WorkerFactory`，确保
@@ -193,7 +197,7 @@ if (intent?.getBooleanExtra("io.github.releasekite.extra.INSTALL_UPDATE", false)
 | 首启就被强制锁死 | 照抄 sample 时 metadata 仍为 `null`？或真实 policy 的 `minSupportedVersion` 过高；生产用 `-update.json` 并检查 policy |
 | `IncompleteRelease` | APK 资产 0 个或多个；收紧 `apkAssetPattern`，排除 unsigned/旁路 APK |
 | 国内网络一直超时 | 默认已内置镜像；若被宿主覆盖成 `emptyList()` 或镜像全挂，检查 `downloadMirrors`（https + `/` 结尾）与线路冷却 |
-| 通知不出现但下载完成 | 通知权限被拒是允许路径；Host 回到前台会自动续装；不要当成下载失败 |
-| 安装器打不开 | 检查未知来源权限/`REQUEST_INSTALL_PACKAGES`；走 `NeedInstallPermission` 引导 |
+| 通知不出现但下载完成 | 通知权限被拒是允许路径（`adb logcat -s ReleaseKite` 应见 `POST_NOTIFICATIONS` 警告）；Host 回到前台会自动续装；不要当成下载失败 |
+| 安装器打不开 | 检查未知来源权限/`REQUEST_INSTALL_PACKAGES`（应见权限警告）；走 `NeedInstallPermission` 引导 |
+| 网络/计量策略异常 | 查 `adb logcat -s ReleaseKite` 是否有 `ACCESS_NETWORK_STATE`/`INTERNET` 警告；缺失时库按安全降级运行 |
 | Release 合并冲突 | 宿主自定义 FileProvider 时保留库的独立 provider 节点，不要 `tools:node="remove"` |
-

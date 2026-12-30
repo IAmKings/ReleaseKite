@@ -68,12 +68,15 @@ skills/
 └── releasekite/
     ├── SKILL.md            # 触发条件 + 任务路由 + 硬约束 + 验证
     └── references/
-        ├── integration.md       # 依赖、初始化、Host、权限、R8
-        ├── api-usage.md         # 状态机、Manager API、Beta/灰度/强制
-        ├── release-workflow.md  # 宿主 App 的 Actions 发布 + 资产契约
-        ├── maintainer.md        # 本仓库构建/测试/发版
-        └── troubleshooting.md   # 接入、下载、安装、发布排障
+        ├── integration.md       # 依赖、初始化、Host、权限缺失诊断、R8
+        ├── api-usage.md         # 状态机、Manager API、Beta/灰度/强制/缓存、后台周期检查、权限日志
+        ├── release-workflow.md  # 宿主 App 的 Actions 发布 + 资产/策略命名契约
+        ├── maintainer.md        # 本仓库构建/测试/发版与仓库/CI 权限
+        └── troubleshooting.md   # 接入、权限、下载、安装、发布排障
 ```
+
+AI agent 可直接从 `SKILL.md` 的「快速接入骨架」复制依赖坐标/初始化/Host/可选周期检查代码，
+再按任务读取对应 reference；权限清单、缺失降级与更新策略以 README 和 canonical docs 为准。
 
 ## 在 ReleaseKite 仓库内使用
 
@@ -101,4 +104,3 @@ CI 也会执行同一校验。
 `SKILL.md` 采用通用 YAML frontmatter + Markdown（`name` / `description`），符合
 [Agent Skills 规范](https://agentskills.io)，可被 skills CLI 及 DSH/Claude/Codex/Cursor 等兼容 agent
 使用；不依赖某个 agent 的私有格式。
-

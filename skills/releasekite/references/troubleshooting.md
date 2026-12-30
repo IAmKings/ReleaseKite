@@ -32,6 +32,22 @@ gh release download <tag> --repo <owner/repo> --pattern '*.sha256' --dir /tmp/ch
 | `RolloutPending` | 灰度未命中（正常状态，不是错误） | 0%/100% 边界验收；中间比例无法从 UI 看分桶值 |
 | 明明有更新但不提示 | 当前版本不低、Beta 关闭、灰度未命中、24h 节流、dismissed | 对照 phase/触发方式；手动检查；确认 semver/versionCode |
 
+### 2.1 权限/日志诊断（0.11.1）
+
+统一用 `adb logcat -s ReleaseKite` 查看警告；权限缺失不会崩溃，但对应能力会降级：
+
+| 日志关键字 | 影响 | 处理 |
+|---|---|---|
+| `POST_NOTIFICATIONS` / `系统通知已关闭` | 更新可用、进度、完成通知静默不显示；下载/校验/安装继续 | Android 13+ 在应用内请求通知权限；系统设置开启应用通知/渠道 |
+| `REQUEST_INSTALL_PACKAGES` | 不拉起安装器，进入 `NeedInstallPermission`/`PermissionRequired` | 引导用户开启“安装未知应用”（`openInstallPermissionSettings()`）；或注入自定义 `UpdateInstaller` 后移除权限 |
+| `ACCESS_NETWORK_STATE` | 网络状态/计量能力未知，按“可联网、计量网络”保守降级；`UNMETERED_ONLY` 可能拦截 | 恢复库 manifest 的 `ACCESS_NETWORK_STATE`（检查宿主 `tools:node="remove"`） |
+| `FOREGROUND_SERVICE` / `前台服务通知启动失败` | 降级为无 FGS 下载；下载/校验/待安装继续 | 核对 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC` 与 Android 14 `foregroundServiceType` 合并声明；系统省电限制 |
+| `INTERNET` / 检查或下载持续 `Network` | 检查/下载返回失败，不崩溃 | 检查库 manifest `INTERNET` 未被宿主移除；再查网络/镜像 |
+| 通知渠道创建/发送失败 | 通知不可用，下载/安装继续 | 检查通知权限/渠道是否被禁用、系统限制 |
+
+完整权限清单与缺失行为见 [README 权限清单与诊断](https://github.com/IAmKings/ReleaseKite/blob/main/README.md#权限清单与诊断) 与
+[INTEGRATION §5.6](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#56-权限清单与缺失诊断0111)。
+
 ### 元数据/灰度/强制不生效
 
 - 确认 `ReleaseKiteConfig.metadataAssetSuffix = "-update.json"`（sample 默认是 `null`）；
@@ -60,7 +76,8 @@ gh release download <tag> --repo <owner/repo> --pattern '*.sha256' --dir /tmp/ch
 | `ApkInvalid` | 包名不同、versionCode 不增、签名不一致 | 使用同一签名证书；versionCode 严格递增；不要用 debug 包覆盖 release |
 | 安装器打开空白/闪退 | authority 冲突/Provider 被移除 | 保留 `io.github.releasekite.internal.ReleaseKiteFileProvider`，不要复用 authority |
 | 通知点击不续装 | Activity 非 `singleTop` 或未处理 extra | 用 `singleTop`；读取 `io.github.releasekite.extra.INSTALL_UPDATE`；Host 回前台也会兜底 |
-| 通知不显示但下载完成 | Android 13+ 通知权限被拒 | 这是允许路径；Host 回前台自动续装；不要误判下载失败 |
+| 通知不显示但下载完成 | Android 13+ 通知权限被拒或系统通知关闭 | 这是允许路径；`ReleaseKite` 日志应有 `POST_NOTIFICATIONS`/系统通知警告；Host 回前台自动续装；不要误判下载失败 |
+| 安装权限缺失/设置页打不开 | `REQUEST_INSTALL_PACKAGES` 未授权或被移除 | `NeedInstallPermission` 是正常引导态；看 `ReleaseKite` 日志的 `REQUEST_INSTALL_PACKAGES` 警告；检查 `openInstallPermissionSettings()` 可用性 |
 
 ## 5. 构建/R8/发布
 
@@ -91,4 +108,3 @@ gh release download <tag> --repo <owner/repo> --pattern '*.sha256' --dir /tmp/ch
 - 资产/证书/密钥状态不明，或 CI 日志含 secrets。
 
 这些不是可以自动猜测的配置；先确认再做。
-

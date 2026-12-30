@@ -52,23 +52,24 @@ val state: StateFlow<UpdateUiState> = manager.state
 
 ### Beta
 
-- tag 含 `-`（例如 `v1.2.3-beta.1`）才进入 Beta 通道；
-- 用户开启「接收预发布版本」后，客户端按 semver 在 `releases?per_page=10` 中选最高；
-- Beta 客户端仍会收到更高的正式版；
-- 不要把 beta 发成正式 Release，否则 stable 用户会被推送到测试版。
+- **决定通道的是 GitHub Release 的 `prerelease` 标记**（tag 含 `-` 如 `v1.2.3-beta.1` 是发布模板自动加 `--prerelease` 的约定，客户端不会只凭文件名判断）；
+- Stable 走 `releases/latest`，并防御性拒绝 `draft`/`prerelease` 返回（`NoRelease`）；
+- Beta 请求 `releases?per_page=10`（只取第一页），过滤 draft 后按 SemVer 取最高版本（包含 prerelease；`1.2.3-beta.1 < 1.2.3-rc.1 < 1.2.3`），可收到更高的正式版；
+- `betaChannelEnabled=false` 时 `setChannel(BETA)` 会被忽略；不要把 Beta 标成正式 Release，否则 stable 用户可能收到测试版。
 
 ### 灰度
 
 - `-update.json` 的 `rolloutPercent` 为 0–100；
-- 客户端用 `sha256(installId + "|" + versionName)` 做确定性分桶；
+- 客户端用 `sha256(installId + "|" + versionName)` 的前 8 字节按大端拼 64-bit、清符号位后 `% 100` 得到 `cohort`，命中条件为 `rolloutPercent >= 100 || cohort < rolloutPercent`；
+- `-update.json` 内容决定灰度；资产/文件名不决定灰度，缺失/拉取失败/非法时回退 100% 非强制；
 - 未命中：不弹窗；手动检查显示 `RolloutPending`（“正在分批推送 N%”）；
-- 可严格验收的边界是 **0% 和 100%**；中间比例无法从 UI 直接看到分桶值。
+- 可严格验收的边界是 **0% 和 100%**；中间比例是本地确定性抽样，无法从 UI 直接看到分桶值，也不上报遥测；强制更新优先于灰度。
 
 ### 强制
 
 - `minSupportedVersion` 高于当前版本时进入强制态；
 - 强制态不可取消、无「稍后」、绕过分桶与 dismissed；
-- 连续下载失败达到 `config.forcedEscapeFailures`（默认 3）后允许“暂时退出”；
+- 连续下载失败达到 `config.forcedEscapeFailures`（默认 3）后允许“暂时退出”：计数为进程内累计；`networkPolicyBlocked`（计量网络策略拦截）不计入；单纯重试不归零，新的检查成功或进程重启才清零；
 - 只对关键版本使用；演练后恢复 policy 并发布新版本，不要依赖客户端缓存过期。
 
 ## 4. 配置项语义（最常改的）
@@ -82,10 +83,11 @@ val state: StateFlow<UpdateUiState> = manager.state
 | `downloadMirrors` | 默认内置大陆公共代理（`ghfast.top` 等 3 个，直连失败按序回退）；`https://` 且 `/` 结尾；`emptyList()` 关闭 |
 | `downloadSegments` | 可选单链接多分片并发数，`0..16`，默认 `1` 关闭（`0`=自适应：默认仅非计量网络，按文件大小/带宽估计选 1..8 片；`2..16`=固定）；Range 分段，每片 ≥256 KiB，分段落盘续传，不支持 Range 自动回退单流 |
 | `autoCheckIntervalMs` | 成功检查后的节流；默认 24h |
+| `autoRetryIntervalMs` | 自动检查失败后的退避；默认 1h |
 | `cacheRevalidateIntervalMs` | 普通/灰度缓存重新校验；默认 6h |
 | `forcedCacheMaxAgeMs` | 强制缓存过期后先联网校验；默认 24h |
 | `downloadTimeoutMs` / `downloadStartTimeoutMs` | 下载整体超时 / WorkManager 启动看门狗 |
-| `forcedEscapeFailures` | 强制下载连续失败多少次后允许暂时退出 |
+| `forcedEscapeFailures` | 强制下载连续失败多少次后允许暂时退出（重试不归零；新检查成功/进程重启归零；网络策略拦截不计） |
 
 ## 5. 宿主自绘 UI（不挂 Host）
 
@@ -116,7 +118,7 @@ ReleaseKiteUpdateDialog(
 - 下载状态由 WorkManager 唯一任务驱动；进程重启后按 `workId` 恢复，`.part` 保留；
 - 通知权限被拒不会导致下载失败；后台完成时 Host 回前台会自动续装；
 - 取消系统安装后不会在下次启动自动重装（`consumedWorkId`/`installedVersion` 记录）；
-- 强制更新的“暂时退出”只到下一次进入 App/重试，不改变服务端 policy；
+- 强制更新的“暂时退出”只在本进程关闭当前强制弹窗；下次冷启动仍按强制缓存提示，直到服务端 policy 恢复或被新检查清除；
 - 旧版本没有 target 绑定的任务会被取消并保留半包；不要手工删除 target prefs 来“修复”。
 
 ## 7. 何时升级/回退
@@ -135,7 +137,7 @@ ReleaseKiteUpdateDialog(
 
 
 
-## 后台周期检查（0.11.0，可选）
+## 9. 后台周期检查（0.11.0，可选）
 
 ```kotlin
 ReleaseKite.initialize(context, config)
@@ -149,8 +151,9 @@ ReleaseKite.cancelPeriodicCheck(context)
 - 不打断下载/安装；应用仍在后台且非 busy 时同步可展示 UI phase（Available/UpToDate/RolloutPending/Idle）与缓存/lastCheckAt，使通知点击回到同一进程立即展示；不发 `UpdateEvent`；失败只记日志/尝试时间（普通失败保留缓存/phase；NoRelease 清缓存并回 Idle）；后台结果带 channel/taskId，切通道或启动前台/手动检查后旧结果丢弃且无副作用；dismiss/关闭自动检查/切通道/开始下载/Worker Skipped 清理更新可用通知。
 
 
-## 权限与诊断（0.11.1）
+## 10. 权限与诊断（0.11.1）
 
 - 库 manifest 声明 `INTERNET`、`ACCESS_NETWORK_STATE`、`REQUEST_INSTALL_PACKAGES`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`/`FOREGROUND_SERVICE_DATA_SYNC`；不申请存储权限（WorkManager 依赖通常再合并 `WAKE_LOCK`/`RECEIVE_BOOT_COMPLETED`）。
 - 缺失权限不崩溃：通知静默跳过（下载/安装继续）；安装权限缺失进入 `NeedInstallPermission`；`ACCESS_NETWORK_STATE` 缺失按计量网络保守降级；FGS 失败降级无 FGS 下载；`INTERNET`/网络失败转为失败态。
 - 统一查看 `ReleaseKite` 日志：`adb logcat -s ReleaseKite`；缺少 `POST_NOTIFICATIONS`、`REQUEST_INSTALL_PACKAGES`、`ACCESS_NETWORK_STATE`、`FOREGROUND_SERVICE`/`FOREGROUND_SERVICE_DATA_SYNC`、`INTERNET` 或通知关闭/发送失败均会输出含权限或原因的可定位警告。
+- 完整权限表与更新策略摘要见 [README](https://github.com/IAmKings/ReleaseKite/blob/main/README.md)「权限清单与诊断」「更新策略与发布约定」。
