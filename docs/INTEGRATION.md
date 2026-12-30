@@ -556,7 +556,7 @@ ReleaseKite.schedulePeriodicCheck(this, intervalMinutes = 360)
   `false` 允许 `CONNECTED`；同时要求 `requiresBatteryNotLow=true`。系统 Doze/厂商省电策略可能延后
   实际触发时间，不是精确定时服务；
 - 必须在 `ReleaseKite.initialize` 之后调用（否则抛 `IllegalStateException`）；Worker 复用当前
-  `UpdateSource`/config/store（含 Gitea 可选源与自定义 `downloadScheduler`），无额外 token 输入/持久化；
+  `UpdateSource`/config/store（含 Gitea/Gitee 可选源与自定义 `downloadScheduler`），无额外 token 输入/持久化；
 - 后台检查不打断下载/安装流程：自动检查关闭、应用在前台、下载/校验/待安装/暂停快照存在或已有待安装
   记录时跳过；使用当前通道并遵守灰度/强制/dismissed（强制更新即使 dismissed 也提示）；仍在后台且非
   busy 时会同步可展示的 UI phase 与缓存（不发 `UpdateEvent`），因此点击通知回到同一进程也能立即展示结果；

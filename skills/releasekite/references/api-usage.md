@@ -146,7 +146,7 @@ ReleaseKite.cancelPeriodicCheck(context)
 ```
 
 - 最小间隔 15 分钟；默认仅非计量网络（Wi‑Fi/以太网）且电量不低；系统 Doze/省电策略可延后触发；必须已 `initialize`；
-- 复用当前 `UpdateSource`/config/store（含 Gitea 源与自定义源）；`autoCheckEnabled=false`、前台、下载/校验/待安装/暂停快照/待安装记录时跳过；
+- 复用当前 `UpdateSource`/config/store（含 Gitea/Gitee 可选源与自定义源）；`autoCheckEnabled=false`、前台、下载/校验/待安装/暂停快照/待安装记录时跳过；
 - 成功后台检查写缓存/节流（语义同前台检查）；强制更新优先于 dismissed/灰度，发现可提示新版本发通知（ID 4204，点击打开宿主、不带安装 extra）；灰度未命中/已取消不通知；
 - 不打断下载/安装；应用仍在后台且非 busy 时同步可展示 UI phase（Available/UpToDate/RolloutPending/Idle）与缓存/lastCheckAt，使通知点击回到同一进程立即展示；不发 `UpdateEvent`；失败只记日志/尝试时间（普通失败保留缓存/phase；NoRelease 清缓存并回 Idle）；后台结果带 channel/taskId，切通道或启动前台/手动检查后旧结果丢弃且无副作用；dismiss/关闭自动检查/切通道/开始下载/Worker Skipped 清理更新可用通知。
 

@@ -174,15 +174,15 @@ CI（`.github/workflows/ci.yml`）在每次 push/PR 执行：JDK 21 + Android SD
 - 私有仓库：无 token 调用 stable → `NoRelease`（Gitea 返回 404）；`tokenProvider` 返回 `Authorization: token` 时 stable 成功并合并 metadata（rollout 35）；资产下载无 token 404、带 token 200，SHA-256 与上传文件一致。
 - 边界：Gitea 1.24.6 的 Attachment 响应不返回 `digest`，模块正确回退同名 `.sha256` 资产；本次验证覆盖真实 Gitea API/metadata/附件鉴权链路，Android 安装器与 UI 全链路仍按 R-15 真机验收执行。
 
-### 4.3.2 Gitee 公开 API/附件实测记录（2026-12-30，0.12.0）
+### 4.3.2 Gitee 公开 API/附件实测记录（2026-12-30，0.12.0；测试计数含 0.12.1 补测）
 
 - 公开 Release 查询（无 token）：`GET https://gitee.com/api/v5/repos/mindspore/mindspore/releases/latest` 返回 200（`v2.7.2`）；`GET https://gitee.com/api/v5/repos/mindspore/mindspore/releases?page=1&per_page=5` 返回 200 数组。`macrozheng/mall-admin-web` release `v1.0.0`（id `286691`）的最新查询 200。
 - 公开附件（无 token）：`GET https://gitee.com/api/v5/repos/macrozheng/mall-admin-web/releases/286691/attach_files` 返回 200，3 个附件 `admin.zip`（4,667,579B）、`node_modules.zip`（57,704,597B）、`admin-swarm.zip`（4,542,236B）；字段为 `id/name/size/uploader/browser_download_url`，**无 digest**。
 - 匿名下载：对 `browser_download_url` 发起匿名 HEAD/GET → HTTP 200，并重定向到 `https://foruda.gitee.com/attach_file/...` 签名地址；对附件 URL 带 `Range: bytes=0-15` 请求返回 200 全量且无 `Content-Range`（当前不保证 Range/分段续传）。
 - prerelease 行为：`GET https://gitee.com/api/v5/repos/halo-dev/halo/releases/latest` 返回 200，tag `v2.23.0-beta.1`、`prerelease=true`（证明 Gitee latest 可能为预发布，Stable 需回退非预览列表）。
 - 限流：响应头 `X-RateLimit-Limit: 60`、`X-RateLimit-Remaining`；连续探测耗尽后返回 `403 Rate Limit Exceeded`（客户端映射 `Http(403, rateLimited=...)`/429）。
-- 模块测试：`GiteeUpdateSource` 的稳定/列表回退、附件/`.sha256`、metadata、token query、403/429 限流/Parse/取消断连由 `GiteeUpdateSourceTest` 21 例 Mock HTTPS 覆盖。
-- 真实端到端边界：本次尝试用 `GiteeUpdateSource` 调用公开仓库时，Gitee 匿名 API 仍返回 `403 Rate Limit Exceeded`（此前探测已耗尽限额且窗口未恢复），因此**未完成模块级在线端到端**；已完成上方的裸 API/`attach_files`/匿名下载真实探测。私有仓库 token 实测需宿主凭据；模块在线端到端与私有 token 均列为后续可选验证项，不阻塞公开实现与 21 例契约测试。
+- 模块测试：`GiteeUpdateSource` 的稳定/列表回退、附件/`.sha256`、metadata、token query、403/429 限流/Parse/取消断连由 `GiteeUpdateSourceTest` 21 例 Mock HTTPS 覆盖（0.12.0 原 17 例，0.12.1 补强 4 例）。
+- 真实端到端边界：本次尝试用 `GiteeUpdateSource` 调用公开仓库时，Gitee 匿名 API 仍返回 `403 Rate Limit Exceeded`（此前探测已耗尽限额且窗口未恢复），因此**未完成模块级在线端到端**；已完成上方的裸 API/`attach_files`/匿名下载真实探测。私有仓库 token 实测需宿主凭据；模块在线端到端与私有 token 均列为后续可选验证项，不阻塞公开实现与 17 例契约测试（0.12.1 补强至 21 例）。
 
 ### 4.4 Beta 通道（P0）
 

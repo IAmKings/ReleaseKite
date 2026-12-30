@@ -185,7 +185,7 @@ Worker 在应用不在前台时自行落盘并发出「更新已下载」通知�
   不打断下载/安装；仅在非 busy 时同步可展示的 UI phase（不发 UpdateEvent），成功缓存也让下一次 `onAppEntered()` 直接展示，失败仅更新退避时间。
 - 周期任务默认省电：非计量网络（可显式 `unmeteredOnly=false` 允许移动网络）+ 电量不低；系统 Doze/厂商
   省电策略仍可延后实际执行时间；不提供实时推送/服务端。
-- 宿主必须在 `initialize` 后调用调度 API；Worker 复用全局 manager（含自定义 `UpdateSource`/Gitea 源/store）。
+- 宿主必须在 `initialize` 后调用调度 API；Worker 复用全局 manager（含自定义 `UpdateSource`/Gitea 与 Gitee 可选源/store）。
 - 后台结果事件携带开始时的 `channel` 与 `taskId`：在途期间切通道或启动前台/手动检查会使旧结果直接丢弃，
   不写缓存/时间戳/UI；回到前台后旧结果也丢弃且无副作用（避免覆盖更新结果）。
 - 通知清理：Manager 在 dismiss、关闭自动检查、切换通道、前台检查完成、开始/恢复下载、后台下载完成时调用

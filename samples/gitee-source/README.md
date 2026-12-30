@@ -1,4 +1,4 @@
-# Gitee 可选源接入示例（0.12.1+）
+# Gitee 可选源接入示例（0.12.0+）
 
 `releasekite-source-gitee` 是独立纯 JVM 可选模块，只依赖 `releasekite-core`，不进入默认依赖图。
 `GiteeUpdateSource` 基于 Gitee API v5，负责公开/私有 Gitee Release 的版本发现、附件解析与可选 `-update.json`。
