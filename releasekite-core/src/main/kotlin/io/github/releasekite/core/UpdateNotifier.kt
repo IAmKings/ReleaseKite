@@ -24,4 +24,24 @@ interface UpdateNotifier {
      * 前台检查完成或开始下载时调用，避免旧通知残留。
      */
     fun cancelUpdateAvailable() {}
+
+    /**
+     * 0.13.0：下载进入暂停态时展示可继续的暂停通知。
+     *
+     * 默认 no-op，保证旧自定义 notifier 源码/二进制兼容；Android 默认实现以独立通知 id
+     * 展示暂停态与「继续」动作。Manager 在暂停、进程重建恢复暂停快照时调用。
+     */
+    fun notifyDownloadPaused(
+        info: UpdateInfo,
+        downloadedBytes: Long,
+        totalBytes: Long,
+    ) {}
+
+    /**
+     * 0.13.0：离开暂停态时清除暂停通知。
+     *
+     * 默认 no-op；Manager 在继续、取消、切换通道、开始新检查/下载、清理失效暂停快照时调用。
+     * 应与正在进行的下载进度通知使用不同通知 id，避免 Worker 取消清理误删暂停通知。
+     */
+    fun cancelDownloadPaused() {}
 }

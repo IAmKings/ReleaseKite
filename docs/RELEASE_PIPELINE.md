@@ -167,6 +167,23 @@ ReleaseKiteConfig(
 - Gitee 匿名 API 实测约 60 次/小时/IP；受限于页大小，Gitee 源只取 Release 列表第一页（`perPage` 1..100）
   与附件第一页最多 100 个。
 
+### 6.4 Maven Central 发布（0.13.0 接入）
+
+- 构建坐标：`io.github.iamkings:<module>:<VERSION_NAME>`（与 JitPack/GitHub Packages 同版本号，独立 groupId）；
+  发布命令为 `./gradlew -PGROUP=io.github.iamkings -PMAVEN_CENTRAL_PUBLISH=true publishAggregationToCentralPortal`，
+  仅在 `MAVEN_CENTRAL_PUBLISH=true` 时启用 GPG 签名与 nmcp 插件；
+- 前置配置：Central Portal 账号中 `io.github.iamkings` 命名空间已验证；生成 Portal 用户 Token 的
+  username/password；准备专用 GPG 密钥并把公钥上传到支持的 keyserver；在 GitHub Environment `maven-central`
+  配置 `MAVEN_CENTRAL_USERNAME`、`MAVEN_CENTRAL_PASSWORD`、`MAVEN_GPG_PRIVATE_KEY`、`MAVEN_GPG_PASSPHRASE`；
+- 发布方式：GitHub Release published 触发 `.github/workflows/publish-maven-central.yml`（`AUTOMATIC`）；
+  首次接入先用 `workflow_dispatch` 选择 `USER_MANAGED` 验证 POM/签名/校验和，在 Central Portal 查看
+  `VALIDATED` 后丢弃该 deployment（不发布），再对正式版本使用 `AUTOMATIC`；
+- 幂等/不可变：`scripts/publish-maven-central.sh` 先查询 `repo1.maven.org`；五个模块都已存在则只验证并跳过，
+  部分存在则失败并要求升版本，全部不存在才上传；`scripts/validate-maven-central-bundle.py` 在实际上传前校验
+  staging bundle 的 5 模块 pom/module/jar|aar/sources/javadoc、签名与校验和；
+- 发布后验证：等待 `repo1.maven.org/maven2/io/github/iamkings/...` 下五模块工件可访问，并用仅配置
+  `mavenCentral()` 的空 consumer 验证解析/编译；已发布 GAV 不可覆盖，失败时记录 deployment ID 并提升版本重发。
+
 ## 7. CDN 缓存经验（实战）
 
 ZhiBox 发布过程中观测到的真实问题与处理方式：
@@ -237,7 +254,7 @@ apksigner verify --print-certs /path/to/<asset>
 2. 更新 `versionName` / `versionCode` 与发布说明（当前版本段落）；
 3. 按计划设置 `release-policy.json`（全量或灰度/强制）；不需要灰度/强制时可不放该文件，
    模板会跳过 `-update.json` 生成（warning），客户端按 100%/非强制处理；
-4. 打 tag `v<versionName>` 并推送 → 流水线签名构建并创建 Release；
+4. 打 tag `v<versionName>` 并推送 → 流水线签名构建并创建 Release；Release published 同时触发 GitHub Packages 与 Maven Central 发布 workflow（Maven Central 先按 §6.4 完成首次验证与 Secrets 配置）；
 5. 发布后自检（§9）→ 真机验收（[`TESTING.md`](TESTING.md) §4）；
 6. 临时 Beta/灰度/强制演练完成后：删除临时 Release/tag、恢复 policy、确认 latest 未被污染。
 

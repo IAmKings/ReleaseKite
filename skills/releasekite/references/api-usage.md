@@ -120,6 +120,7 @@ ReleaseKiteUpdateDialog(
 - 取消系统安装后不会在下次启动自动重装（`consumedWorkId`/`installedVersion` 记录）；
 - 强制更新的“暂时退出”只在本进程关闭当前强制弹窗；下次冷启动仍按强制缓存提示，直到服务端 policy 恢复或被新检查清除；
 - 旧版本没有 target 绑定的任务会被取消并保留半包；不要手工删除 target prefs 来“修复”。
+- 0.13.0 起默认通知栏提供「暂停」/「继续」Action（进度通知 4201 与暂停通知 4206）；内部 `DownloadControlReceiver` 已由库 manifest 声明为 `exported=false`，不要重复声明或导出。广播冷启动依赖宿主既有的 `Application.onCreate → ReleaseKite.initialize()`；未初始化时 Action 安全忽略并写日志。不要自己给该 receiver 发隐式广播或向 Intent 塞配置/token。
 
 ## 7. 何时升级/回退
 

@@ -60,6 +60,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- 0.13.0：通知栏暂停/继续动作（仅库内显式 PendingIntent；不对外导出）。 -->
+        <receiver
+            android:name="io.github.releasekite.internal.DownloadControlReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

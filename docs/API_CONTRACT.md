@@ -552,6 +552,8 @@ interface UpdateNotifier {
     fun notifyDownloadComplete(info: UpdateInfo)
     fun cancelDownloadComplete()
     fun cancelUpdateAvailable() {}                 // 0.11.0：取消「发现新版本」后台提醒（默认 no-op）
+    fun notifyDownloadPaused(info: UpdateInfo, downloadedBytes: Long, totalBytes: Long) {} // 0.13.0（默认 no-op）
+    fun cancelDownloadPaused() {}                  // 0.13.0：清除暂停通知（默认 no-op）
 }
 
 interface UpdateEnvironment {
@@ -721,14 +723,16 @@ object ReleaseKite {
 - prefs：`releasekite_update`（key 与 ZhiBox `SharedPrefsUpdateStore` 一致；`CACHE_META_SCHEMA=2`；ETag key `etag_stable` / `etag_beta`，`clearCache()` 一并清除）。
 - 下载目标 prefs：`releasekite_download_target`（独立文件；按 `workId` 保存本次下载的完整
   `UpdateInfo`，在 WorkRequest 提交前用 `commit()` 写入，供跨进程恢复使用）。
-- 通知：channel `releasekite_update`，进度 ID 4201，完成 ID 4202，更新可用 ID 4204，PendingIntent requestCode 4203/4205；小图标 `R.drawable.releasekite_ic_notification`。更新可用通知（0.11.0）只打开宿主、不带 `EXTRA_INSTALL_UPDATE`；下载完成通知会取消更新可用通知。
+- 通知：channel `releasekite_update`，进度 ID 4201，完成 ID 4202，更新可用 ID 4204，暂停 ID 4206；PendingIntent requestCode 4203/4205/4207/4208/4209；小图标 `R.drawable.releasekite_ic_notification`。更新可用通知（0.11.0）只打开宿主、不带 `EXTRA_INSTALL_UPDATE`；下载完成通知会取消更新可用通知。
 - FileProvider authority：`"${context.packageName}.releasekite.updates"`。
 - 0.7.0 安装结果接收器（均 `exported=false`，由库清单声明）：`io.github.releasekite.internal.InstallResultReceiver`（action `io.github.releasekite.action.INSTALL_STATUS`，PackageInstaller 状态回调）与 `io.github.releasekite.internal.PackageReplacedReceiver`（action `android.intent.action.MY_PACKAGE_REPLACED`）。0.7.2 起接收器在 `onReceive` 用 `goAsync()` 把持久化/通知工作切到后台线程并捕获异常；`PackageReplacedReceiver` 仅在存在 `installerLaunchedVersion`/`downloadedVersion` 标记时记录 `SUCCESS`。
 - Worker：`io.github.releasekite.internal.ReleaseKiteDownloadWorker`；唯一工作名 `releasekite-update-download`，tag `releasekite-update`；无 Network/Storage 约束。
 - 0.11.0 周期 Worker：`io.github.releasekite.internal.ReleaseKitePeriodicCheckWorker`；唯一周期工作名与 tag 均为 `releasekite-periodic-check`，无输入 Data；调用 `ReleaseKite.manager.checkForUpdateInBackground()`；发现可提示新版本发更新可用通知，无更新/灰度未命中/已取消/`NoRelease`/`Skipped` 取消该通知；普通检查失败记录日志并保留现有缓存/phase 与周期任务，不修改下载/安装流程。宿主多进程/自定义 `WorkerFactory` 需同时支持该 Worker 构造器（consumer rules 已保留）。
 - 更新可用通知清理（0.11.0）：Manager 在 `dismiss()`、关闭自动检查、切换通道、前台检查完成、开始/恢复下载、后台下载完成时调用 `UpdateNotifier.cancelUpdateAvailable()`；Android 默认实现清除 ID 4204（`notifyDownloadComplete` 也会取消）。下载完成通知 ID 4202 与更新可用通知互不复用。
+- 0.13.0 通知栏下载控制：进度通知 4201 带「暂停」Action；暂停态由 `UpdateManager` 调用 `UpdateNotifier.notifyDownloadPaused()`，Android 默认实现发送独立暂停通知 4206（`setOngoing(false)`，带「继续」Action）；暂停通知与 Worker 的进度/FGS 通知 ID 分离，Worker 取消只清理 4201。Manager 在继续、取消、切换通道、开始新检查、清理失效暂停快照时调用 `cancelDownloadPaused()`；Init 恢复有效暂停快照时重新发送暂停通知。
+- 0.13.0 广播接收器：`io.github.releasekite.internal.DownloadControlReceiver`（`exported=false`），action `io.github.releasekite.action.PAUSE_DOWNLOAD` / `RESUME_DOWNLOAD`，仅通过库内显式 `PendingIntent.getBroadcast`（`FLAG_UPDATE_CURRENT or FLAG_IMMUTABLE`，requestCode 4207/4208）触发；Intent 不带配置/下载地址/鉴权信息，接收器只调用已初始化的 `ReleaseKite.manager`，未初始化时安全记录日志并忽略；不从 Intent 重建配置。
 - Worker input keys：`version`、`apk_url`、`apk_size`、`sha256`、`sha256_url`、`html_url`、`repository`、`file_prefix`、`user_agent`、`mirrors`（`\n` 分隔）、`require_checksum`、`timeout_ms`、`segments`（默认 1；`0`=自适应，`1`=关闭，`2..16`=固定；负值等非法值安全回退 `1`）、`adaptive_segments_unmetered_only`（默认 `true`，仅 `segments=0` 生效）、`max_bytes_per_second`（默认 `0`，0=不限速，负值安全回退 `0`）、`network_policy`（0.9.0，默认 `ANY`，支持 `UNMETERED_ONLY`）、`download_host_allowlist`（0.9.0，`\n` 分隔 host，缺省空集合）；output：`apk_path`、`failure`（**固定字符串编码**，见下）、`network_policy_blocked`（0.9.0，布尔，默认 false）。不保留 `installed_already`：目标版本已安装时 Worker 返回 `Result.success()` 且无 `apk_path`，Manager 按 SUCCEEDED + 无 apkPath 清理。
-- 进度通知（前台服务/通知栏）是 Android 实现细节：`AndroidUpdateNotifier` 可提供 `progressNotification()/notifyProgress()/cancelProgress()` 等 public 方法供 Worker 使用，**不要求** core 的 `UpdateNotifier` 接口包含它们。0.6.1 起 `progressNotification()/notifyProgress()` 追加可选 `bytesPerSecond: Long = 0L`、`etaSeconds: Long = -1L` 参数（旧调用兼容）；通知文案展示速度与 ETA（未知 ETA 只显示速度，无速度样本保持百分比文案）。
+- 进度通知（前台服务/通知栏）是 Android 实现细节：`AndroidUpdateNotifier` 可提供 `progressNotification()/notifyProgress()/cancelProgress()` 等 public 方法供 Worker 使用；0.13.0 起 `pausedNotification()`/`notifyDownloadPaused()`/`cancelDownloadPaused()` 由 `UpdateNotifier` 回调接入 Manager，`progressNotification()` 带暂停 Action、暂停通知带继续 Action。0.6.1 起 `progressNotification()/notifyProgress()` 追加可选 `bytesPerSecond: Long = 0L`、`etaSeconds: Long = -1L` 参数（旧调用兼容）；通知文案展示速度与 ETA（未知 ETA 只显示速度，无速度样本保持百分比文案）。
 - `UpdateDownloadContract.encodeUpdateFailure/decodeUpdateFailure` 使用**固定字符串**（不受 R8/
   混淆影响）：Http 为 `Http:<code>:<rateLimited>`，其余为与失败名一致的稳定字符串
   （`Network`、`Timeout`、`Parse`、`NoRelease`、`IncompleteRelease`、`NoChecksum`、

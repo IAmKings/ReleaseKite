@@ -24,16 +24,16 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 
 - **零后端**：默认公开 GitHub Release 即版本源；0.5.0 起可注入自定义 `UpdateSource` 或覆盖 `releasesApiBase`，0.9.0 起支持自定义 HTTPS 下载 host，0.10.0 起提供独立 Gitea 可选源，0.12.0 新增 Gitee 可选源。
 - **安全闭环**：HTTPS + host 白名单 → SHA-256 → 包名/versionCode/签名校验 → 系统安装器，不做静默安装。
-- **后台与弱网**：WorkManager 唯一任务、通知、跨进程 `.part` 续传、可选多分片下载、速度/ETA 观测、镜像/线路回退；0.11.0 起可选后台周期检查。
+- **后台与弱网**：WorkManager 唯一任务、通知、跨进程 `.part` 续传、可选多分片下载、速度/ETA 观测、镜像/线路回退；0.11.0 起可选后台周期检查，0.13.0 起通知栏支持暂停/继续。
 - **策略完整**：Beta 通道、灰度分桶、强制更新、缓存/节流与失败逃生阈值。
 - **权限缺失可诊断**：通知、安装、网络或前台服务权限缺失时不会让宿主崩溃，会降级执行并在 `ReleaseKite` 日志 tag 下给出可定位警告。
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可只用 Android 适配层或纯 JVM core 自绘 UI。
 
-## 最新更新（0.12.1）
+## 最新更新（0.13.0，待发布）
 
-- 修复 0.12.0 审查发现：Gitea/Gitee 可选源共享 core `ReleaseSourceSupport` 的 JSON 解析、单 APK/校验/元数据资产选择、`SafeHttpClient` 读取与 metadata 合并逻辑，降低重复漂移；修正 Gitea 错误映射文档与 Gitee 403/429 限流文档。
-- 测试补强：Gitee 新增 access_token URL 编码、同 host 重定向剥离 token、外部 metadata host 不带 token、`/api/v5` baseUrl 归一化 4 例；`GiteeUpdateSourceTest` 17→21，总数 **456 例**（core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 21）。
-- 测试缺口/文档残留清理完成；0.12.0 的功能与契约不变。
+- **通知栏暂停/继续**：进度通知新增「暂停」按钮；暂停后由 Manager 发送独立的暂停通知（含「继续」按钮），通过 `exported=false` 的 `DownloadControlReceiver` 调用已有 pause/resume 状态机；Intent 不携带配置/下载地址/token，未初始化或权限被拒时安全降级。新增 core 通知回调（旧自定义 notifier 默认 no-op）与 Android/Receiver 6 例测试。
+- **Maven Central 发布接入**：五模块加入 Central 发布构建（`io.github.iamkings` 坐标、sources/javadoc、GPG 签名、nmcp 聚合部署）、独立 `publish-maven-central.yml`、本地 bundle 校验与发布/幂等脚本；首次发布前需在 Central Portal 验证命名空间并配置 token/GPG Secrets。现有 JitPack/GitHub Packages 坐标不变。
+- 测试：当前仓库 **462 例**（core 233 / Android 88 / Compose 99 / Gitea 21 / Gitee 21），另含 Maven Central 发布脚本 7 例与 staging bundle 校验。0.13.0 的正式版本号、tag 与制品发布待审查及外部凭据就绪后执行。
 
 ## 5 分钟接入
 
@@ -47,8 +47,10 @@ repositories {
     maven("https://jitpack.io")
 }
 
-// app/build.gradle.kts
+// app/build.gradle.kts（当前已发布版本）
 implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.1")
+// 0.13.0 首次 Maven Central 发布后可用（见 docs/INTEGRATION.md）：
+// implementation("io.github.iamkings:releasekite-compose:0.13.0")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 

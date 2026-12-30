@@ -5,6 +5,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- 0.13.0 通知栏下载控制：进度通知增加「暂停」动作；暂停态由 Manager 发送独立暂停通知（ID 4206）并提供「继续」动作，通过 `exported=false` 的 `DownloadControlReceiver` 调用既有 pause/resume 状态机；`UpdateNotifier` 新增默认 no-op 的 `notifyDownloadPaused`/`cancelDownloadPaused` 回调，保持旧自定义 notifier 兼容。
+- 0.13.0 Maven Central 发布接入：五模块支持 `-PMAVEN_CENTRAL_PUBLISH=true -PGROUP=io.github.iamkings` 的 sources/javadoc、GPG 签名与 nmcp 聚合部署；新增 `scripts/validate-maven-central-bundle.py` 与 `publish-maven-central.sh`、`.github/workflows/publish-maven-central.yml`；现有 JitPack/GitHub Packages 发布行为保持不变。
+
+### Changed
+
+- 项目 group/version 统一由根 `GROUP`/`VERSION_NAME` 驱动，确保 Maven Central 分组下模块间 POM 依赖坐标一致。
+- Gitee/Gitea 错误映射与测试矩阵同步；Android 通知 Action/Receiver/恢复场景新增测试（总数 462）。
+
 ## [0.12.1] - 2026-12-30
 
 ### Fixed

@@ -102,6 +102,14 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setSilent(true)
+            .addAction(
+                R.drawable.releasekite_ic_pause,
+                appContext.getString(R.string.releasekite_notification_action_pause),
+                controlPendingIntent(
+                    DownloadControlReceiver.ACTION_PAUSE,
+                    REQUEST_PAUSE,
+                ),
+            )
             .build()
     }
 
@@ -141,6 +149,75 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
     /** 下载结束（成功/失败/取消）时清掉常驻进度通知。 */
     fun cancelProgress() {
         runCatching { NotificationManagerCompat.from(appContext).cancel(PROGRESS_NOTIFICATION_ID) }
+    }
+
+    /**
+     * 0.13.0：下载进入暂停态时展示的可继续通知。
+     *
+     * 使用独立通知 id（[PAUSED_NOTIFICATION_ID]），不与 Worker 的进度/FGS 通知共用；
+     * 用户点击「继续」只发送显式内部广播，不在 Intent 中携带配置或任何鉴权信息。
+     */
+    fun pausedNotification(
+        info: UpdateInfo,
+        downloadedBytes: Long,
+        totalBytes: Long,
+    ): Notification {
+        prepare()
+        val total = totalBytes.takeIf { it > 0 }
+        val pct = if (total != null) {
+            (downloadedBytes * 100 / total).coerceIn(0L, 100L).toInt()
+        } else {
+            0
+        }
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_ID)
+            .setSmallIcon(R.drawable.releasekite_ic_notification)
+            .setContentTitle(appContext.getString(R.string.releasekite_notification_paused_title))
+            .setContentText(
+                appContext.getString(
+                    R.string.releasekite_notification_paused_text,
+                    info.versionName,
+                    pct,
+                ),
+            )
+            .setProgress(100, pct, total == null)
+            .setOnlyAlertOnce(true)
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setSilent(true)
+            .addAction(
+                R.drawable.releasekite_ic_resume,
+                appContext.getString(R.string.releasekite_notification_action_resume),
+                controlPendingIntent(
+                    DownloadControlReceiver.ACTION_RESUME,
+                    REQUEST_RESUME,
+                ),
+            )
+        launchPendingIntent(
+            includeInstall = false,
+            requestCode = REQUEST_PAUSED_VIEW,
+        )?.let { builder.setContentIntent(it) }
+        return builder.build()
+    }
+
+    @SuppressLint("MissingPermission")
+    override fun notifyDownloadPaused(
+        info: UpdateInfo,
+        downloadedBytes: Long,
+        totalBytes: Long,
+    ) {
+        runCatching {
+            if (!canPostNotifications()) return
+            NotificationManagerCompat.from(appContext).notify(
+                PAUSED_NOTIFICATION_ID,
+                pausedNotification(info, downloadedBytes, totalBytes),
+            )
+        }.onFailure {
+            Log.w(TAG, "暂停下载通知发送失败（请检查 POST_NOTIFICATIONS 与通知渠道）", it)
+        }
+    }
+
+    override fun cancelDownloadPaused() {
+        runCatching { NotificationManagerCompat.from(appContext).cancel(PAUSED_NOTIFICATION_ID) }
     }
 
     /**
@@ -239,6 +316,16 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
         )
     }
 
+    private fun controlPendingIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(appContext, DownloadControlReceiver::class.java).setAction(action)
+        return PendingIntent.getBroadcast(
+            appContext,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     private fun canPostNotifications(): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
@@ -292,6 +379,18 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
 
         /** 0.11.0：「发现新版本」点击打开宿主的 PendingIntent requestCode。 */
         const val REQUEST_VIEW_UPDATE = 4205
+
+        /** 0.13.0：下载暂停通知 id（独立于 Worker 的前台服务进度通知）。 */
+        const val PAUSED_NOTIFICATION_ID = 4206
+
+        /** 0.13.0：通知栏「暂停」动作 PendingIntent requestCode。 */
+        const val REQUEST_PAUSE = 4207
+
+        /** 0.13.0：通知栏「继续」动作 PendingIntent requestCode。 */
+        const val REQUEST_RESUME = 4208
+
+        /** 0.13.0：暂停通知正文点击打开宿主的 PendingIntent requestCode。 */
+        const val REQUEST_PAUSED_VIEW = 4209
 
         /** 通知点击时附带给宿主的 extra：宿主入口可据此调用 installDownloadedIfReady()。 */
         const val EXTRA_INSTALL_UPDATE = "io.github.releasekite.extra.INSTALL_UPDATE"

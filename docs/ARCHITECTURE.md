@@ -62,7 +62,7 @@ UI 模块不持有业务状态（只消费 `StateFlow` 并回调 manager 方法�
 | `UpdateRoutes.kt` | `RouteHealth` + `UpdateRouteSelector`（直连/镜像线路排序、冷却、记录） |
 | `UpdateSchedule.kt` | `DownloadRequest`、`DownloadWorkState`、`UpdateDownloadScheduler` 接口 |
 | `UpdateInstaller.kt` | `InstallResult`、`UpdateInstallMode`、`InstallOutcome`/`Kind`、`UpdateInstaller`、`ApkValidator` 接口 |
-| `UpdateNotifier.kt` | 通知接口（渠道准备、完成通知、取消完成通知） |
+| `UpdateNotifier.kt` | 通知接口（渠道准备、完成通知、取消完成通知、0.13.0 暂停/取消暂停通知回调） |
 | `UpdateEnvironment.kt` | 平台环境抽象（工作目录、当前版本、前后台、日志） |
 | `UpdateManager.kt` | 状态机与编排：检查、下载、校验、安装结果消费、宿主事件流、缓存策略、代际/看门狗 |
 | `UpdateFormat.kt` | 0.7.2 共享 ETA 格式化（Android 通知栏与 Compose 复用） |
@@ -191,6 +191,11 @@ Worker 在应用不在前台时自行落盘并发出「更新已下载」通知�
 - 通知清理：Manager 在 dismiss、关闭自动检查、切换通道、前台检查完成、开始/恢复下载、后台下载完成时调用
   `notifier.cancelUpdateAvailable()`；Worker 返回 `Skipped` 也取消旧「发现新版本」通知（默认 no-op 保持自定义
   notifier 兼容）。
+- 0.13.0 通知栏下载控制：进度通知 4201（Worker/FGS 所有）带「暂停」Action；Manager 在进入暂停态时通过
+  `UpdateNotifier.notifyDownloadPaused()` 发送独立暂停通知 4206（不随 Work 取消而消失），并在继续、取消、
+  切通道、新检查、Init 失效时 `cancelDownloadPaused()`；Init 恢复暂停快照时重新发送 4206。通知 Action 使用
+  显式 `PendingIntent.getBroadcast` 指向 `DownloadControlReceiver`（`exported=false`），只携带 action 常量，
+  接收器仅调用已初始化的全局 Manager；未初始化时记录日志并安全忽略，不从 Intent 重建配置。
 
 ## 6. 状态机
 
@@ -274,12 +279,12 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 362 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 368 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
    Host 生命周期/多分片下载/取消断连（含建连、响应头与源 body）/并发 Mock 服务端/单入口
    reducer/ETag 条件请求与 304 元数据刷新/ETag 仅首跳与缓存接受后提交/交付守卫与迟到 workId
    隔离/待安装恢复与安装器挂起窗口 token 复验/下载速度与 ETA 采样/自适应分片策略等），当前总计
-   **456**（core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 21）。
+   **462**（core 233 / Android 88 / Compose 99 / Gitea 21 / Gitee 21）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/

@@ -68,6 +68,11 @@
 
 </div>
 
+## 0.13.0（待发布）亮点
+
+- 通知栏暂停/继续：进度通知增加「暂停」按钮，暂停态独立通知（4206）提供「继续」按钮；`UpdateNotifier` 默认兼容回调，Receiver 不导出且不携带配置/token。
+- Maven Central 发布接入：五模块 `io.github.iamkings` 坐标、sources/javadoc、GPG 签名、nmcp 聚合 workflow 与本地 bundle 校验；首次发布前需配置 Central Portal 命名空间/token/GPG Secrets。
+
 ## 0.12.1 亮点
 
 - 修复 0.12.0 审查发现：Gitea/Gitee 共享 core `ReleaseSourceSupport`（JSON/资产选择/HTTP/metadata），补充 token 编码/重定向剥离/外部 metadata/`/api/v5` 归一化测试；Gitee 测试 17→21，总数 456 例（Gitee 21 例）。
@@ -178,7 +183,8 @@ repositories {
     maven("https://jitpack.io")
 }
 
-// app/build.gradle.kts
+// app/build.gradle.kts（当前已发布版本；0.13.0 首次 Maven Central 发布后可用
+// implementation("io.github.iamkings:releasekite-compose:0.13.0")）
 implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.1")
 ```
 

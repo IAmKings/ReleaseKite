@@ -120,8 +120,10 @@
   进度，不含账号、设备标识或用户数据；暂停快照对应版本的 `.part`/分片即使超过 7 天也不会被缓存清理
   删除（保留到恢复、切换通道或放弃更新）。示例应用
   `allowBackup=false`；宿主如需备份请排除这两个文件（见 [`INTEGRATION.md`](INTEGRATION.md) §6.3）；
-- 通知只包含版本号与状态文案（「发现新版本」/「更新已下载」），不含敏感内容；0.11.0 周期检查通知
-  点击只打开宿主 launcher，不携带安装标记/URL/凭据；
+- 通知只包含版本号与状态文案（「发现新版本」/「更新已下载」/「下载已暂停」），不含敏感内容；0.11.0 周期检查通知
+  点击只打开宿主 launcher，不携带安装标记/URL/凭据；0.13.0 通知栏暂停/继续动作使用显式广播、`exported=false` 的
+  `DownloadControlReceiver`，Intent 只含 `PAUSE_DOWNLOAD`/`RESUME_DOWNLOAD` action，不带配置/URL/token，
+  且只在 `ReleaseKite` 已初始化时调用 Manager，不从 Intent 重建配置。
 - 0.11.0 后台周期检查由宿主显式启用（`ReleaseKite.schedulePeriodicCheck`），沿用同一 GitHub/Gitea/Gitee/
   自定义 `UpdateSource` 与缓存策略；`autoCheckEnabled=false` 时跳过且不联网；默认仅非计量网络且电量不低
   （`unmeteredOnly=false` 可允许移动网络），不引入新的第三方 SDK/遥测/服务端；周期 Worker 无输入 Data，
@@ -160,3 +162,14 @@
 | 无遥测 | 灰度覆盖依赖确定性分桶与 0/100 边界验证，不做数据回传 |
 | 通知权限被拒 | 下载仍继续；回前台自动续装，不绕过系统权限；通知静默不可见但会写 `POST_NOTIFICATIONS` 警告日志 |
 | 权限不足/被宿主移除 | 降级运行不崩溃：安装权限缺失 → `NeedInstallPermission`；网络状态缺失 → 保守按计量网络；FGS 失败 → 无 FGS 下载；均输出 `ReleaseKite` 警告日志，仍由系统权限/用户授权为最终边界 |
+
+## 7. 发布密钥与供应链（Maven Central）
+
+- Maven Central 签名使用专用 GPG 密钥；私钥与 passphrase 仅存放在 GitHub Environment `maven-central`
+  的 Secrets（`MAVEN_GPG_PRIVATE_KEY`/`MAVEN_GPG_PASSPHRASE`），不进入仓库、Gradle 属性或日志；
+  `MAVEN_CENTRAL_USERNAME`/`MAVEN_CENTRAL_PASSWORD` 使用 Central Portal 用户 Token，不是账号密码；
+- 发布 workflow 只在 `release.published` 或明确确认 `PUBLISH` 的 `workflow_dispatch` 下执行，
+  权限最小化为 `contents: read`；工作流在发布前校验版本非 `-SNAPSHOT`、release tag 与 `VERSION_NAME` 一致；
+- 公钥需上传到 Central 支持的 keyserver 并登记指纹；密钥过期前轮换，撤销/备份证书离线保管；
+- Maven Central 已发布 GAV 不可覆盖；脚本检测到部分坐标存在时直接失败，要求提升版本号，
+  禁止覆盖或重传半成品。

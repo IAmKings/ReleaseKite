@@ -225,6 +225,8 @@ class AppUpdateManagerTest {
         var notifyCompleteCalls: Int = 0
         var cancelCompleteCalls: Int = 0
         var cancelAvailableCalls: Int = 0
+        var pausedNotifications: MutableList<Triple<UpdateInfo, Long, Long>> = mutableListOf()
+        var cancelPausedCalls: Int = 0
         override fun prepare() {
             prepareCalls++
         }
@@ -239,6 +241,14 @@ class AppUpdateManagerTest {
 
         override fun cancelUpdateAvailable() {
             cancelAvailableCalls++
+        }
+
+        override fun notifyDownloadPaused(info: UpdateInfo, downloadedBytes: Long, totalBytes: Long) {
+            pausedNotifications += Triple(info, downloadedBytes, totalBytes)
+        }
+
+        override fun cancelDownloadPaused() {
+            cancelPausedCalls++
         }
     }
 
@@ -2247,11 +2257,13 @@ class AppUpdateManagerTest {
     fun pauseDownloadPreservesProgressAndCancelsWork() = runTest {
         val store = FakeStore()
         val scheduler = FakeScheduler()
+        val notifier = FakeNotifier()
         val manager = manager(
             scope = testScope(this),
             store = store,
             source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
             scheduler = scheduler,
+            notifier = notifier,
         )
         manager.checkNow()
         advanceUntilIdle()
@@ -2284,6 +2296,10 @@ class AppUpdateManagerTest {
         assertEquals("0.1.7", snapshot?.info?.versionName)
         assertEquals(100L, snapshot?.downloadedBytes)
         assertEquals(1_000L, snapshot?.totalBytes)
+        assertEquals(1, notifier.pausedNotifications.size)
+        assertEquals("0.1.7", notifier.pausedNotifications.single().first.versionName)
+        assertEquals(100L, notifier.pausedNotifications.single().second)
+        assertEquals(1_000L, notifier.pausedNotifications.single().third)
 
         // 迟到旧 Work 的 RUNNING/FAILED/CANCELLED/SUCCEEDED 都不得覆盖暂停态或触发失败。
         scheduler.emit(DownloadWorkState(workId = "work-1", status = DownloadWorkState.Status.RUNNING, downloadedBytes = 500, totalBytes = 1_000))
@@ -2300,11 +2316,13 @@ class AppUpdateManagerTest {
     fun resumeDownloadReenqueuesAndClearsSnapshotWhenRunning() = runTest {
         val store = FakeStore()
         val scheduler = FakeScheduler()
+        val notifier = FakeNotifier()
         val manager = manager(
             scope = testScope(this),
             store = store,
             source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
             scheduler = scheduler,
+            notifier = notifier,
         )
         manager.checkNow()
         advanceUntilIdle()
@@ -2332,6 +2350,8 @@ class AppUpdateManagerTest {
         assertEquals("0.1.7", scheduler.request?.info?.versionName)
         assertEquals(listOf("work-1", "work-2"), scheduler.submittedWorkIds)
         assertNotNull("新任务运行前仍保留暂停快照", store.paused)
+        assertEquals(1, notifier.pausedNotifications.size)
+        assertTrue("继续时应清除暂停通知", notifier.cancelPausedCalls >= 1)
 
         // 重复恢复不重复入队。
         manager.resumeDownload()
@@ -2359,11 +2379,13 @@ class AppUpdateManagerTest {
     fun repeatedPauseIsIdempotentAndDismissClearsPausedDownload() = runTest {
         val store = FakeStore()
         val scheduler = FakeScheduler()
+        val notifier = FakeNotifier()
         val manager = manager(
             scope = testScope(this),
             store = store,
             source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
             scheduler = scheduler,
+            notifier = notifier,
         )
         manager.checkNow()
         advanceUntilIdle()
@@ -2385,11 +2407,13 @@ class AppUpdateManagerTest {
         advanceUntilIdle()
         assertEquals("重复暂停不应重复取消任务", 1, scheduler.cancelledWorkIds.size)
         assertEquals("重复暂停不应改变暂停快照", 100L, store.paused?.downloadedBytes)
+        assertEquals("重复暂停不应重复发送暂停通知", 1, notifier.pausedNotifications.size)
 
         manager.dismiss()
         advanceUntilIdle()
         assertTrue(manager.state.value.phase is UpdatePhase.Idle)
         assertNull("dismiss 暂停态应清除暂停快照", store.paused)
+        assertTrue("dismiss 暂停态应清除暂停通知", notifier.cancelPausedCalls >= 1)
     }
 
     @Test
@@ -2399,7 +2423,14 @@ class AppUpdateManagerTest {
         }
         val source = FakeSource(mutableListOf(Result.success(info("0.1.8"))))
         val scheduler = FakeScheduler()
-        val manager = manager(scope = testScope(this), store = store, source = source, scheduler = scheduler)
+        val notifier = FakeNotifier()
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = source,
+            scheduler = scheduler,
+            notifier = notifier,
+        )
         runCurrent()
 
         val restored = manager.state.value.phase as UpdatePhase.Downloading
@@ -2407,6 +2438,9 @@ class AppUpdateManagerTest {
         assertEquals("0.1.7", restored.info.versionName)
         assertEquals(100L, restored.downloadedBytes)
         assertEquals(1_000L, restored.totalBytes)
+        assertEquals(1, notifier.pausedNotifications.size)
+        assertEquals(100L, notifier.pausedNotifications.single().second)
+        assertEquals(1_000L, notifier.pausedNotifications.single().third)
 
         manager.onAppEntered()
         advanceUntilIdle()
@@ -2422,11 +2456,18 @@ class AppUpdateManagerTest {
         val store = FakeStore().apply {
             paused = PausedDownload(info("0.1.7"), downloadedBytes = 100L, totalBytes = 1_000L)
         }
-        val manager = manager(scope = testScope(this), store = store, currentVersionName = "0.1.7")
+        val notifier = FakeNotifier()
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            currentVersionName = "0.1.7",
+            notifier = notifier,
+        )
         runCurrent()
         advanceUntilIdle()
         assertTrue(manager.state.value.phase is UpdatePhase.Idle)
         assertNull(store.paused)
+        assertTrue("清理失效暂停快照应清除暂停通知", notifier.cancelPausedCalls >= 1)
     }
 
     @Test

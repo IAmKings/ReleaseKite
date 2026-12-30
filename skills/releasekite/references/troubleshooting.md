@@ -49,6 +49,7 @@ gh release download <tag> --repo <owner/repo> --pattern '*.sha256' --dir /tmp/ch
 | `FOREGROUND_SERVICE` / `前台服务通知启动失败` | 降级为无 FGS 下载；下载/校验/待安装继续 | 核对 `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC` 与 Android 14 `foregroundServiceType` 合并声明；系统省电限制 |
 | `INTERNET` / 检查或下载持续 `Network` | 检查/下载返回失败，不崩溃 | 检查库 manifest `INTERNET` 未被宿主移除；再查网络/镜像 |
 | 通知渠道创建/发送失败 | 通知不可用，下载/安装继续 | 检查通知权限/渠道是否被禁用、系统限制 |
+| 通知栏「暂停/继续」无效 | 进程未按契约在 `Application.onCreate` 初始化、通知权限未授予、或点击了状态已变化的旧通知 | 确认 `ReleaseKite.initialize` 已在 Application 调用并查看 `ReleaseKite` 日志（未初始化会安全忽略）；在应用内暂停/恢复验证；旧通知按钮点击按幂等 no-op 处理 |
 
 完整权限清单与缺失行为见 [README 权限清单与诊断](https://github.com/IAmKings/ReleaseKite/blob/main/README.md#权限清单与诊断) 与
 [INTEGRATION §5.6](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#56-权限清单与缺失诊断0111)。

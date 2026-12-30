@@ -1,6 +1,6 @@
 ---
 name: releasekite
-description: 处理 ReleaseKite 的接入、使用与发布：Android/Compose 依赖（JitPack/GitHub Packages）、Application 初始化与更新 UI、下载/安装 API、权限缺失诊断与警告日志、后台周期检查、GitHub Release 资产与 Actions 发布流程，以及本库自身的测试、JitPack/GitHub Packages 发版和排障。
+description: 处理 ReleaseKite 的接入、使用与发布：Android/Compose 依赖（Maven Central/JitPack/GitHub Packages）、Application 初始化与更新 UI、下载/安装 API、权限缺失诊断与警告日志、后台周期检查、GitHub Release 资产与 Actions 发布流程，以及本库自身的测试、JitPack/GitHub Packages 发版和排障。
 ---
 
 # ReleaseKite
@@ -86,7 +86,7 @@ ReleaseKiteHost()
 | `releasekite-source-gitea` | 可选纯 JVM 源，使用 Gitea API v1（0.10.0；公共/预签名资产配合 downloadHostAllowlist） |
 | `releasekite-source-gitee` | 可选纯 JVM 源，使用 Gitee API v5（0.12.0；公开仓库匿名/私有 query access_token；附件 CDN 需允许 gitee.com 与 foruda.gitee.com） |
 
-当前版本：`v0.12.1`（JitPack tag）/ `0.12.1`（GitHub Packages artifact 版本）。
+当前已发布版本：`v0.12.1`（JitPack tag）/ `0.12.1`（GitHub Packages artifact 版本）；0.13.0 开发中（通知栏暂停/继续、Maven Central 发布接入，见 maintainer.md 与 ROADMAP）。
 
 ```kotlin
 // JitPack
@@ -101,6 +101,7 @@ implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.12.1")
 初始化顺序：`ReleaseKite.initialize(...)` **先于**任何 `ReleaseKite.manager` / `ReleaseKiteHost`。
 权限诊断（0.11.1）：库自身 manifest 权限为 `INTERNET`、`ACCESS_NETWORK_STATE`、`REQUEST_INSTALL_PACKAGES`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`（不申请存储权限）；缺失时安全降级不崩溃并输出 `ReleaseKite` 警告日志，详见 README「权限清单与诊断」与 INTEGRATION §5.6。
 Gitee 可选源（0.12.0）：独立模块 `releasekite-source-gitee` 的 `GiteeUpdateSource(baseUrl="https://gitee.com", config, tokenProvider)`；公开仓库匿名，私有可选 `access_token`（仅 API/同 host metadata query，异常/空白按无 token）；附件走 `attach_files`、无 digest 回退同名 `.sha256`；`downloadHostAllowlist` 需含 `gitee.com` 与 `foruda.gitee.com`，附件 CDN 不保证 Range。详见 [Gitee 示例](https://github.com/IAmKings/ReleaseKite/tree/main/samples/gitee-source) 与 INTEGRATION §2.3。
+通知栏暂停/继续（0.13.0 开发中）：下载进度通知带「暂停」Action，暂停态独立通知（4206）带「继续」Action，经 `exported=false` 的 `DownloadControlReceiver` 调用既有 pause/resume；Intent 不含配置/URL/token，未初始化安全忽略。Maven Central（0.13.0 接入）：坐标为 `io.github.iamkings:<module>:<version>`，需先配置 Central Portal 命名空间/token/GPG Secrets，详见 [maintainer](references/maintainer.md)。
 后台周期检查（0.11.0，可选）：在 `initialize` 后调用 `ReleaseKite.schedulePeriodicCheck(context, intervalMinutes, unmeteredOnly = true)`（最小 15 分钟，默认仅非计量网络+电量不低）；`cancelPeriodicCheck(context)` 取消。默认关闭，Worker 复用全局 manager 与当前 UpdateSource/config/store。
 
 ## Canonical sources

@@ -364,10 +364,18 @@ class UpdateManager(
                         phase = phaseFromPaused(restored, paused = true),
                     )
                 }
+                effects.add {
+                    notifier.notifyDownloadPaused(
+                        restored.info,
+                        restored.downloadedBytes.coerceAtLeast(0L),
+                        pausedTotalBytes(restored.info, restored.totalBytes),
+                    )
+                }
             } else {
                 if (restored != null) {
                     pausedDownload = null
                     persistPausedSnapshot(effects)
+                    effects.add { notifier.cancelDownloadPaused() }
                 }
                 _state.update {
                     it.copy(
@@ -1149,7 +1157,8 @@ class UpdateManager(
     private fun pauseDownloadInternal(effects: Effects) {
         val phase = _state.value.phase as? UpdatePhase.Downloading ?: return
         if (phase.paused) return
-        pausedDownload = snapshotFromDownloading(phase)
+        val snapshot = snapshotFromDownloading(phase)
+        pausedDownload = snapshot
         abortActiveDownload(effects)
         _state.update { current ->
             val p = current.phase as? UpdatePhase.Downloading ?: return@update current
@@ -1162,6 +1171,13 @@ class UpdateManager(
             }
         }
         persistPausedSnapshot(effects)
+        effects.add {
+            notifier.notifyDownloadPaused(
+                snapshot.info,
+                snapshot.downloadedBytes,
+                snapshot.totalBytes,
+            )
+        }
     }
 
     /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
@@ -1172,6 +1188,7 @@ class UpdateManager(
         if (!isNewerVersion(snapshot.info.versionName, environment.currentVersionName)) {
             pausedDownload = null
             persistPausedSnapshot(effects)
+            effects.add { notifier.cancelDownloadPaused() }
             _state.update { it.copy(phase = UpdatePhase.Idle) }
             return
         }
@@ -1179,6 +1196,7 @@ class UpdateManager(
         activeDownloadWorkId = null
         cancelDownloadWatchdog()
         effects.add { notifier.cancelUpdateAvailable() }
+        effects.add { notifier.cancelDownloadPaused() }
         activeForced = activeForced ||
             UpdateRollout.isForced(snapshot.info, environment.currentVersionName)
         _state.update {
@@ -1207,6 +1225,7 @@ class UpdateManager(
         if (pausedDownload == null) return
         pausedDownload = null
         persistPausedSnapshot(effects)
+        effects.add { notifier.cancelDownloadPaused() }
     }
 
     private suspend fun onWorkState(work: DownloadWorkState) {

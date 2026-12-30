@@ -110,10 +110,17 @@ python3 scripts/test-custom-source-tool.py
 - 版本不可覆盖（409）；同版本已存在时跳过重发并验证制品；
 - 消费端需要 `read:packages` token，artifact 版本是 `0.12.1`（不带 `v`）。
 
-### Maven Central
+### Maven Central（0.13.0 接入）
 
-当前**未配置**。需要 Sonatype Central Portal 账号、`io.github.iamkings` 命名空间验证、GPG
-签名密钥与 Secrets；不要使用其它项目的凭据。若未来接入，坐标用 `-PGROUP=io.github.iamkings`。
+使用独立 groupId `io.github.iamkings`，五模块与现有渠道同版本号；首次真实发布前必须完成外部配置：
+
+1. 在 [Central Portal](https://central.sonatype.com/) 验证 `io.github.iamkings` 命名空间（GitHub 用户名通常可自动获得，组织名需按官方流程创建临时验证仓库）；
+2. 生成 Portal 用户 Token 的 username/password（不是账号密码）；准备专用 GPG 密钥，公钥上传到支持的 keyserver；
+3. 在 GitHub Environment `maven-central` 配置 Secrets：`MAVEN_CENTRAL_USERNAME`、`MAVEN_CENTRAL_PASSWORD`、`MAVEN_GPG_PRIVATE_KEY`、`MAVEN_GPG_PASSPHRASE`；
+4. 先用 `workflow_dispatch` + `publishing_type=USER_MANAGED` 验证 POM/签名/校验和，确认 Portal `VALIDATED` 后丢弃演练 deployment；正式 Release 触发 `AUTOMATIC` 发布；
+5. 已发布 GAV 不可覆盖。构建命令：`./gradlew -PGROUP=io.github.iamkings -PMAVEN_CENTRAL_PUBLISH=true publishAggregationToCentralPortal`；本地 staging 可用 `nmcpZipAggregation` + `python3 scripts/validate-maven-central-bundle.py build/nmcp/zip/aggregation.zip --group io.github.iamkings --version <version>` 检查。
+
+`.github/workflows/publish-maven-central.yml` 负责发布；`scripts/publish-maven-central.sh` 在坐标已存在时跳过并验证、部分存在时失败、发布后回读 `repo1.maven.org`。没有 Secrets 时不要伪造发布记录。
 
 ## 6. GitHub Actions
 
@@ -122,6 +129,7 @@ python3 scripts/test-custom-source-tool.py
 | `ci.yml` | push main/PR/manual | 五模块单测、Debug/Release 构建、lint、publishToMavenLocal、consumer smoke、skill 校验 |
 | `pages.yml` | push docs/相关文件或 manual | 构建 MkDocs 文档站并部署 GitHub Pages；首次需仓库 Settings → Pages → Source = GitHub Actions |
 | `publish-github-packages.yml` | workflow_dispatch / release published | 发布库到 GitHub Packages，验证 POM/JAR/AAR 可下载 |
+| `publish-maven-central.yml` | release published / workflow_dispatch（confirm=PUBLISH） | 五模块聚合发布到 Maven Central（nmcp）；首次可 USER_MANAGED 演练，发布后回读 repo1 验证 |
 
 每次 push 后检查最新 run；不要只看“提交成功”。GitHub Actions 的 `setup-java@v4`/Node 20
 deprecation 警告不是失败，但升级 actions 时要重新跑门禁。
@@ -133,6 +141,7 @@ deprecation 警告不是失败，但升级 actions 时要重新跑门禁。
 | CI 构建/测试/lint | `contents: read`（默认 `GITHUB_TOKEN` 即可） | `.github/workflows/ci.yml` |
 | 文档站构建/部署 | `contents: read`、`pages: write`、`id-token: write`；环境 `github-pages`；首次在 Settings → Pages 选择 Source = GitHub Actions | `.github/workflows/pages.yml` |
 | 发布 GitHub Packages | `contents: read`、`packages: write`；使用仓库自带 `GITHUB_TOKEN`，不额外需要 Secrets | `.github/workflows/publish-github-packages.yml` |
+| 发布 Maven Central | `contents: read`；Environment `maven-central`：Central Portal token + GPG 私钥/passphrase Secrets | `.github/workflows/publish-maven-central.yml` |
 | 消费 GitHub Packages | 宿主 token 需要 `read:packages` | [INTEGRATION §1.2](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#12-本地-maven-仓库--github-packages) |
 | 宿主 App 发布 | 宿主仓库自己的 Actions Secrets（`RELEASE_STORE_BASE64` 等）与 release keystore；不是本仓库权限 | `samples/github-workflows/release.yml` |
 
@@ -143,6 +152,7 @@ deprecation 警告不是失败，但升级 actions 时要重新跑门禁。
 - [ ] `skills`/docs 链接校验通过；
 - [ ] JitPack tag 构建成功（五模块/15 制品）、module metadata 的 sibling 依赖正确；
 - [ ] GitHub Packages 制品 HTTP 200（若本次发布）；
+- [ ] Maven Central：命名空间/Secrets 已配置，首次 USER_MANAGED 验证通过，正式发布后五模块回读 200（0.13.0 起）；
 - [ ] 更新 Release notes/CHANGELOG；
 - [ ] 不修改历史 tag，不覆盖已发布 assets。
 

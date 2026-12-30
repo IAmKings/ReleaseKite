@@ -22,6 +22,41 @@ plugins {
     alias(libs.plugins.kotlin.android) apply false
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.compose) apply false
+    // Central Portal 聚合发布（社区插件，仅在 Maven Central 发布任务中使用）。
+    id("com.gradleup.nmcp.aggregation") version "1.6.2"
+    id("com.gradleup.nmcp") version "1.6.2" apply false
+}
+
+// 项目 group/version 作为 publication 与模块间 POM 依赖的统一来源；默认 GROUP 为
+// com.github.IAmKings.ReleaseKite（JitPack/GitHub Packages），Maven Central 使用
+// -PGROUP=io.github.iamkings 时五个模块的 POM 依赖坐标也必须随之切换。
+val releaseGroup = providers.gradleProperty("GROUP").get()
+val releaseVersion = providers.gradleProperty("VERSION_NAME").get()
+allprojects {
+    group = releaseGroup
+    version = releaseVersion
+}
+
+nmcpAggregation {
+    // 根工程 ReleaseKite 与模块 :releasekite 仅大小写不同；根工程不下属任何 publication，
+    // 允许重名避免 nmcp 的大小写不敏感校验误伤聚合解析。
+    allowDuplicateProjectNames.set(true)
+    centralPortal {
+        username = providers.environmentVariable("MAVEN_CENTRAL_USERNAME").orNull ?: ""
+        password = providers.environmentVariable("MAVEN_CENTRAL_PASSWORD").orNull ?: ""
+        publishingType =
+            providers.gradleProperty("MAVEN_CENTRAL_PUBLISHING_TYPE").orNull ?: "AUTOMATIC"
+        validationTimeout = java.time.Duration.ofMinutes(30)
+        publishingTimeout = java.time.Duration.ofMinutes(30)
+    }
+}
+
+dependencies {
+    nmcpAggregation(project(":releasekite-core"))
+    nmcpAggregation(project(":releasekite"))
+    nmcpAggregation(project(":releasekite-compose"))
+    nmcpAggregation(project(":releasekite-source-gitea"))
+    nmcpAggregation(project(":releasekite-source-gitee"))
 }
 
 tasks.withType<Test>().configureEach {

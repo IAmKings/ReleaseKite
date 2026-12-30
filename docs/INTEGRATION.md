@@ -107,6 +107,23 @@ implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.12.1")
 若依赖解析报 `401 Unauthorized`，先确认 token 带 `read:packages`（组织包还需检查包的可见性）；
 GitHub Packages 不支持匿名访问。
 
+### 1.3 Maven Central（0.13.0 起接入）
+
+Maven Central 使用独立 groupId `io.github.iamkings`，五个模块与 JitPack/GitHub Packages 保持同一版本号；
+JitPack/GitHub Packages 既有坐标不变。首次发布需在 Central Portal 验证 `io.github.iamkings` 命名空间并配置
+维护者 Secrets（见 [maintainer.md](../skills/releasekite/references/maintainer.md)），在首次 0.13.0 发布完成前
+仍请使用 §1.1/§1.2 的已发布通道。
+
+```kotlin
+// 0.13.0 首次 Maven Central 发布后可用
+implementation("io.github.iamkings:releasekite-compose:0.13.0")
+// 可选模块同 group：io.github.iamkings:releasekite-source-gitea:0.13.0
+```
+
+发布流水线由 `.github/workflows/publish-maven-central.yml` 在 GitHub Release published 时自动执行
+（也可手动 dispatch，确认参数与 `USER_MANAGED` 验证选项见 maintainer.md）；幂等性、bundle 校验与
+发布后回读由 `scripts/publish-maven-central.sh` 负责。
+
 ## 2. Application 初始化（约 1 分钟）
 
 ```kotlin
@@ -396,12 +413,12 @@ Button(onClick = { ReleaseKite.manager.checkNow() }) { Text("检查更新") }
 | 场景 | 行为 |
 |---|---|
 | Host 默认（`requestNotificationPermission = true`） | 首次需要下载时请求 `POST_NOTIFICATIONS`；`AndroidManifest` 中的权限由库清单合并 |
-| 通知被允许 | 后台下载显示进度通知；完成后「更新已下载，点击安装」；0.11.0 后台周期检查发现新版本时显示「发现新版本」通知（点击打开应用，不触发安装） |
+| 通知被允许 | 后台下载显示进度通知（0.13.0 起带「暂停」动作）；暂停后显示独立暂停通知（带「继续」动作）；完成后「更新已下载，点击安装」；0.11.0 后台周期检查发现新版本时显示「发现新版本」通知（点击打开应用，不触发安装） |
 | 通知被拒绝/通知不可见 | 后台下载**继续**，只是没有通知；用户回到应用前台时 `onAppResumed` 自动校验并拉起安装器；周期检查仍缓存结果，下次前台展示 |
 | 宿主自行管理权限 | `ReleaseKiteHost(requestNotificationPermission = false)`，在点击「立即更新」前自行请求，体验更可控 |
 
-通知渠道：`releasekite_update`（由库创建）；进度 4201 / 完成 4202 / 更新可用 4204 通知 ID 与
-PendingIntent requestCode 4203/4205 均为库内部约定，宿主不要复用这些 ID。
+通知渠道：`releasekite_update`（由库创建）；进度 4201 / 完成 4202 / 更新可用 4204 / 暂停 4206 通知 ID 与
+PendingIntent requestCode 4203/4205/4207/4208/4209 均为库内部约定，宿主不要复用这些 ID。
 
 ### 5.1 通知点击续装（可选但推荐）
 
@@ -588,6 +605,21 @@ ReleaseKite.schedulePeriodicCheck(this, intervalMinutes = 360)
   `adb logcat -s ReleaseKite` 过滤。典型消息包含 `POST_NOTIFICATIONS`、`REQUEST_INSTALL_PACKAGES`、
   `ACCESS_NETWORK_STATE`、`FOREGROUND_SERVICE`、`INTERNET` 或“系统通知已关闭/前台服务通知启动失败”。
 - `ReleaseKite.initialize` 仍需在 `Application.onCreate` 调用；权限缺失只影响对应能力，不会让构造/检查/下载流程抛出未捕获异常。
+
+### 5.7 通知栏暂停/继续（0.13.0）
+
+0.13.0 起，下载中的进度通知（4201）带「暂停」按钮；暂停后由 `UpdateManager` 通过
+`UpdateNotifier.notifyDownloadPaused()` 发送独立暂停通知（4206，非 ongoing、可点击打开宿主），带「继续」按钮。
+点击按钮通过库内 `DownloadControlReceiver`（`exported=false`，显式 PendingIntent）调用现有
+`pauseDownload()`/`resumeDownload()`：
+
+- 接收器只接受 `PAUSE_DOWNLOAD`/`RESUME_DOWNLOAD` 两个 action，不携带配置、下载 URL 或 token；
+- 进程被广播冷启动时依赖宿主既有的 `Application.onCreate → ReleaseKite.initialize()`；未初始化时安全忽略并写
+  `ReleaseKite` 日志，不从 Intent 重建配置；
+- 继续、取消、切换通道、开始新检查或 Init 丢弃失效暂停快照时，Manager 调用
+  `cancelDownloadPaused()` 清除 4206；Worker 取消只清 4201，避免误删暂停通知；
+- 暂停通知缺失/通知权限被拒时，应用内 Compose 暂停/恢复入口仍可用；不会影响下载状态机；
+- 自定义 `UpdateNotifier` 可使用默认 no-op 回调保持兼容；需要自定义通知时实现两个新回调即可。
 
 ## 6. FileProvider / WorkManager / 备份 / R8
 

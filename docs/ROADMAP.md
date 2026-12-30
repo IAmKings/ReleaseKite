@@ -1,7 +1,7 @@
 # ReleaseKite 路线图与发布计划
 
 > 本文件是最新已发布版本（0.12.1）与历史版本（0.12.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.12.1（审查修复，已发布）**；最近更新：2026-12-30
+> 最新发布：**0.12.1（审查修复，已发布）**；开发中：**0.13.0（通知栏控制与 Maven Central 接入）**；最近更新：2026-12-31
 >
 > **当前状态（2026-12-30）**：**0.12.1 已发布**（`VERSION_NAME=0.12.1`、tag `v0.12.1` → `79e28fa`，
 > Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.12.1）；完整本地发布门禁通过（456 例），
@@ -9,6 +9,27 @@
 > CI `52727605990` / Docs `52727605907` / Packages `52727615868` 均 success（attempt 1）；GitHub Packages
 > 10 个 0.12.1 制品回读 200；JitPack 状态 `ok`（commit `79e28fa`，五模块），15 个制品回读 200；文档站显示
 > 「当前版本 v0.12.1」。0.12.0 发布记录保留在下方。
+
+## 0.13.0 通知栏控制与 Maven Central 发布接入（开发中）
+
+**状态：实现与本地验证进行中；最新已发布仍为 0.12.1。通知栏暂停/恢复与 Maven Central 构建/workflow 已完成，单测 462 例通过，Maven Central staging bundle 校验通过；待外部 Central Portal 命名空间/token/GPG Secrets、完整门禁、审查与正式发布。**
+
+- 通知栏控制：`UpdateNotifier` 增加默认 no-op 的 `notifyDownloadPaused`/`cancelDownloadPaused`；Manager 在暂停、恢复、清理快照、Init 恢复时驱动通知；进度通知 4201 带「暂停」，暂停通知 4206 带「继续」（PendingIntent requestCode 4207/4208/4209）；`DownloadControlReceiver` `exported=false`，只调用已初始化的全局 Manager，不解析配置/token。
+- Android 测试：新增 6 例（`AndroidUpdateNotifierTest` 3 例、`DownloadControlReceiverTest` 3 例），Android 由 82→88；总单测 462（core 233 / Android 88 / Compose 99 / Gitea 21 / Gitee 21）。
+- Maven Central 构建：根 group/version 统一；`gradle/publishing.gradle.kts` 新增 Central 模式（sources/javadoc README 占位 JAR、GPG 内存签名、nmcp 插件）；根工程配置 nmcp 五模块聚合（`allowDuplicateProjectNames=true` 处理根工程 `ReleaseKite` 与模块 `releasekite` 大小写重名）。
+- Maven Central 发布：新增 `.github/workflows/publish-maven-central.yml`、`scripts/publish-maven-central.sh`、`scripts/validate-maven-central-bundle.py` 与 `scripts/test-maven-central-workflow.py`（7 例）；staging 本地验证生成 5 模块聚合包，POM/模块依赖坐标为 `io.github.iamkings`，26 个签名校验通过；当前未上传 Central，待外部凭据与命名空间验证。
+- [x] 通知栏暂停/恢复 core/Android 实现与 6 例 Android 测试
+- [x] Maven Central 构建/staging/签名/workflow/幂等校验脚本
+- [x] 本地单测 462 例通过（core 233 / Android 88 / Compose 99 / Gitea 21 / Gitee 21）
+- [x] 文档同步（API_CONTRACT/INTEGRATION/SECURITY/TESTING/README/CHANGELOG/skills/RELEASE_PIPELINE）
+- [x] 完整本地发布门禁（含 462 例、lint、publishToMavenLocal、默认与 `io.github.iamkings` 覆盖 consumer smoke、7 项脚本校验）
+- [ ] 外部配置：Central Portal `io.github.iamkings` 命名空间验证、Portal token、GPG 密钥/Secrets
+- [ ] Maven Central 首次 `USER_MANAGED` 验证演练并丢弃，再切换 `AUTOMATIC`
+- [ ] 0.13.0 版本号/CHANGELOG/坐标切换、双轴审查与正式发布
+
+### 0.13.0 进度记录
+
+- **2026-12-31**：通知栏暂停/继续实现完成：core `UpdateNotifier` 默认回调、Manager 状态联动、Android 进度通知暂停 Action/暂停通知 4206 与 `DownloadControlReceiver`（exported=false，显式 PendingIntent，不携带配置/token）；新增 Android 6 例（总单测 462：core 233 / Android 88 / Compose 99 / Gitea 21 / Gitee 21）。Maven Central 构建与 workflow 接入完成：根 group/version 统一、Central 模式 sources/javadoc/GPG 签名/nmcp 聚合、`publish-maven-central.yml`、`publish-maven-central.sh`、`validate-maven-central-bundle.py` 与 7 例 workflow 脚本测试。本地使用临时测试 GPG key（仅验证用，未写入仓库）成功生成 5 模块 staging bundle，验证 POM/模块依赖坐标为 `io.github.iamkings`、26 个 `.asc` 签名通过、bundle 校验通过；`io.github.iamkings` 坐标 consumer smoke 通过。完整本地门禁与 7 项脚本校验通过（默认 `VERSION_NAME=0.12.1`，0.13.0 尚未切换/发布）。中央 Portal 命名空间验证、Portal 用户 Token 与 GPG Secrets 尚未提供，未向 Maven Central 上传。
 
 ## 0.12.1 审查修复（已发布）
 
@@ -254,12 +275,13 @@
 | Gitea 可选源模块 `releasekite-source-gitea` | P1（自托管/国内替代优先） | **已交付（0.10.0）** | 独立可选模块 `GiteaUpdateSource`：可配置 base URL、owner/repo、token；复用 0.9.0 host allowlist/鉴权下载能力；不进入默认 core；见 0.10.0 章节 |
 | Gitee 可选源模块 `releasekite-source-gitee` | P2（视国内用户需求） | **已交付（0.12.0，公开匿名；私有 token 可选验证）** | 独立可选模块 `GiteeUpdateSource`（Gitee API v5）：公开 Release/附件匿名；latest prerelease 回退、Beta desc 最高 SemVer、`attach_files`、无 digest 回退 `.sha256`、可选 query `access_token`；附件 CDN `foruda.gitee.com` 需加入下载 allowlist，Range 不保证 |
 | Play In-App Updates 可选适配器 | P1（若服务 Google Play）；当前侧载定位为边界 | 待立项 | 独立可选模块/适配器（Play Core 不进入 core）；当前仍按 SECURITY 指引由宿主接入 Play 流程或注入 `UpdateInstaller` |
-| 后台周期检查/推送触发 | P2 | 候选 | 当前只有冷启动 `onAppEntered()` 节流检查与手动 `checkNow()`；需设计周期 Worker、通知与省电策略 |
+| 周期检查/推送触发 | P2 | 周期检查已交付（0.11.0）；推送触发待评估 | 周期 Worker、通知与省电策略已交付；服务端/厂商推送触发需独立架构评估 |
 | 跨任务自动重试/退避 | P2 | 候选 | 单次任务内有线路重试与镜像回退；跨任务失败目前需用户手动重试；需避免与暂停/网络策略冲突 |
 | 增量/差分更新 | P3 / 已知边界 | 暂不做 | APK v2/v3 签名覆盖整文件，应用内无 release 私钥无法重签补丁；需单独协议与签名方案评估 |
 | 多 APK/ABI/App Bundle 选择 | P2 / 已知边界 | 待评估 | 当前单 universal APK；若对标商店级分发需单独立项 |
-| 通知栏暂停/恢复动作、运行时调整限速/显示当前限速 | P2 | 0.8.0 Should 未做 | 延续 0.8.0 Should 项，需独立设计/验证 |
-| Maven Central 发布 | P3（发行渠道） | 待凭据 | 非更新功能；需要命名空间、GPG 签名密钥与 Secrets |
+| 通知栏暂停/恢复动作 | P1 | 实现中（0.13.0 开发中） | 进度通知「暂停」/暂停通知「继续」经 `exported=false` Receiver 调用既有状态机；待完整门禁/审查/版本发布 |
+| 运行时调整限速/显示当前限速 | P2 | 0.8.0 Should 未做 | 运行时更新令牌桶/重建 Work 与限速上限展示需独立设计/验证 |
+| Maven Central 发布 | P1（发行渠道） | 构建/workflow 已接入（0.13.0 开发中）；待凭据/首次发布 | 五模块 `io.github.iamkings` 发布构建（sources/javadoc/GPG 签名/nmcp）、独立 workflow、bundle 校验与幂等脚本已完成；需要 Central Portal 命名空间验证、用户 Token、GPG 密钥与 Secrets |
 | 更多 UI 语言 | P3 | 候选 | 当前英文 + 简体中文 |
 
 ## 0.9.1 审查修复与工具更新（已发布）

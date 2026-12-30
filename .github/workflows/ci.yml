@@ -72,6 +72,7 @@ jobs:
       - name: Publishing and site tooling regression tests
         run: |
           python3 scripts/test-publish-workflow.py
+          python3 scripts/test-maven-central-workflow.py
           python3 scripts/test-site-links.py
           python3 scripts/test-custom-source-tool.py
 
