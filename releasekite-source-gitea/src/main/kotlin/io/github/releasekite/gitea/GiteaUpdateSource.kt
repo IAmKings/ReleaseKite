@@ -6,28 +6,21 @@ import io.github.releasekite.core.UpdateDefaults
 import io.github.releasekite.core.UpdateException
 import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.UpdateInfo
-import io.github.releasekite.core.UpdateMetaParser
 import io.github.releasekite.core.UpdateSource
 import io.github.releasekite.core.internal.SafeHttpClient
+import io.github.releasekite.core.internal.ReleaseAssetSelector
+import io.github.releasekite.core.internal.ReleaseHttpReader
+import io.github.releasekite.core.internal.ReleaseSourceJson
+import io.github.releasekite.core.internal.applyTrustedReleaseMetadata
 import io.github.releasekite.core.parseVersion
 import io.github.releasekite.core.plainTextFromMarkdown
-import java.io.IOException
 import java.net.HttpURLConnection
-import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.longOrNull
 
 /**
  * 0.10.0 可选 Gitea Release 发现源（实现 core [UpdateSource]）。
@@ -73,8 +66,6 @@ class GiteaUpdateSource(
         }
     }
 
-    private val json = Json { ignoreUnknownKeys = true }
-    private val sha256Regex = Regex("^[a-f0-9]{64}$")
     private val httpClient = SafeHttpClient(config.userAgent, openConnection)
 
     override suspend fun fetchLatest(channel: UpdateChannel): Result<UpdateInfo> = withContext(Dispatchers.IO) {
@@ -104,132 +95,76 @@ class GiteaUpdateSource(
             throw e
         } catch (e: UpdateException) {
             Result.failure(e)
-        } catch (e: SocketTimeoutException) {
-            Result.failure(UpdateException(UpdateFailure.Timeout))
-        } catch (e: IOException) {
-            Result.failure(UpdateException(UpdateFailure.Network))
         } catch (e: Exception) {
             Result.failure(UpdateException(UpdateFailure.Parse, e.message))
         }
     }
 
     private fun parseLatestRelease(body: String): UpdateInfo {
-        val root = parseObject(body)
-        if (bool(root, "draft") || bool(root, "prerelease")) {
+        val root = ReleaseSourceJson.parseObject(body, "Gitea release JSON 解析失败")
+        if (ReleaseSourceJson.bool(root, "draft") || ReleaseSourceJson.bool(root, "prerelease")) {
             throw UpdateException(UpdateFailure.NoRelease, "Gitea latest release 是 draft/prerelease")
         }
         return parseReleaseObject(root, UpdateChannel.STABLE)
     }
 
     private fun parseReleaseList(body: String): UpdateInfo {
-        val array = try {
-            json.parseToJsonElement(body).jsonArray.map { it.jsonObject }
-        } catch (e: Exception) {
-            throw UpdateException(UpdateFailure.Parse, "Gitea release 列表 JSON 解析失败")
-        }
-        val candidates = array.filter { !bool(it, "draft") }
+        val array = ReleaseSourceJson.parseArray(body, "Gitea release 列表 JSON 解析失败")
+        val candidates = array.filter { !ReleaseSourceJson.bool(it, "draft") }
         if (candidates.isEmpty()) {
             throw UpdateException(UpdateFailure.NoRelease, "Gitea release 列表没有非 draft 版本")
         }
         val parsed = candidates
-            .mapNotNull { root -> parseVersion(str(root, "tag_name").orEmpty())?.let { root to it } }
+            .mapNotNull { root ->
+                parseVersion(ReleaseSourceJson.str(root, "tag_name").orEmpty())?.let { root to it }
+            }
         val best = parsed
             .maxByOrNull { it.second }
             ?.first
             ?: throw UpdateException(UpdateFailure.Parse, "Gitea release 列表 tag_name 均不可解析")
-        val channel = if (bool(best, "prerelease")) UpdateChannel.BETA else UpdateChannel.STABLE
+        val channel = if (ReleaseSourceJson.bool(best, "prerelease")) {
+            UpdateChannel.BETA
+        } else {
+            UpdateChannel.STABLE
+        }
         return parseReleaseObject(best, channel)
     }
 
     private fun parseReleaseObject(root: JsonObject, channel: UpdateChannel): UpdateInfo {
-        val tagName = str(root, "tag_name")?.trim().orEmpty()
+        val tagName = ReleaseSourceJson.str(root, "tag_name")?.trim().orEmpty()
         parseVersion(tagName) ?: throw UpdateException(UpdateFailure.Parse, "tag_name 不可解析：$tagName")
         val versionName = tagName.removePrefix("v").removePrefix("V")
 
-        val assets = try {
-            root["assets"]?.jsonArray?.map { it.jsonObject } ?: emptyList()
-        } catch (e: Exception) {
-            throw UpdateException(UpdateFailure.Parse, "Gitea assets 解析失败")
-        }
-
-        fun assetName(asset: JsonObject): String = str(asset, "name").orEmpty()
-
-        val apkAssets = assets.filter { config.apkAssetPattern.matches(assetName(it)) }
-        if (apkAssets.isEmpty()) {
-            throw UpdateException(UpdateFailure.IncompleteRelease, "Gitea release 缺少匹配 APK 资产")
-        }
-        if (apkAssets.size > 1) {
-            throw UpdateException(UpdateFailure.IncompleteRelease, "Gitea release 含多个 APK 资产，无法确定目标")
-        }
-        val apkAsset = apkAssets.first()
-        val apkName = assetName(apkAsset)
-        val apkUrl = str(apkAsset, "browser_download_url").orEmpty()
-        if (!apkUrl.startsWith("https://")) {
-            throw UpdateException(UpdateFailure.IncompleteRelease, "Gitea APK 下载地址必须是 HTTPS：$apkUrl")
-        }
-        val apkSize = long(apkAsset, "size") ?: 0L
-
-        val digest = str(apkAsset, "digest")
-            ?.removePrefix("sha256:")
-            ?.lowercase(Locale.ROOT)
-            ?.takeIf { sha256Regex.matches(it) }
-
-        val metaSuffix = config.metadataAssetSuffix
-        val metaAsset = if (metaSuffix == null) {
-            null
-        } else {
-            assets.firstOrNull { assetName(it).endsWith(metaSuffix) }
-        }
-        val metaUrl = metaAsset?.let { str(it, "browser_download_url") }
-            ?.takeIf { it.startsWith("https://") }
-
-        val shaAsset = assets.firstOrNull { assetName(it) == apkName + config.checksumAssetSuffix }
-        val shaUrl = shaAsset?.let { str(it, "browser_download_url") }
-            ?.takeIf { it.startsWith("https://") }
-        if (config.requireChecksum && digest == null && shaUrl == null) {
-            throw UpdateException(UpdateFailure.NoChecksum, "Gitea release 缺少 SHA-256 校验值")
-        }
+        val assets = ReleaseSourceJson.arrayOfObjects(root["assets"], "Gitea assets 解析失败")
+        val selected = ReleaseAssetSelector.select(assets, config, "Gitea")
 
         return UpdateInfo(
             versionName = versionName,
             tagName = tagName,
-            title = str(root, "name")?.trim().orEmpty().ifBlank { tagName },
-            notes = plainTextFromMarkdown(str(root, "body").orEmpty()),
-            publishedAt = str(root, "published_at") ?: str(root, "created_at"),
-            htmlUrl = str(root, "html_url").orEmpty(),
-            apkUrl = apkUrl,
-            apkSizeBytes = apkSize,
-            sha256 = digest,
-            sha256Url = shaUrl,
+            title = ReleaseSourceJson.str(root, "name")?.trim().orEmpty().ifBlank { tagName },
+            notes = plainTextFromMarkdown(ReleaseSourceJson.str(root, "body").orEmpty()),
+            publishedAt = ReleaseSourceJson.str(root, "published_at")
+                ?: ReleaseSourceJson.str(root, "created_at"),
+            htmlUrl = ReleaseSourceJson.str(root, "html_url").orEmpty(),
+            apkUrl = selected.apkUrl,
+            apkSizeBytes = selected.apkSizeBytes,
+            sha256 = selected.sha256,
+            sha256Url = selected.sha256Url,
             channel = channel,
-            metaUrl = metaUrl,
+            metaUrl = selected.metaUrl,
         )
     }
 
     /** 拉取可选 `-update.json`；失败/JSON 损坏时按默认 100%/非强制回退，不阻断更新。 */
-    private suspend fun applyMetadata(info: UpdateInfo): UpdateInfo {
-        val metaUrl = info.metaUrl ?: return info
-        val url = runCatching { URL(metaUrl) }.getOrNull() ?: return info
-        if (!url.protocol.equals("https", ignoreCase = true)) return info
-        val host = url.host?.lowercase(Locale.ROOT) ?: return info
-        if (host !in allowedMetaHosts) return info
-        val body = try {
+    private suspend fun applyMetadata(info: UpdateInfo): UpdateInfo =
+        applyTrustedReleaseMetadata(info, allowedMetaHosts, apiHost) { url, includeAuth ->
             readText(
                 url = url,
                 allowedHosts = allowedMetaHosts,
-                includeAuth = host == apiHost,
+                includeAuth = includeAuth,
                 maxBytes = UpdateDefaults.MAX_META_BODY_BYTES,
-                accept = "application/json",
             )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            return info
         }
-        val meta = runCatching { UpdateMetaParser.parse(body) }.getOrNull() ?: return info
-        return UpdateMetaParser.apply(info, meta)
-    }
 
     private suspend fun readText(
         url: URL,
@@ -238,46 +173,21 @@ class GiteaUpdateSource(
         maxBytes: Int,
         accept: String = "application/json",
     ): String {
-        var connection: HttpURLConnection? = null
-        try {
-            val headers = buildMap {
-                put("Accept", accept)
-                if (includeAuth) {
-                    tokenProviderHeader()?.let { put("Authorization", it) }
-                }
+        val headers = buildMap {
+            put("Accept", accept)
+            if (includeAuth) {
+                tokenProviderHeader()?.let { put("Authorization", it) }
             }
-            connection = httpClient.openFollowingRedirects(
-                url = url,
-                initialAllowedHosts = allowedHosts,
-                redirectAllowedHosts = allowedHosts,
-                connectTimeoutMs = CONNECT_TIMEOUT_MS,
-                readTimeoutMs = READ_TIMEOUT_MS,
-                initialRequestHeaders = headers,
-            )
-            val active = connection
-            val code = active.responseCode
-            when {
-                code == 404 -> throw UpdateException(UpdateFailure.NoRelease, "Gitea release 404")
-                code == 403 || code == 429 -> {
-                    val remaining = active.getHeaderField("X-RateLimit-Remaining")
-                    throw UpdateException(UpdateFailure.Http(code, remaining == "0" || code == 429))
-                }
-                code !in 200..299 -> throw UpdateException(UpdateFailure.Http(code))
-                else -> return httpClient.readBody(active, maxBytes)
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: UpdateException) {
-            throw e
-        } catch (e: SocketTimeoutException) {
-            currentCoroutineContext().ensureActive()
-            throw UpdateException(UpdateFailure.Timeout)
-        } catch (e: IOException) {
-            currentCoroutineContext().ensureActive()
-            throw UpdateException(UpdateFailure.Network)
-        } finally {
-            runCatching { connection?.disconnect() }
         }
+        return ReleaseHttpReader.readText(
+            httpClient = httpClient,
+            url = url,
+            allowedHosts = allowedHosts,
+            initialRequestHeaders = headers,
+            maxBytes = maxBytes,
+            sourceName = "Gitea",
+            isRateLimited = { code, remaining -> code == 429 || remaining == "0" },
+        )
     }
 
     private fun tokenProviderHeader(): String? =
@@ -286,25 +196,4 @@ class GiteaUpdateSource(
             ?.takeIf { it.isNotBlank() }
             ?.let { "token $it" }
 
-    private fun parseObject(body: String): JsonObject = try {
-        json.parseToJsonElement(body).jsonObject
-    } catch (e: Exception) {
-        throw UpdateException(UpdateFailure.Parse, "Gitea release JSON 解析失败")
-    }
-
-    private fun str(node: JsonObject, key: String): String? =
-        (node[key] as? JsonPrimitive)?.contentOrNull
-
-    private fun long(node: JsonObject, key: String): Long? {
-        val primitive = node[key] as? JsonPrimitive ?: return null
-        return primitive.longOrNull ?: primitive.contentOrNull?.toLongOrNull()
-    }
-
-    private fun bool(node: JsonObject, key: String): Boolean =
-        str(node, key)?.toBooleanStrictOrNull() ?: false
-
-    private companion object {
-        const val CONNECT_TIMEOUT_MS = 8_000
-        const val READ_TIMEOUT_MS = 20_000
-    }
 }

@@ -96,9 +96,9 @@ python3 scripts/test-custom-source-tool.py
 ### JitPack
 
 1. `VERSION_NAME` 更新并提交；
-2. 打 tag：`git tag v0.12.0 && git push origin v0.12.0`；
+2. 打 tag：`git tag v0.12.1 && git push origin v0.12.1`；
 3. JitPack 首次请求 tag 时构建；坐标：
-   `com.github.IAmKings.ReleaseKite:<module>:v0.12.0`；
+   `com.github.IAmKings.ReleaseKite:<module>:v0.12.1`；
 4. 用独立 consumer 验证，不只看 JitPack 页面绿。
 
 ### GitHub Packages
@@ -108,7 +108,7 @@ python3 scripts/test-custom-source-tool.py
 - 用 `GITHUB_TOKEN`（`packages: write`）发布五个模块到
   `https://maven.pkg.github.com/IAmKings/ReleaseKite`；
 - 版本不可覆盖（409）；同版本已存在时跳过重发并验证制品；
-- 消费端需要 `read:packages` token，artifact 版本是 `0.12.0`（不带 `v`）。
+- 消费端需要 `read:packages` token，artifact 版本是 `0.12.1`（不带 `v`）。
 
 ### Maven Central
 

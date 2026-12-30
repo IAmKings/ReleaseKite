@@ -28,8 +28,8 @@ description: 处理 ReleaseKite 的接入、使用与发布：Android/Compose �
 ## 快速接入骨架（可直接复制）
 
 ```kotlin
-// 1) app/build.gradle.kts（JitPack tag；GitHub Packages 用不带 v 的 0.12.0）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.0")
+// 1) app/build.gradle.kts（JitPack tag；GitHub Packages 用不带 v 的 0.12.1）
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.1")
 
 // 2) Application.onCreate()
 ReleaseKite.initialize(
@@ -84,23 +84,23 @@ ReleaseKiteHost()
 | `releasekite` | 只要 Android 适配（WorkManager/安装/通知/存储），UI 自绘 |
 | `releasekite-core` | 纯 JVM 引擎，自建平台适配或工具链使用 |
 | `releasekite-source-gitea` | 可选纯 JVM 源，使用 Gitea API v1（0.10.0；公共/预签名资产配合 downloadHostAllowlist） |
-| `releasekite-source-gitee` | 可选纯 JVM 源，使用 Gitee API v5（0.12.0；公开仓库匿名/私有 query access_token；附件 CDN 需允许 gitee.com 与 foruda.gitee.com） |
+| `releasekite-source-gitee` | 可选纯 JVM 源，使用 Gitee API v5（0.12.1；公开仓库匿名/私有 query access_token；附件 CDN 需允许 gitee.com 与 foruda.gitee.com） |
 
-当前版本：`v0.12.0`（JitPack tag）/ `0.12.0`（GitHub Packages artifact 版本）。
+当前版本：`v0.12.1`（JitPack tag）/ `0.12.1`（GitHub Packages artifact 版本）。
 
 ```kotlin
 // JitPack
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.1")
 
 // GitHub Packages（消费端需 read:packages token）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.12.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.12.1")
 ```
 
 环境：JDK 21、minSdk 24、compileSdk/targetSdk 36；`releasekite-compose` 通过 api 暴露 Compose BOM
 约束与 ui/ui-graphics，但 material3/activity-compose 仍由宿主声明并对齐。
 初始化顺序：`ReleaseKite.initialize(...)` **先于**任何 `ReleaseKite.manager` / `ReleaseKiteHost`。
 权限诊断（0.11.1）：库自身 manifest 权限为 `INTERNET`、`ACCESS_NETWORK_STATE`、`REQUEST_INSTALL_PACKAGES`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`（不申请存储权限）；缺失时安全降级不崩溃并输出 `ReleaseKite` 警告日志，详见 README「权限清单与诊断」与 INTEGRATION §5.6。
-Gitee 可选源（0.12.0）：独立模块 `releasekite-source-gitee` 的 `GiteeUpdateSource(baseUrl="https://gitee.com", config, tokenProvider)`；公开仓库匿名，私有可选 `access_token`（仅 API/同 host metadata query，异常/空白按无 token）；附件走 `attach_files`、无 digest 回退同名 `.sha256`；`downloadHostAllowlist` 需含 `gitee.com` 与 `foruda.gitee.com`，附件 CDN 不保证 Range。详见 [Gitee 示例](https://github.com/IAmKings/ReleaseKite/tree/main/samples/gitee-source) 与 INTEGRATION §2.3。
+Gitee 可选源（0.12.1）：独立模块 `releasekite-source-gitee` 的 `GiteeUpdateSource(baseUrl="https://gitee.com", config, tokenProvider)`；公开仓库匿名，私有可选 `access_token`（仅 API/同 host metadata query，异常/空白按无 token）；附件走 `attach_files`、无 digest 回退同名 `.sha256`；`downloadHostAllowlist` 需含 `gitee.com` 与 `foruda.gitee.com`，附件 CDN 不保证 Range。详见 [Gitee 示例](https://github.com/IAmKings/ReleaseKite/tree/main/samples/gitee-source) 与 INTEGRATION §2.3。
 后台周期检查（0.11.0，可选）：在 `initialize` 后调用 `ReleaseKite.schedulePeriodicCheck(context, intervalMinutes, unmeteredOnly = true)`（最小 15 分钟，默认仅非计量网络+电量不低）；`cancelPeriodicCheck(context)` 取消。默认关闭，Worker 复用全局 manager 与当前 UpdateSource/config/store。
 
 ## Canonical sources

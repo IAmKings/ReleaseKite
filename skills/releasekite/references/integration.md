@@ -20,9 +20,9 @@
 | `releasekite` | 只要 Android 适配（WorkManager/下载/安装/通知/存储），UI 自绘 |
 | `releasekite-core` | 纯 JVM 引擎，自建平台适配/工具；不含 Android 实现 |
 | `releasekite-source-gitea` | 可选 Gitea API v1 源（0.10.0，仅使用 Gitea 时加；不替换其它模块） |
-| `releasekite-source-gitee` | 可选 Gitee API v5 源（0.12.0，仅使用 Gitee 时加；公开仓库匿名/私有可选 token） |
+| `releasekite-source-gitee` | 可选 Gitee API v5 源（0.12.1，仅使用 Gitee 时加；公开仓库匿名/私有可选 token） |
 
-前三个不要同时重复声明；使用 `releasekite-compose` 时无需再手动加 `releasekite`/`releasekite-core`；Gitea 源按需额外添加。
+前三个不要同时重复声明；使用 `releasekite-compose` 时无需再手动加 `releasekite`/`releasekite-core`；Gitea/Gitee 源按需额外添加。
 
 ## 3. 添加仓库与依赖
 
@@ -38,10 +38,10 @@ dependencyResolutionManagement {
 
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.0")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.1")
     // 仅使用 Gitea/Gitee 源时额外添加
-    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.12.0")
-    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitee:v0.12.0")
+    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.12.1")
+    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitee:v0.12.1")
 
     // 宿主自己的 Compose 栈（版本按宿主工程；BOM 可用宿主自己的覆盖库传递的约束）
     implementation(platform("androidx.compose:compose-bom:<宿主 BOM 版本>"))
@@ -51,7 +51,7 @@ dependencies {
 }
 ```
 
-GitHub Packages 备选（需要 `read:packages` token；artifact 版本 `0.12.0`）见
+GitHub Packages 备选（需要 `read:packages` token；artifact 版本 `0.12.1`）见
 [release-workflow.md](release-workflow.md) 的“GitHub Packages”一节；本地验证可先
 `./gradlew publishToMavenLocal` 后加 `mavenLocal()`。
 
@@ -99,7 +99,7 @@ class App : Application() {
   - `releasesApiBase` 仍只改变版本检查 API base，不自动放宽下载 host 白名单。0.10.0 起 Gitea 提供可选纯 JVM 模块 `releasekite-source-gitea`：`GiteaUpdateSource(baseUrl, config, tokenProvider)` 负责 Gitea API v1 stable/beta（Stable 拒绝 draft/prerelease；Beta 忽略 draft 并取含 prerelease 的最高 SemVer）、Attachment `digest`/`.sha256` 与受信 host `-update.json`；公共资产仍需 `downloadHostAllowlist`，私有资产需自定义 `downloadScheduler`；token（`Authorization: token`）仅首跳、重定向剥离。
   - 完整示例与校验工具见 `samples/custom-source/README.md` 与 `scripts/validate-custom-source.py`；细节见
     [INTEGRATION §2.1](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#21-自定义更新源--私有-api-base050)。
-  - 0.12.0 Gitee 可选源：`GiteeUpdateSource(baseUrl="https://gitee.com", config=config, tokenProvider=...)` 基于 Gitee API v5：Stable 遇到 latest prerelease 回退列表取最高非预览 SemVer，Beta 按 `direction=desc` 列表取含 prerelease 最高 SemVer；附件走 `attach_files`（无 digest，需同名 `.sha256` 或 `requireChecksum=false`），`-update.json` 从受信 host 拉取；公开仓库匿名，私有可选 `access_token` 仅作为 API/同 host metadata query（异常/空白按无 token、不落盘/日志）；内置下载需 `downloadHostAllowlist` 包含 `gitee.com` 与 `foruda.gitee.com`，CDN 不保证 Range。示例见 `samples/gitee-source/README.md` 与 [INTEGRATION §2.3](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#23-gitee-可选源0120)。
+  - 0.12.1 Gitee 可选源：`GiteeUpdateSource(baseUrl="https://gitee.com", config=config, tokenProvider=...)` 基于 Gitee API v5：Stable 遇到 latest prerelease 回退列表取最高非预览 SemVer，Beta 按 `direction=desc` 列表取含 prerelease 最高 SemVer；附件走 `attach_files`（无 digest，需同名 `.sha256` 或 `requireChecksum=false`），`-update.json` 从受信 host 拉取；公开仓库匿名，私有可选 `access_token` 仅作为 API/同 host metadata query（异常/空白按无 token、不落盘/日志）；内置下载需 `downloadHostAllowlist` 包含 `gitee.com` 与 `foruda.gitee.com`，CDN 不保证 Range。示例见 `samples/gitee-source/README.md` 与 [INTEGRATION §2.3](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#23-gitee-可选源0120)。
 
 ## 5. 挂载全局 UI（Compose）
 

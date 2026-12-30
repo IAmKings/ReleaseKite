@@ -15,7 +15,7 @@
 | Compose UI | `releasekite-compose/src/test` | Robolectric + `createComposeRule` | 弹窗各 phase/按钮/取消规则/testTag、设置行、设置区、中英文案、格式化 |
 | 真机 | 宿主应用（或接入发布链路的 sample） | 人工 | 系统安装器、未知来源权限、通知、弱网/镜像、跨进程续传、OEM 差异 |
 
-## 2. 自动化矩阵（当前 452 个用例 = 94 个迁移 + 358 个新增）
+## 2. 自动化矩阵（当前 456 个用例 = 94 个迁移 + 362 个新增）
 
 ### 2.1 迁移用例（94，逐条对应 ZhiBox 行为，详见 [`MIGRATION_ZHIBOX.md`](MIGRATION_ZHIBOX.md)）
 
@@ -31,7 +31,7 @@
 | `:releasekite` `SharedPrefsUpdateStoreTest` | 2 | 缓存元数据 save→read 往返、旧缓存无 schema 标记未知、target prefs 独立绑定/恢复 |
 | `:releasekite-compose` `ReleaseKiteUpdateDialogTest` | 10 | 弹窗 5 态、强制/失败逃生、设置行状态、testTag、空 notes、按钮回调 |
 
-### 2.2 新增用例（358，ReleaseKite 泛化、加固与 UI 细节）
+### 2.2 新增用例（362，ReleaseKite 泛化、加固与 UI 细节）
 
 | 测试类 | 数量 | 覆盖 |
 |---|---|---|
@@ -45,7 +45,7 @@
 | `:releasekite-core` `AdaptiveSegmentPolicyTest` | 3 | 0.6.0 自适应分片策略：文件大小分档、非计量网络默认、慢带宽收缩、未知带宽兜底 |
 | `:releasekite-core` `UpdateConfigGeneralizationTest` | 12 | 自定义 APK pattern/checksum/metadata 后缀、可选 checksum（大小校验）、自定义超时/间隔、UA/镜像透传 |
 | `:releasekite-source-gitea` `GiteaUpdateSourceTest` | 21 | Gitea API stable/beta、Beta 取非 draft 最高 SemVer（含 prerelease）、Stable 拒绝 draft/prerelease；token 首跳/重定向剥离、异常/空白/缺省 provider 按无 token、digest/`.sha256`、metadata 合并/受信 host/失败回退、403/429/5xx、坏 JSON/非法 tag/全非法 Beta tag→Parse、缺/多 APK、重定向越界、慢响应头/慢 body 取消断连 |
-| `:releasekite-source-gitee` `GiteeUpdateSourceTest` | 17 | Gitee API v5 latest/stable 回退列表、Beta desc 最高 SemVer、attach_files 缺/多 APK、无 digest 的 `.sha256` 回退与可选 digest、metadata 合并/未受信 host 跳过/失败回退、access_token query（同 host metadata）与异常/空白/缺省 token、403/429 限流、坏 JSON/附件 JSON、重定向越界、慢响应头/慢 body 取消断连、非法 baseUrl/perPage |
+| `:releasekite-source-gitee` `GiteeUpdateSourceTest` | 21 | Gitee API v5 latest/stable 回退列表、Beta desc 最高 SemVer、attach_files 缺/多 APK、无 digest 的 `.sha256` 回退与可选 digest、metadata 合并/未受信 host 跳过/失败回退、access_token query（同 host metadata）与异常/空白/缺省 token、403/429 限流、坏 JSON/附件 JSON、重定向越界、慢响应头/慢 body 取消断连、非法 baseUrl/perPage、access_token URL 编码、同 host 重定向剥离 query token、外部 metadata host 不带 token、`/api/v5` baseUrl 归一化 |
 | `:releasekite-core` `UpdateApiAndDownloaderTest` 新增部分 | 43 | 安全链负向、超时/取消语义、单链接多分片（重组/续传/回退/失效/重试/进度单调/清理/空间/只读目录）；0.5.0 新增并发服务端、真正并行分片、416/缺失/非法 `Content-Range` 回退单流、损坏分片重下、SHA 失败清理分段、慢速单流/分片取消断连、**建连/重定向/响应头阶段取消断连**、ETag `If-None-Match`/304 复用缓存、**304 后刷新 `-update.json`**、无缓存 304 失败、源 Release/元数据慢速响应体取消不吞成 Network/默认值、304 元数据失败回退默认 100%/非强制、ETag 仅在 Manager 接受新缓存后提交、0.6.0 自适应分片（非计量网络/大小/带宽估计、计量网络回退单流、逐段重试上限 2 与失败线路冷却）、0.8.0 限速（单流与 1/2/4 分片共享限速器、0 值不创建限速器）；0.8.1 虚拟时钟 1/2/4 分片端到端合计吞吐 |
 | `:releasekite-core` `AppUpdateManagerTest` | 58 | 下载终态从 store 刷新 `routeHealth`；后台完成通知；NoRelease 撤回强制缓存；恢复下载失败保持强制；禁用 Beta 不展示旧 Beta 缓存；冷启动/恢复身份竞争；状态管道异常恢复；看门狗/代际回归；安装结果可观测；并发 startDownload 仅入队一次；0.5.0 新增强制校验结果不得覆盖下载态、校验中并发 `onAppResumed` 不重复安装、冷启动立即 checkNow 使用持久化 BETA 通道、失败任务迟到成功忽略、校验中切换通道丢弃旧交付、待安装恢复校验中切通道不安装、安装器挂起返回后旧 Launched 不写标记、旧 Failed 不覆盖新状态、RUNNING 携带速度/ETA 透传；0.7.0 新增安装结果取消/拦截/成功消费、宿主事件流（CheckCompleted/InstallFinished）与安装器版本名传递；0.7.1 新增冷启动重复消费幂等回归 1；0.7.2 同步安装失败发出 InstallFinished(FAILED) 1；0.8.0 M1 暂停/恢复 8（保存进度与取消任务、迟到 Work 隔离、恢复入队与快照清理、重复暂停幂等/dismiss/setChannel 清理、冷启动恢复不自动续传、已安装丢弃快照、暂停拦截未绑定入队、旧 Store 进程内暂停恢复）；0.8.0 M2 DownloadRequest 透传限速 1；0.8.1 暂停版本文件跳过 7 天清理 1；0.11.0 后台周期检查 16（autoCheck 关闭/前台/待安装/暂停/下载中跳过、缓存/节流时间戳、通道、dismissed/灰度/强制优先、UpToDate 清缓存、旧 CheckFailed→Available、失败/NoRelease 映射、source 异常→Network、普通失败保留缓存/phase、通道切换/前台回退竞态丢弃旧结果、dismiss/关闭自动检查/切通道/开始下载取消更新可用通知、不发 UpdateEvent） |
 | `:releasekite` `ReleaseKitePeriodicCheckTest` | 7 | 0.11.0 周期检查：调度前置/最小间隔校验、WorkManager 唯一周期任务间隔/UNMETERED/电量约束/更新、取消、Worker 发更新可用通知且点击不带安装 extra、无更新取消通知、autoCheck 关闭跳过、未初始化 no-op |
@@ -181,8 +181,8 @@ CI（`.github/workflows/ci.yml`）在每次 push/PR 执行：JDK 21 + Android SD
 - 匿名下载：对 `browser_download_url` 发起匿名 HEAD/GET → HTTP 200，并重定向到 `https://foruda.gitee.com/attach_file/...` 签名地址；对附件 URL 带 `Range: bytes=0-15` 请求返回 200 全量且无 `Content-Range`（当前不保证 Range/分段续传）。
 - prerelease 行为：`GET https://gitee.com/api/v5/repos/halo-dev/halo/releases/latest` 返回 200，tag `v2.23.0-beta.1`、`prerelease=true`（证明 Gitee latest 可能为预发布，Stable 需回退非预览列表）。
 - 限流：响应头 `X-RateLimit-Limit: 60`、`X-RateLimit-Remaining`；连续探测耗尽后返回 `403 Rate Limit Exceeded`（客户端映射 `Http(403, rateLimited=...)`/429）。
-- 模块测试：`GiteeUpdateSource` 的稳定/列表回退、附件/`.sha256`、metadata、token query、403/429 限流/Parse/取消断连由 `GiteeUpdateSourceTest` 17 例 Mock HTTPS 覆盖。
-- 真实端到端边界：本次尝试用 `GiteeUpdateSource` 调用公开仓库时，Gitee 匿名 API 仍返回 `403 Rate Limit Exceeded`（此前探测已耗尽限额且窗口未恢复），因此**未完成模块级在线端到端**；已完成上方的裸 API/`attach_files`/匿名下载真实探测。私有仓库 token 实测需宿主凭据；模块在线端到端与私有 token 均列为后续可选验证项，不阻塞公开实现与 17 例契约测试。
+- 模块测试：`GiteeUpdateSource` 的稳定/列表回退、附件/`.sha256`、metadata、token query、403/429 限流/Parse/取消断连由 `GiteeUpdateSourceTest` 21 例 Mock HTTPS 覆盖。
+- 真实端到端边界：本次尝试用 `GiteeUpdateSource` 调用公开仓库时，Gitee 匿名 API 仍返回 `403 Rate Limit Exceeded`（此前探测已耗尽限额且窗口未恢复），因此**未完成模块级在线端到端**；已完成上方的裸 API/`attach_files`/匿名下载真实探测。私有仓库 token 实测需宿主凭据；模块在线端到端与私有 token 均列为后续可选验证项，不阻塞公开实现与 21 例契约测试。
 
 ### 4.4 Beta 通道（P0）
 
@@ -259,14 +259,14 @@ CI（`.github/workflows/ci.yml`）在每次 push/PR 执行：JDK 21 + Android SD
 - **示例 demo 关闭元数据**：sample 的 `metadataAssetSuffix = null` 是防止 `0.0.1` 命中
   真实仓库 `minSupportedVersion` 而被强制锁死；真实接入不要照抄。
 
-## 6. 当前自动化基线（0.12.0）
+## 6. 当前自动化基线（0.12.1）
 
 - `:releasekite-core:test`：233 例（纯 JVM，秒级；0.5.x 基线 177 + 0.6.0 新增 8 + 0.7.0 新增 5 + 0.7.1 修复回归 1 + 0.7.2 复审修复 1 + 0.8.0 M1 暂停/恢复 8 + 0.8.0 M2 限速 8 + 0.8.1 复审修复 2 + 0.9.0 下载源/网络策略 5 + 0.9.0 审查修复 2 + 0.11.0 后台周期检查 16）
 - `:releasekite:testDebugUnitTest`：82 例（Robolectric/WorkManager；0.5.x 基线 41 + 0.6.0 新增 7 + 0.6.1 新增 5 + 0.7.0 新增 5 + 0.7.2 新增 4 + 0.8.0 M1 暂停快照持久化 1 + 0.8.0 M2 契约 1 + 0.8.2 复审迁移回归 2 + 0.9.0 契约/facade 2 + 0.9.0 审查修复 Worker 2 + 0.11.0 周期检查/通知 9 + 0.11.1 权限日志 3）
 - `:releasekite-compose:testDebugUnitTest`：99 例（Robolectric Compose，中英双语；0.5.x 基线 77 + 0.6.0 新增 4 + 0.6.1 新增 3 + 0.7.0 新增 4 + 0.8.0 M3 新增 7：弹窗暂停/继续 2、取消保护 2、行 1、中文 2 + 0.9.0 网络策略文案 4）；
 - `:releasekite-source-gitea:test`：21 例（纯 JVM + Mock HTTPS；0.10.0 Gitea 可选源 + 0.10.1 审查修复：API/Beta/SemVer/token/metadata/错误映射/取消断连）；
-- `:releasekite-source-gitee:test`：17 例（纯 JVM + Mock HTTPS；0.12.0 Gitee 可选源：latest prerelease 回退、Beta desc 最高 SemVer、attach_files、`.sha256`、access_token query、metadata、限流/Parse/取消断连）；
-- 合计 452 例，0 失败为门禁。
+- `:releasekite-source-gitee:test`：21 例（纯 JVM + Mock HTTPS；0.12.0 Gitee 可选源：latest prerelease 回退、Beta desc 最高 SemVer、attach_files、`.sha256`、access_token query、metadata、限流/Parse/取消断连）；
+- 合计 456 例，0 失败为门禁。
 
 > 用例数随实现演进可能增加；以测试源码中的 `@Test` 计数与 CI 报告为准。
 

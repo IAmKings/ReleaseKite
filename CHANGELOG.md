@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-30
+
+### Fixed
+
+- 0.12.0 二次审查修复：
+  - Gitea/Gitee 可选源提取共享 core `ReleaseSourceSupport`（JSON 解析、单 APK/校验/元数据资产选择、`SafeHttpClient` 状态/错误读取、受信 metadata 合并），消除 Gitea/Gitee `GiteeUpdateSource`/`GiteaUpdateSource` 的大段重复实现；Gitea 错误映射保持 `rateLimited=429 || X-RateLimit-Remaining=0`，Gitee 保持 403/429 全部 `rateLimited=true`。
+  - 修正 `docs/API_CONTRACT.md` §4 Gitea 错误映射被误改为 Gitee 口径的问题；修正 `skills/releasekite/references/api-usage.md` Gitee 403/429 说明；清理 ARCHITECTURE/skills/SafeHttpClient 中仅写 Gitea 的残留文案与 `Gitea 源按需额外添加`。
+  - Gitee 测试补强：access_token URL 编码、同 host 重定向不转发 token query、允许的外部 metadata host 不带 token、`/api/v5` baseUrl 归一化；Gitee 测试 17→21，总数 456（core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 21）。
+
 ## [0.12.0] - 2026-12-30
 
 ### Added

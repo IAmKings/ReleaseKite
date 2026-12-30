@@ -183,5 +183,5 @@ ReleaseKite.initialize(
 - **公开仓库无需 token**（实测匿名 API 限流约 60 次/小时）；私有仓库可选 `tokenProvider`，token 作为 query `access_token` 只发给 API 与同 host metadata，异常/空白/未提供按无 token，不落盘/日志/UpdateInfo，重定向不保留；私有资产下载仍需自定义 `downloadScheduler`。
 - Stable 先请求 `releases/latest`；若返回 prerelease/draft（Gitee latest 可能返回 prerelease），回退 `releases?page=1&per_page=N&direction=desc` 取最高非预览 SemVer；Beta 从该 desc 列表过滤 draft 后取含 prerelease 最高 SemVer（按选中 Release `prerelease` 标 BETA/STABLE）。
 - 附件走 `releases/{id}/attach_files?page=1&per_page=100`（仅第一页最多 100 个，源码 archive 不参与）；Gitee API 附件**无 digest**，回退同名 `.sha256` 附件，`requireChecksum=true` 且无校验值 → `NoChecksum`；`-update.json` 来自受信 host，失败回退 100%/非强制。
-- 错误：404→`NoRelease`；403/429→`Http(rateLimited=429 或 X-Remaining: 0)`；超时/IO→`Timeout`/`Network`；坏 JSON/附件/全部 tag 不可解析→`Parse`；缺/多 APK→`IncompleteRelease`。无 ETag/304。
+- 错误：404→`NoRelease`；403/429→`Http(code, rateLimited=true)`（Gitee 实测限额返回 403 且无 X-RateLimit 头）；超时/IO→`Timeout`/`Network`；坏 JSON/附件/全部 tag 不可解析→`Parse`；缺/多 APK→`IncompleteRelease`。无 ETag/304。
 - Gitee 附件 URL 通常 `gitee.com` → 302 `foruda.gitee.com` 签名地址；内置下载 `downloadHostAllowlist` 必须同时包含两者。附件 CDN 当前不保证 Range（实测返回 200 全量），多分片/断点续传自动回退单流，不要依赖分段续传。

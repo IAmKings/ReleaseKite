@@ -166,7 +166,7 @@ class GiteeUpdateSourceTest {
 
             assertEquals("2.0.0", info.versionName)
             assertEquals(UpdateChannel.STABLE, info.channel)
-            val listRequest = server.requests.first { it.path.startsWith(apiPath("/releases?")) || it.path.startsWith(apiPath("/releases") + "?") || it.path == apiPath("/releases?page=1&per_page=5&direction=desc") }
+            val listRequest = server.requests.first { it.path.startsWith(apiPath("/releases?")) }
             assertTrue(
                 "列表应显式 desc/perPage/limit 参数：${listRequest.path}",
                 listRequest.path.contains("direction=desc") &&
@@ -216,7 +216,7 @@ class GiteeUpdateSourceTest {
 
             assertEquals("2.0.0-beta.1", info.versionName)
             assertEquals(UpdateChannel.BETA, info.channel)
-            val listRequest = server.requests.first { it.path.startsWith(apiPath("/releases") + "?") }
+            val listRequest = server.requests.first { it.path.startsWith(apiPath("/releases?")) }
             assertTrue(listRequest.path.contains("direction=desc") && listRequest.path.contains("per_page=7"))
         }
     }
@@ -568,6 +568,151 @@ class GiteeUpdateSourceTest {
             val elapsedMs = (System.nanoTime() - cancelAt) / 1_000_000
             assertTrue(deferred.isCancelled)
             assertTrue("取消等待响应头应迅速断连，实际 ${elapsedMs}ms", elapsedMs < 1_500)
+        }
+    }
+
+    @Test
+    fun accessTokenIsUrlEncodedInQuery() = runBlocking {
+        var latestJson = ""
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                apiPath("/releases/latest") -> MockResponse(200, latestJson)
+                apiPath("/releases/101/attach_files") -> MockResponse(
+                    200,
+                    attachmentsJson(
+                        attachmentJson("app-1.2.3.apk", "https://127.0.0.1:1/app.apk"),
+                        attachmentJson("app-1.2.3.apk.sha256", "https://127.0.0.1:1/app.sha256"),
+                    ),
+                )
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            latestJson = releaseJson()
+            val source = GiteeUpdateSource(
+                baseUrl = server.baseUrl(""),
+                config = config.copy(metadataAssetSuffix = null),
+                tokenProvider = { "a b&c" },
+            )
+
+            source.fetchLatest(UpdateChannel.STABLE).getOrThrow()
+
+            val latestRequest = server.requests.first { it.path.startsWith(apiPath("/releases/latest")) }
+            assertTrue(
+                "token 必须 URL 编码：${latestRequest.path}",
+                latestRequest.path.contains("access_token=a+b%26c"),
+            )
+        }
+    }
+
+    @Test
+    fun sameHostRedirectDoesNotForwardAccessTokenQuery() = runBlocking {
+        var latestJson = ""
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                apiPath("/releases/latest") -> MockResponse(
+                    302,
+                    "",
+                    headers = mapOf("Location" to apiPath("/releases/latest-moved")),
+                )
+                apiPath("/releases/latest-moved") -> MockResponse(200, latestJson)
+                apiPath("/releases/101/attach_files") -> MockResponse(
+                    200,
+                    attachmentsJson(
+                        attachmentJson("app-1.2.3.apk", "https://127.0.0.1:1/app.apk"),
+                        attachmentJson("app-1.2.3.apk.sha256", "https://127.0.0.1:1/app.sha256"),
+                    ),
+                )
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            latestJson = releaseJson()
+            val source = GiteeUpdateSource(
+                baseUrl = server.baseUrl(""),
+                config = config.copy(metadataAssetSuffix = null),
+                tokenProvider = { "secret-token" },
+            )
+
+            source.fetchLatest(UpdateChannel.STABLE).getOrThrow()
+
+            val initial = server.requests.first { it.path.startsWith(apiPath("/releases/latest")) }
+            val redirected = server.requests.first { it.path.startsWith(apiPath("/releases/latest-moved")) }
+            assertTrue(initial.path.contains("access_token=secret-token"))
+            assertTrue("重定向目标不得携带 access_token：${redirected.path}", !redirected.path.contains("access_token"))
+        }
+    }
+
+    @Test
+    fun metadataOnAllowedExternalHostOmitsToken() = runBlocking {
+        var baseUrl = ""
+        var latestJson = ""
+        MockHttpsServer { request ->
+            val port = baseUrl.substringAfterLast(':')
+            when (request.path.substringBefore('?')) {
+                apiPath("/releases/latest") -> MockResponse(200, latestJson)
+                apiPath("/releases/101/attach_files") -> MockResponse(
+                    200,
+                    attachmentsJson(
+                        attachmentJson("app-1.2.3.apk", "$baseUrl/app.apk"),
+                        attachmentJson("app-1.2.3.apk.sha256", "$baseUrl/app.sha256"),
+                        attachmentJson("app-1.2.3-update.json", "https://localhost:$port/update.json"),
+                    ),
+                )
+                "/update.json" -> MockResponse(
+                    200,
+                    """{"schema":1,"rolloutPercent":40,"minSupportedVersion":"1.0.0"}""",
+                )
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            baseUrl = server.baseUrl("")
+            latestJson = releaseJson()
+            val source = GiteeUpdateSource(
+                baseUrl = baseUrl,
+                config = config.copy(downloadHostAllowlist = setOf("localhost")),
+                tokenProvider = { "secret-token" },
+            )
+
+            val info = source.fetchLatest(UpdateChannel.STABLE).getOrThrow()
+
+            assertEquals(40, info.rolloutPercent)
+            val apiRequest = server.requests.first { it.path.startsWith(apiPath("/releases/latest")) }
+            val metadataRequest = server.requests.first { it.path.startsWith("/update.json") }
+            assertTrue(apiRequest.path.contains("access_token=secret-token"))
+            assertTrue(
+                "非 base-host metadata 不得携带 access_token：${metadataRequest.path}",
+                !metadataRequest.path.contains("access_token"),
+            )
+        }
+    }
+
+    @Test
+    fun baseUrlEndingWithApiV5IsNormalized() = runBlocking {
+        var latestJson = ""
+        MockHttpsServer { request ->
+            when (request.path.substringBefore('?')) {
+                apiPath("/releases/latest") -> MockResponse(200, latestJson)
+                apiPath("/releases/101/attach_files") -> MockResponse(
+                    200,
+                    attachmentsJson(
+                        attachmentJson("app-1.2.3.apk", "https://127.0.0.1:1/app.apk"),
+                        attachmentJson("app-1.2.3.apk.sha256", "https://127.0.0.1:1/app.sha256"),
+                    ),
+                )
+                else -> MockResponse(404, "{}")
+            }
+        }.use { server ->
+            latestJson = releaseJson()
+            val root = server.baseUrl("")
+            val source = GiteeUpdateSource(
+                baseUrl = "$root/api/v5",
+                config = config.copy(metadataAssetSuffix = null),
+            )
+
+            val info = source.fetchLatest(UpdateChannel.STABLE).getOrThrow()
+
+            assertEquals("1.2.3", info.versionName)
+            assertEquals("$root/owner/repo/releases/tag/v1.2.3", info.htmlUrl)
+            assertTrue(server.requests.all { !it.path.startsWith("/api/v5/api/v5") })
         }
     }
 

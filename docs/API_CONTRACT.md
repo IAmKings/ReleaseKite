@@ -817,7 +817,7 @@ class GiteaUpdateSource(
 - 元数据：若 `metadataAssetSuffix != null` 且存在 `-update.json` 资产，源从 `downloadHostAllowlist` +
   base host 中的受信 HTTPS host 拉取并合并 `UpdateMetaParser`；仅 base host 附带 token；失败/坏 JSON
   回退默认 100%/非强制，不阻断更新；
-- 错误映射：404 → `NoRelease`；403/429 → `Http(code, rateLimited=true)`（Gitee 实测限额返回 403 且无 X-RateLimit 头）；
+- 错误映射：404 → `NoRelease`；403/429 → `Http(code, rateLimited=429 或 X-RateLimit-Remaining=0)`；
   其他非 2xx → `Http(code)`；超时/IO → `Timeout`/`Network`；JSON/字段非法 → `Parse`（含 Beta 列表中
   非 draft 候选的 `tag_name` 全部不可解析；部分可解析时取最高合法候选）；缺/多 APK → `IncompleteRelease`；
 - 资产下载不在此模块内：公共/预签名资产由 `ReleaseKiteConfig.downloadHostAllowlist` 走内置 Worker；

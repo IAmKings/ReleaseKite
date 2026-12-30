@@ -29,11 +29,11 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **权限缺失可诊断**：通知、安装、网络或前台服务权限缺失时不会让宿主崩溃，会降级执行并在 `ReleaseKite` 日志 tag 下给出可定位警告。
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可只用 Android 适配层或纯 JVM core 自绘 UI。
 
-## 最新更新（0.12.0）
+## 最新更新（0.12.1）
 
-- **Gitee 可选源模块**：新增纯 JVM 可选模块 `releasekite-source-gitee`（`GiteeUpdateSource`，Gitee API v5）；公开仓库匿名读取 Release/附件，私有仓库可选 `access_token`（query，不落盘/日志）；`latest` 返回 prerelease 时 Stable 回退列表取最高非预览 SemVer，Beta 按 `direction=desc` 列表取含 prerelease 最高 SemVer；附件走 `attach_files`（无 digest，回退同名 `.sha256` 附件）；支持 `-update.json` 与 403/429 限流映射。Gitee 附件 CDN 不保证 Range，多分片/续传自动回退单流。
-- **五模块发布**：JitPack、GitHub Packages、CI、consumer smoke 与文档/示例加入 `releasekite-source-gitee`；公开 Gitee API/附件实测与私有 token 边界见 [TESTING](docs/TESTING.md)。
-- **测试**：新增 `GiteeUpdateSourceTest` 17 例；总数 **452 例**（core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 17）。
+- 修复 0.12.0 审查发现：Gitea/Gitee 可选源共享 core `ReleaseSourceSupport` 的 JSON 解析、单 APK/校验/元数据资产选择、`SafeHttpClient` 读取与 metadata 合并逻辑，降低重复漂移；修正 Gitea 错误映射文档与 Gitee 403/429 限流文档。
+- 测试补强：Gitee 新增 access_token URL 编码、同 host 重定向剥离 token、外部 metadata host 不带 token、`/api/v5` baseUrl 归一化 4 例；`GiteeUpdateSourceTest` 17→21，总数 **456 例**（core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 21）。
+- 测试缺口/文档残留清理完成；0.12.0 的功能与契约不变。
 
 ## 5 分钟接入
 
@@ -48,7 +48,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.1")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -199,7 +199,7 @@ API 不返回 digest）；内置下载需在 `downloadHostAllowlist` 同时允�
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
 | [路线图](docs/ROADMAP.md) | 版本发布记录、后续候选评估与历史归档 |
-| [CHANGELOG](CHANGELOG.md) | 0.5.0–0.12.0 完整变更历史 |
+| [CHANGELOG](CHANGELOG.md) | 0.5.0–0.12.1 完整变更历史 |
 | [Gitea 源示例](samples/gitea-source/README.md) | Gitea 可选源模块接入示例与鉴权边界 |
 | [Gitee 源示例](samples/gitee-source/README.md) | Gitee API v5 可选源接入、附件/token/Range 限制示例 |
 | [自定义源示例](samples/custom-source/README.md) | 公共/私有更新源接入示例、校验工具与安全边界 |
@@ -243,7 +243,7 @@ Methods and policies are documented in the [documentation site](https://iamkings
 [integration guide](docs/INTEGRATION.md) and [release pipeline](docs/RELEASE_PIPELINE.md).
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.1")
 ```
 
 ## License

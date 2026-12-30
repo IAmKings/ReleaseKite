@@ -16,7 +16,7 @@ import kotlinx.coroutines.ensureActive
  * 供下载器、GitHub API 与 `-update.json` 元数据抓取共用，避免同一套重定向/白名单逻辑多处漂移。
  * 调用方负责按场景传入初始跳与后续跳允许的 host 集合，以及可选的初始 URL 路径校验。
  */
-// 公开供同仓库可选源模块（releasekite-source-gitea）复用统一重定向/白名单/取消语义；
+// 公开供同仓库可选源模块（releasekite-source-gitea / releasekite-source-gitee）复用统一重定向/白名单/取消语义；
 // 位于 .internal 包，不属于面向宿主的稳定 API 契约。
 class SafeHttpClient(
     private val userAgent: String,

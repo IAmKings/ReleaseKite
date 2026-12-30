@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.12.0 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.12.1 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -67,6 +67,10 @@
     `releasekite-core`（纯 JVM）、`releasekite`（Android）、`releasekite-compose`（UI）、可选 `releasekite-source-gitea`（Gitea 源）、`releasekite-source-gitee`（Gitee 源）按需引入。
 
 </div>
+
+## 0.12.1 亮点
+
+- 修复 0.12.0 审查发现：Gitea/Gitee 共享 core `ReleaseSourceSupport`（JSON/资产选择/HTTP/metadata），补充 token 编码/重定向剥离/外部 metadata/`/api/v5` 归一化测试；Gitee 测试 17→21，总数 456 例（Gitee 21 例）。
 
 ## 0.12.0 亮点
 
@@ -175,7 +179,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.1")
 ```
 
 ```kotlin
