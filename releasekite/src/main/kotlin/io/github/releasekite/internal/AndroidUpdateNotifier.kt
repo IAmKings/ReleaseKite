@@ -10,12 +10,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.github.releasekite.R
 import io.github.releasekite.core.UpdateInfo
 import io.github.releasekite.core.UpdateNotifier
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 应用更新通知（契约 §2）：渠道 `releasekite_update`，进度 4201 / 完成 4202 / 更新可用 4204、
@@ -30,22 +32,27 @@ import io.github.releasekite.core.UpdateNotifier
 class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
 
     private val appContext = context.applicationContext
+    private val permissionWarningLogged = AtomicBoolean(false)
 
     /** 创建通知渠道；重复调用幂等（渠道已存在时直接返回）。 */
     override fun prepare() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = appContext.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                appContext.getString(R.string.releasekite_notification_channel_name),
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply {
-                description = appContext.getString(R.string.releasekite_notification_channel_desc)
-                setShowBadge(false)
-            },
-        )
+        runCatching {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val manager = appContext.getSystemService(NotificationManager::class.java) ?: return
+            if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    appContext.getString(R.string.releasekite_notification_channel_name),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = appContext.getString(R.string.releasekite_notification_channel_desc)
+                    setShowBadge(false)
+                },
+            )
+        }.onFailure {
+            Log.w(TAG, "创建更新通知渠道失败（更新通知不可用，下载/安装不受影响）", it)
+        }
     }
 
     /** 前台服务/通知栏进度通知（不直接 notify；由 Worker 的 setForeground 负责）。 */
@@ -99,11 +106,11 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
     }
 
     /**
-     * 更新通知栏进度（轮询调用；权限被拒/渠道关闭时静默失败）。
+     * 更新通知栏进度（轮询调用；权限被拒/渠道关闭时跳过并记录一次警告）。
      *
      * 通知是 **best-effort**：Android 13+ 的 POST_NOTIFICATIONS 与系统渠道开关已由
      * [canPostNotifications] 在调用前检查，`runCatching` 再兜底 SecurityException；
-     * 权限被拒时通知静默不可见，但下载/校验/前台续装链路完全不受影响（源实现同样 best-effort）。
+     * 权限被拒时通知不可见并输出警告日志，但下载/校验/前台续装链路完全不受影响（源实现同样 best-effort）。
      * 因此这里用 @SuppressLint 声明「已显式检查 + 已处理异常」，而不是把检查内联到 notify 紧邻处重复。
      */
     @SuppressLint("MissingPermission")
@@ -126,6 +133,8 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
                     etaSeconds,
                 ),
             )
+        }.onFailure {
+            Log.w(TAG, "更新进度通知发送失败（请检查 POST_NOTIFICATIONS 与通知渠道）", it)
         }
     }
 
@@ -163,6 +172,8 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
             launchPendingIntent()?.let { builder.setContentIntent(it) }
             NotificationManagerCompat.from(appContext)
                 .notify(COMPLETE_NOTIFICATION_ID, builder.build())
+        }.onFailure {
+            Log.w(TAG, "下载完成通知发送失败（请检查 POST_NOTIFICATIONS 与通知渠道）", it)
         }
     }
 
@@ -199,6 +210,8 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
             if (!canPostNotifications()) return
             NotificationManagerCompat.from(appContext)
                 .notify(UPDATE_AVAILABLE_NOTIFICATION_ID, updateAvailableNotification(info))
+        }.onFailure {
+            Log.w(TAG, "发现新版本通知发送失败（请检查 POST_NOTIFICATIONS 与通知渠道）", it)
         }
     }
 
@@ -233,12 +246,35 @@ class AndroidUpdateNotifier(context: Context) : UpdateNotifier {
                 Manifest.permission.POST_NOTIFICATIONS,
             ) != PackageManager.PERMISSION_GRANTED
         ) {
+            warnPermissionOnce(
+                "缺少 POST_NOTIFICATIONS 权限（Android 13+ 运行时权限）：更新通知不可见；" +
+                    "请在 Host 中请求通知权限或在系统设置中开启（下载/安装继续）",
+            )
             return false
         }
-        return NotificationManagerCompat.from(appContext).areNotificationsEnabled()
+        val enabled = runCatching {
+            NotificationManagerCompat.from(appContext).areNotificationsEnabled()
+        }.getOrElse {
+            Log.w(TAG, "读取通知开关失败，按通知不可用处理", it)
+            false
+        }
+        if (!enabled) {
+            warnPermissionOnce(
+                "系统通知已关闭：更新通知不可见；请在系统设置中为应用开启通知（下载/安装继续）",
+            )
+        }
+        return enabled
+    }
+
+    private fun warnPermissionOnce(message: String) {
+        if (permissionWarningLogged.compareAndSet(false, true)) {
+            Log.w(TAG, message)
+        }
     }
 
     companion object {
+        private const val TAG = "ReleaseKite"
+
         /** 通知渠道 id（契约 §2）。 */
         const val CHANNEL_ID = "releasekite_update"
 

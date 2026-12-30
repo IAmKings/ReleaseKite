@@ -517,6 +517,13 @@ class UpdateManager(
                         store.lastAttemptAtMillis = attemptNow
                         if (failure == UpdateFailure.NoRelease) store.clearCache()
                     }
+                    effects.add {
+                        environment.log(
+                            "更新检查失败：$failure" +
+                                "（若持续 Network，请确认 INTERNET 权限未被宿主移除且网络可用）",
+                            error,
+                        )
+                    }
                     if (failure == UpdateFailure.NoRelease) {
                         effects.add { notifier.cancelUpdateAvailable() }
                     }

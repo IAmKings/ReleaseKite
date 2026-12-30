@@ -12,11 +12,13 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.util.ReflectionHelpers
 
 /**
@@ -72,6 +74,27 @@ class AndroidUpdateInstallerTest {
         val apk = File(application.cacheDir, "pkg-mode.apk").apply { writeBytes(ByteArray(16)) }
 
         assertEquals(InstallResult.PermissionRequired, installer.install(apk, "2.0.0"))
+    }
+
+    @Test
+    fun missingInstallPermissionReturnsPermissionRequiredAndLogsWarning() = runBlocking {
+        val shadowPm = shadowOf(application.packageManager)
+        shadowPm.setCanRequestPackageInstalls(false)
+        val installer = AndroidUpdateInstaller(application, UpdateInstallMode.PACKAGE_INSTALLER)
+        val apk = File(application.cacheDir, "legacy-permission.apk").apply {
+            writeBytes(ByteArray(16))
+        }
+        ShadowLog.clear()
+
+        val result = installer.install(apk, "2.0.0")
+
+        assertEquals(InstallResult.PermissionRequired, result)
+        assertTrue(
+            "缺少安装权限必须输出可定位的 ReleaseKite 警告日志：${ShadowLog.getLogs()}",
+            ShadowLog.getLogs().any {
+                it.tag == "ReleaseKite" && it.msg.contains("REQUEST_INSTALL_PACKAGES")
+            },
+        )
     }
 
     @Test

@@ -1,6 +1,7 @@
 package io.github.releasekite.internal
 
 import android.content.Context
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import io.github.releasekite.ReleaseKite
@@ -46,7 +47,11 @@ class ReleaseKitePeriodicCheckWorker(
             -> notifier.cancelUpdateAvailable()
 
             is BackgroundCheckResult.Failed -> {
-                environment.log("ReleaseKite 周期检查失败：${result.failure}")
+                Log.w(
+                    "ReleaseKite",
+                    "ReleaseKite 周期检查失败：${result.failure}" +
+                        "（持续 Network 请确认 INTERNET 权限未被宿主移除）",
+                )
                 if (result.failure == UpdateFailure.NoRelease) notifier.cancelUpdateAvailable()
             }
 

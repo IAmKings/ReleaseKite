@@ -32,7 +32,7 @@ dependencyResolutionManagement {
 dependencies {
     // JitPack 多模块坐标：com.github.IAmKings.ReleaseKite:<module>:<tag>
     // Compose UI + Android 适配层 + core（api 传递依赖，一步到位）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.0")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.1")
 
     // 宿主自己的 Compose 栈（库仅 api 暴露 compose-ui/ui-graphics；
     // BOM/material3/activity-compose 等由宿主按自己的 Compose 版本声明）
@@ -44,22 +44,22 @@ dependencies {
 ```
 
 > **坐标说明**：本仓库 JitPack 坐标为 `com.github.IAmKings.ReleaseKite:<module>:<tag>`
-> （tag 如 `v0.11.0`）；根工程本身不发布制品，不要依赖
+> （tag 如 `v0.11.1`）；根工程本身不发布制品，不要依赖
 > `com.github.IAmKings:ReleaseKite`。
 >
 > 只需要部分模块时使用同样的坐标格式：
 >
 > ```kotlin
 > // Android 适配层（无 Compose UI）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.11.0")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.11.1")
 > // 纯 JVM 引擎（自建平台适配/工具）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.11.0")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.11.1")
 > // Gitea 可选源（仅需要 Gitea 时加，0.10.0）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.11.0")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.11.1")
 > ```
 >
 > 本地验证/离线场景用 `./gradlew publishToMavenLocal` 发布后走 `mavenLocal()`，
-> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.11.0`（见 §1.2）。
+> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.11.1`（见 §1.2）。
 
 ### 1.2 本地 Maven 仓库 / GitHub Packages
 
@@ -75,8 +75,8 @@ repositories { mavenLocal() }
 
 // app/build.gradle.kts
 dependencies {
-    // mavenLocal artifact 版本为 0.11.0（不带 v；JitPack tag 为 v0.11.0）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.11.0")
+    // mavenLocal artifact 版本为 0.11.1（不带 v；JitPack tag 为 v0.11.1）
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.11.1")
 }
 ```
 
@@ -98,8 +98,8 @@ repositories {
     }
 }
 
-// app/build.gradle.kts（GitHub Packages artifact 版本 0.11.0）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.11.0")
+// app/build.gradle.kts（GitHub Packages artifact 版本 0.11.1）
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.11.1")
 ```
 
 若依赖解析报 `401 Unauthorized`，先确认 token 带 `read:packages`（组织包还需检查包的可见性）；
@@ -235,7 +235,7 @@ ReleaseKite.initialize(
 
 ```kotlin
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.11.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.11.1")
 ```
 
 ```kotlin
@@ -518,6 +518,26 @@ ReleaseKite.schedulePeriodicCheck(this, intervalMinutes = 360)
   完成或开始下载时清理「发现新版本」通知（下载完成通知也会取消）；
 - 自定义 `WorkerFactory` 需同时能构造 `ReleaseKiteDownloadWorker` 与 `ReleaseKitePeriodicCheckWorker`
   （库 consumer rules 已保留两者）；多进程宿主仍只在主进程初始化与调度。
+
+### 5.6 权限清单与缺失诊断（0.11.1）
+
+库 manifest 声明的权限（会合并到宿主）与缺失时的安全降级如下；**任何一项缺失都不应导致宿主崩溃**：
+
+| 权限 | 类型 | 用途 | 缺失/拒绝时行为 |
+|---|---|---|---|
+| `INTERNET` | 普通权限 | API 检查、资产下载 | 检查/下载返回 `Network` 失败；`UpdateManager` 检查失败与 Worker 异常会写日志提示确认 `INTERNET` |
+| `ACCESS_NETWORK_STATE` | 普通权限 | 网络预检、计量策略、带宽估计 | 按「可联网、计量网络」保守降级继续执行；输出 `ACCESS_NETWORK_STATE` 警告；`UNMETERED_ONLY` 会按计量策略拦截 |
+| `POST_NOTIFICATIONS` | Android 13+ 运行时权限 | 更新可用/进度/完成通知 | 通知静默不显示，下载/校验/安装继续；输出 `POST_NOTIFICATIONS` 警告（每个 notifier 实例一次） |
+| `REQUEST_INSTALL_PACKAGES` | 特殊应用权限 | 系统安装器 | 返回 `NeedInstallPermission`/`PermissionRequired`，不崩溃；输出 `REQUEST_INSTALL_PACKAGES` 警告；可调用 `openInstallPermissionSettings()` 引导；Play 变体注入自定义安装器后可移除 |
+| `FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC` | 普通权限/前台服务类型 | 后台下载前台服务 | 启动失败被捕获并降级为无 FGS 下载（下载/校验/待安装记录继续）；输出包含权限名的警告 |
+
+- **不申请存储权限**；FileProvider 只暴露 `cacheDir/releasekite/updates/`。
+- **依赖合并权限**：WorkManager 还会合并 `WAKE_LOCK`、`RECEIVE_BOOT_COMPLETED`，AndroidX 可能生成签名级
+  `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`；以宿主最终 merged manifest 为准。
+- **诊断日志**：所有权限/通知/安装/网络异常警告使用 Android log tag `ReleaseKite`，可用
+  `adb logcat -s ReleaseKite` 过滤。典型消息包含 `POST_NOTIFICATIONS`、`REQUEST_INSTALL_PACKAGES`、
+  `ACCESS_NETWORK_STATE`、`FOREGROUND_SERVICE`、`INTERNET` 或“系统通知已关闭/前台服务通知启动失败”。
+- `ReleaseKite.initialize` 仍需在 `Application.onCreate` 调用；权限缺失只影响对应能力，不会让构造/检查/下载流程抛出未捕获异常。
 
 ## 6. FileProvider / WorkManager / 备份 / R8
 

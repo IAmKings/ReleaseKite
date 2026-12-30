@@ -9,12 +9,14 @@ import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.FileProvider
 import io.github.releasekite.core.InstallResult
 import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.UpdateInstallMode
 import io.github.releasekite.core.UpdateInstaller
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -35,10 +37,23 @@ class AndroidUpdateInstaller(
     private val appContext = context.applicationContext
 
     private val authority = "${appContext.packageName}.releasekite.updates"
+    private val permissionWarningLogged = AtomicBoolean(false)
 
     override fun canInstallPackages(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
-        return appContext.packageManager.canRequestPackageInstalls()
+        val granted = runCatching {
+            appContext.packageManager.canRequestPackageInstalls()
+        }.getOrElse {
+            Log.w(TAG, "读取“安装未知应用”权限状态失败", it)
+            false
+        }
+        if (!granted) {
+            warnPermissionOnce(
+                "缺少 REQUEST_INSTALL_PACKAGES 或未开启“安装未知应用”授权：无法拉起系统安装器；" +
+                    "请引导用户调用 openInstallPermissionSettings() 授权（下载/校验不受影响）",
+            )
+        }
+        return granted
     }
 
     override suspend fun install(apk: File): InstallResult = install(apk, versionName = "")
@@ -62,6 +77,7 @@ class AndroidUpdateInstaller(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            Log.w(TAG, "拉起系统安装器失败（请检查 REQUEST_INSTALL_PACKAGES 与 FileProvider 配置）", e)
             InstallResult.Failed(UpdateFailure.InstallFailed)
         }
     }
@@ -118,6 +134,7 @@ class AndroidUpdateInstaller(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                Log.w(TAG, "PackageInstaller 会话失败（请检查安装未知应用授权与系统限制）", e)
                 InstallResult.Failed(UpdateFailure.InstallFailed)
             }
         }
@@ -138,9 +155,17 @@ class AndroidUpdateInstaller(
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { appContext.startActivity(intent) }
+            .onFailure { Log.w(TAG, "无法打开“安装未知应用”授权设置页", it) }
+    }
+
+    private fun warnPermissionOnce(message: String) {
+        if (permissionWarningLogged.compareAndSet(false, true)) {
+            Log.w(TAG, message)
+        }
     }
 
     private companion object {
+        const val TAG = "ReleaseKite"
         const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         const val SESSION_APK_NAME = "base.apk"
     }

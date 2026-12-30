@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.11.0 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.11.1 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -67,6 +67,11 @@
     `releasekite-core`（纯 JVM）、`releasekite`（Android）、`releasekite-compose`（UI）、可选 `releasekite-source-gitea`（Gitea 源）按需引入。
 
 </div>
+
+## 0.11.1 亮点
+
+- README 精简：只保留最新更新摘要，0.5.0–0.11.0 历史迁至 CHANGELOG；新增权限清单、缺失诊断与更新策略/发布命名约定。
+- 权限缺失不崩溃：`POST_NOTIFICATIONS`、`REQUEST_INSTALL_PACKAGES`、`ACCESS_NETWORK_STATE`、前台服务或网络权限问题均安全降级，并输出可定位的 `ReleaseKite` 警告日志；测试总数 435 例。
 
 ## 0.11.0 亮点
 
@@ -165,7 +170,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.1")
 ```
 
 ```kotlin

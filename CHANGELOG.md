@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-30
+
+### Changed
+
+- 精简 README：移除 0.5.0–0.11.0 历史更新正文（保留 0.11.1 最新摘要并链接 `CHANGELOG.md`/`ROADMAP.md`/GitHub Releases），新增「权限清单与诊断」与「更新策略与发布约定」（tag/资产命名、Beta `prerelease`、灰度分桶、强制与失败逃生阈值、缓存/节流/后台检查）。
+- 同步 `INTEGRATION.md` §5.6 权限表与日志诊断、`SECURITY.md` 权限缺失降级边界、`RELEASE_PIPELINE.md` 命名与策略约束（修正强制失败计数说明：重试不归零，成功检查/进程重启才清零）、`TESTING.md`、docs site、skills 与 ROADMAP。
+
+### Fixed
+
+- 权限缺失安全降级与 `ReleaseKite` 警告日志（0.11.1）：缺少/拒绝 `POST_NOTIFICATIONS` 或系统通知关闭时通知静默跳过并提示权限名；缺少 `REQUEST_INSTALL_PACKAGES`/未开启“安装未知应用”时返回 `NeedInstallPermission`/`PermissionRequired` 并记录警告（不崩溃）；`ACCESS_NETWORK_STATE` 读取异常时按可联网、计量网络保守降级并记录警告；`FOREGROUND_SERVICE`/`FOREGROUND_SERVICE_DATA_SYNC` 或 FGS 启动失败降级无 FGS 下载并记录含权限名的警告；未分类检查/下载异常记录 `INTERNET` 诊断提示；通知渠道创建/发送失败也记录警告。
+- 测试：Android 新增 3 例权限缺失降级/日志断言（通知、安装、网络状态），总数 435（core 233 / Android 82 / Compose 99 / Gitea 21）。
+
 ## [0.11.0] - 2026-12-30
 
 ### Added

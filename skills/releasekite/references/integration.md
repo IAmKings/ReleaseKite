@@ -37,9 +37,9 @@ dependencyResolutionManagement {
 
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.0")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.1")
     // 仅使用 Gitea 源时额外添加
-    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.11.0")
+    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.11.1")
 
     // 宿主自己的 Compose 栈（版本按宿主工程；BOM 可用宿主自己的覆盖库传递的约束）
     implementation(platform("androidx.compose:compose-bom:<宿主 BOM 版本>"))
@@ -49,7 +49,7 @@ dependencies {
 }
 ```
 
-GitHub Packages 备选（需要 `read:packages` token；artifact 版本 `0.11.0`）见
+GitHub Packages 备选（需要 `read:packages` token；artifact 版本 `0.11.1`）见
 [release-workflow.md](release-workflow.md) 的“GitHub Packages”一节；本地验证可先
 `./gradlew publishToMavenLocal` 后加 `mavenLocal()`。
 
@@ -160,7 +160,10 @@ if (intent?.getBooleanExtra("io.github.releasekite.extra.INSTALL_UPDATE", false)
 ## 8. 权限、FileProvider、WorkManager、备份、R8
 
 - **权限/组件**：库 manifest 自动合并 `INTERNET`、`ACCESS_NETWORK_STATE`、`POST_NOTIFICATIONS`、
-  `FOREGROUND_SERVICE*`、`REQUEST_INSTALL_PACKAGES`、WorkManager 前台服务与 FileProvider；
+  `FOREGROUND_SERVICE`/`FOREGROUND_SERVICE_DATA_SYNC`、`REQUEST_INSTALL_PACKAGES`、WorkManager 前台服务与 FileProvider；
+  不申请存储权限。缺失权限不会崩溃：通知静默跳过、安装进入 `NeedInstallPermission`、网络状态按计量保守降级、
+  FGS 启动失败降级无 FGS 下载；统一输出 `ReleaseKite` 警告日志（`adb logcat -s ReleaseKite`），详见 canonical INTEGRATION §5.6；
+  WorkManager 依赖还会合并 `WAKE_LOCK`/`RECEIVE_BOOT_COMPLETED`，AndroidX 可能生成签名级 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`；
 - **FileProvider**：库使用独立子类 `io.github.releasekite.internal.ReleaseKiteFileProvider`，
   authority 为 `${applicationId}.releasekite.updates`；不要复用该 authority，也不要重复声明；
 - **WorkManager**：不要禁用默认初始化；若宿主有自定义 `WorkerFactory`，确保

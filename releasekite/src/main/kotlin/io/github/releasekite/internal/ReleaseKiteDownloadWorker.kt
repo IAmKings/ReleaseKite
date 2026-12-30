@@ -4,8 +4,6 @@ import android.app.Notification
 import android.content.Context
 import android.os.SystemClock
 import android.content.pm.ServiceInfo
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -53,17 +51,17 @@ class ReleaseKiteDownloadWorker(
         // 输入解析失败（旧版本任务数据/非法入队）：快速失败，避免 WorkManager 反复重试。
         val request = UpdateDownloadContract.parseRequest(inputData)
             ?: return Result.failure(failureData(UpdateFailure.Parse))
+        val environment = AndroidUpdateEnvironment(applicationContext)
         // 回归 4c2a56c：约束会让任务长期停留在 ENQUEUED（UI 显示 0% 且不可取消），
         // 改为 Worker 内网络预检——无网络立即失败，交给 Manager 展示可重试失败态。
         // 0.6.0：网络能力在任务开始时只取一次快照（互联网/非计量/下行带宽估计一致）。
-        val network = networkStatus(applicationContext)
+        val network = networkStatus(applicationContext, environment::log)
         if (!network.hasInternet) {
             return Result.failure(failureData(UpdateFailure.Network))
         }
         if (request.info.apkUrl.isBlank()) {
             return Result.failure(failureData(UpdateFailure.IncompleteRelease))
         }
-        val environment = AndroidUpdateEnvironment(applicationContext)
         if (!isNewerVersion(request.info.versionName, environment.currentVersionName)) {
             // 目标版本已安装（用户可能在下载期间完成升级）：契约 §2 规定返回 success 且
             // 无 apk_path，Manager 按「SUCCEEDED + 无路径」清理（回归 746b297）。
@@ -165,6 +163,10 @@ class ReleaseKiteDownloadWorker(
             notifier.cancelProgress()
             Result.failure(failureData(UpdateFailure.Timeout))
         } catch (e: UpdateException) {
+            environment.log(
+                "ReleaseKite：下载失败（${e.failure}；若持续 Network 请确认 INTERNET 权限未被宿主移除）",
+                e,
+            )
             notifier.cancelProgress()
             Result.failure(failureData(e.failure))
         } catch (e: CancellationException) {
@@ -172,6 +174,10 @@ class ReleaseKiteDownloadWorker(
             notifier.cancelProgress()
             throw e
         } catch (e: Exception) {
+            environment.log(
+                "ReleaseKite：下载出现未分类异常（持续 Network/Network 失败时请确认 INTERNET 权限未被移除）",
+                e,
+            )
             notifier.cancelProgress()
             Result.failure(failureData(UpdateFailure.Network))
         }
@@ -202,34 +208,6 @@ class ReleaseKiteDownloadWorker(
             throughputHintBytesPerSecond = network.downstreamBandwidthBytesPerSecond,
             allowedDownloadHosts = request.downloadHostAllowlist,
         )
-    }
-
-    private data class NetworkStatus(
-        val hasInternet: Boolean,
-        val isUnmetered: Boolean,
-        val downstreamBandwidthBytesPerSecond: Long,
-    )
-
-    /**
-     * 一次读取当前活跃网络的能力快照：互联网可用性、是否非计量（Wi‑Fi/以太网）与下行带宽估计。
-     * 0.6.0 自适应分片按任务开始时的网络状态确定；下载中途网络切换不重新规划分片（下一次任务生效）。
-     */
-    private fun networkStatus(context: Context): NetworkStatus {
-        val manager = context.getSystemService(ConnectivityManager::class.java)
-            ?: return NetworkStatus(hasInternet = true, isUnmetered = true, downstreamBandwidthBytesPerSecond = 0L)
-        val network = manager.activeNetwork
-            ?: return NetworkStatus(hasInternet = false, isUnmetered = false, downstreamBandwidthBytesPerSecond = 0L)
-        val capabilities = manager.getNetworkCapabilities(network)
-            ?: return NetworkStatus(hasInternet = false, isUnmetered = false, downstreamBandwidthBytesPerSecond = 0L)
-        val hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        val isUnmetered = hasInternet &&
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-        val bandwidth = if (hasInternet) {
-            capabilities.linkDownstreamBandwidthKbps.toLong() * 1024L / 8L
-        } else {
-            0L
-        }
-        return NetworkStatus(hasInternet, isUnmetered, bandwidth)
     }
 
     private fun foregroundInfo(notification: Notification): ForegroundInfo =
@@ -277,6 +255,11 @@ internal suspend fun startForegroundBestEffort(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        log("ReleaseKite：前台服务通知启动失败，降级为无 FGS 下载（下载/校验/待安装记录不受影响）", e)
+        log(
+            "ReleaseKite：前台服务通知启动失败（请检查 FOREGROUND_SERVICE/" +
+                "FOREGROUND_SERVICE_DATA_SYNC 权限与 foregroundServiceType 声明），" +
+                "降级为无 FGS 下载（下载/校验/待安装记录不受影响）",
+            e,
+        )
     }
 }

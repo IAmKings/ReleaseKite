@@ -14,7 +14,7 @@
 | Compose UI | `releasekite-compose/src/test` | Robolectric + `createComposeRule` | 弹窗各 phase/按钮/取消规则/testTag、设置行、设置区、中英文案、格式化 |
 | 真机 | 宿主应用（或接入发布链路的 sample） | 人工 | 系统安装器、未知来源权限、通知、弱网/镜像、跨进程续传、OEM 差异 |
 
-## 2. 自动化矩阵（当前 432 个用例 = 94 个迁移 + 338 个新增）
+## 2. 自动化矩阵（当前 435 个用例 = 94 个迁移 + 341 个新增）
 
 ### 2.1 迁移用例（94，逐条对应 ZhiBox 行为，详见 [`MIGRATION_ZHIBOX.md`](MIGRATION_ZHIBOX.md)）
 
@@ -30,7 +30,7 @@
 | `:releasekite` `SharedPrefsUpdateStoreTest` | 2 | 缓存元数据 save→read 往返、旧缓存无 schema 标记未知、target prefs 独立绑定/恢复 |
 | `:releasekite-compose` `ReleaseKiteUpdateDialogTest` | 10 | 弹窗 5 态、强制/失败逃生、设置行状态、testTag、空 notes、按钮回调 |
 
-### 2.2 新增用例（338，ReleaseKite 泛化、加固与 UI 细节）
+### 2.2 新增用例（341，ReleaseKite 泛化、加固与 UI 细节）
 
 | 测试类 | 数量 | 覆盖 |
 |---|---|---|
@@ -39,7 +39,7 @@
 | `:releasekite-core` `SafeHttpClientTest` | 8 | 统一安全 HTTP：相对重定向、逐跳 host 白名单、Range/Accept/UA 头注入、镜像 host 归一化、最多 5 跳、304 不当作重定向、仅首跳校验器、初始请求专属头只发首跳（ETag 不随重定向） |
 | `:releasekite-core` `UpdateDeliveryGuardTest` | 4 | 0.5.1 交付守卫：delivery token 失效/单次交付/确认关窗/撤销、退休 workId 有界与更新 |
 | `:releasekite` `DownloadMetricsTest` | 6 | 0.6.0/0.6.1 下载速度/ETA 采样与通知格式化：速度与向上取整 ETA、未知总大小/空闲/回退/非正时间差、完成归零、续传首样本基线、速度/ETA 文案格式 |
-| `:releasekite` `AndroidUpdateNotifierTest` | 6 | 0.6.1 通知栏进度文案：速度+ETA、仅速度（未知 ETA）、无样本仅百分比、中文「剩余」文案；0.11.0 更新可用通知中英文标题/文案 |
+| `:releasekite` `AndroidUpdateNotifierTest` | 7 | 0.6.1 通知栏进度文案：速度+ETA、仅速度（未知 ETA）、无样本仅百分比、中文「剩余」文案；0.11.0 更新可用通知中英文标题/文案；0.11.1 缺少 `POST_NOTIFICATIONS` 不崩溃且输出 `ReleaseKite` 警告日志 |
 | `:releasekite-core` `TokenBucketRateLimiterTest` | 4 | 0.8.0 令牌桶：首秒突发与稳态速率、大请求切片、并发申请共享桶、取消中断等待（虚拟时钟） |
 | `:releasekite-core` `AdaptiveSegmentPolicyTest` | 3 | 0.6.0 自适应分片策略：文件大小分档、非计量网络默认、慢带宽收缩、未知带宽兜底 |
 | `:releasekite-core` `UpdateConfigGeneralizationTest` | 12 | 自定义 APK pattern/checksum/metadata 后缀、可选 checksum（大小校验）、自定义超时/间隔、UA/镜像透传 |
@@ -48,12 +48,12 @@
 | `:releasekite-core` `AppUpdateManagerTest` | 58 | 下载终态从 store 刷新 `routeHealth`；后台完成通知；NoRelease 撤回强制缓存；恢复下载失败保持强制；禁用 Beta 不展示旧 Beta 缓存；冷启动/恢复身份竞争；状态管道异常恢复；看门狗/代际回归；安装结果可观测；并发 startDownload 仅入队一次；0.5.0 新增强制校验结果不得覆盖下载态、校验中并发 `onAppResumed` 不重复安装、冷启动立即 checkNow 使用持久化 BETA 通道、失败任务迟到成功忽略、校验中切换通道丢弃旧交付、待安装恢复校验中切通道不安装、安装器挂起返回后旧 Launched 不写标记、旧 Failed 不覆盖新状态、RUNNING 携带速度/ETA 透传；0.7.0 新增安装结果取消/拦截/成功消费、宿主事件流（CheckCompleted/InstallFinished）与安装器版本名传递；0.7.1 新增冷启动重复消费幂等回归 1；0.7.2 同步安装失败发出 InstallFinished(FAILED) 1；0.8.0 M1 暂停/恢复 8（保存进度与取消任务、迟到 Work 隔离、恢复入队与快照清理、重复暂停幂等/dismiss/setChannel 清理、冷启动恢复不自动续传、已安装丢弃快照、暂停拦截未绑定入队、旧 Store 进程内暂停恢复）；0.8.0 M2 DownloadRequest 透传限速 1；0.8.1 暂停版本文件跳过 7 天清理 1；0.11.0 后台周期检查 16（autoCheck 关闭/前台/待安装/暂停/下载中跳过、缓存/节流时间戳、通道、dismissed/灰度/强制优先、UpToDate 清缓存、旧 CheckFailed→Available、失败/NoRelease 映射、source 异常→Network、普通失败保留缓存/phase、通道切换/前台回退竞态丢弃旧结果、dismiss/关闭自动检查/切通道/开始下载取消更新可用通知、不发 UpdateEvent） |
 | `:releasekite` `ReleaseKitePeriodicCheckTest` | 7 | 0.11.0 周期检查：调度前置/最小间隔校验、WorkManager 唯一周期任务间隔/UNMETERED/电量约束/更新、取消、Worker 发更新可用通知且点击不带安装 extra、无更新取消通知、autoCheck 关闭跳过、未初始化 no-op |
 | `:releasekite` `SharedPrefsUpdateStoreTest` | 9 | `cache_meta_schema`/`cached_at` 持久化清理、`cached_meta_url`、target prefs 绑定与不串版本、安装器标记原子持久化与清理、按通道 ETag 持久化与 `clearCache` 清除、0.8.0 `PausedDownload` 跨实例往返/清理、0.8.0 扁平与 0.8.1 嵌套暂停快照迁移回归 2 |
-| `:releasekite` `ReleaseKiteDownloadWorkerCustomSourceTest` | 2 | Worker 计量网络策略拦截、自定义 host 白名单接线到下载器（真实 Worker 路径） |
+| `:releasekite` `ReleaseKiteDownloadWorkerCustomSourceTest` | 3 | Worker 计量网络策略拦截、自定义 host 白名单接线到下载器（真实 Worker 路径）；0.11.1 缺少 `ACCESS_NETWORK_STATE` 安全降级并输出警告日志 |
 | `:releasekite` `UpdateDownloadContractTest` | 10 | Worker input/output 键、失败固定字符串编解码（逐类型 wire code）、缺 version 快速失败、常量对齐契约、0.6.0 adaptive segments=0 与非计量开关往返、非法段数安全回退 1/16、0.8.0 `max_bytes_per_second` 往返/缺省 0/负值回退 0 |
 | `:releasekite` `WorkManagerUpdateDownloadSchedulerTest` | 13 | 入队前同步 workId、无约束、精确取消、legacy 无目标取消、target 跨调度器/缓存刷新恢复、WAITING/RUNNING/SUCCEEDED target 映射、flow 异常不终止、并发 enqueue、REPLACE 后按绑定任务映射 |
 | `:releasekite` `ReleaseKiteFacadeTest` | 6 | `initialize` 幂等、读取宿主版本名/版本号；0.5.0 新增自定义 `UpdateSource` 注入、HTTPS `releasesApiBase` 生效（连接失败归类 Network）；0.7.2 自定义 `UpdateInstaller` 注入与默认 `installMode` 装配 |
 | `:releasekite` `AndroidApkValidatorSignatureTest` | 3 | API 28+ `signingInfo` 优先、缺失时回退 deprecated `signatures`、无签名信息返回空 |
-| `:releasekite` `AndroidUpdateInstallerTest` | 4 | 安装权限 API 守卫、FileProvider/Intent 路径、0.7.0 PackageInstaller 模式权限前置守卫、0.7.2 PackageInstaller 会话提交 |
+| `:releasekite` `AndroidUpdateInstallerTest` | 5 | 安装权限 API 守卫、FileProvider/Intent 路径、0.7.0 PackageInstaller 模式权限前置守卫、0.7.2 PackageInstaller 会话提交；0.11.1 缺少 `REQUEST_INSTALL_PACKAGES` 返回 `PermissionRequired` 并输出警告日志 |
 | `:releasekite` `InstallOutcomeReceiverTest` | 5 | 0.7.0 PackageInstaller 状态映射、结果跨 Store 实例持久化、pending user action 不落终态、`MY_PACKAGE_REPLACED` 记录成功；0.7.2 接收器后台落盘与无安装标记外部更新忽略 |
 | `:releasekite` `ReleaseKiteDownloadWorkerForegroundTest` | 3 | Android 12+ FGS 启动异常降级、不把通知失败误报成 Network、取消语义 |
 | `:releasekite` `ReleaseKiteForegroundTrackerTest` | 3 | 多 Activity 引用计数：A/B 重叠保持前台、全部 stop 后后台、clamp 不为负 |
@@ -249,10 +249,10 @@ CI（`.github/workflows/ci.yml`）在每次 push/PR 执行：JDK 21 + Android SD
 ## 6. 当前自动化基线（0.11.0）
 
 - `:releasekite-core:test`：233 例（纯 JVM，秒级；0.5.x 基线 177 + 0.6.0 新增 8 + 0.7.0 新增 5 + 0.7.1 修复回归 1 + 0.7.2 复审修复 1 + 0.8.0 M1 暂停/恢复 8 + 0.8.0 M2 限速 8 + 0.8.1 复审修复 2 + 0.9.0 下载源/网络策略 5 + 0.9.0 审查修复 2 + 0.11.0 后台周期检查 16）
-- `:releasekite:testDebugUnitTest`：79 例（Robolectric/WorkManager；0.5.x 基线 41 + 0.6.0 新增 7 + 0.6.1 新增 5 + 0.7.0 新增 5 + 0.7.2 新增 4 + 0.8.0 M1 暂停快照持久化 1 + 0.8.0 M2 契约 1 + 0.8.2 复审迁移回归 2 + 0.9.0 契约/facade 2 + 0.9.0 审查修复 Worker 2 + 0.11.0 周期检查/通知 9）
+- `:releasekite:testDebugUnitTest`：82 例（Robolectric/WorkManager；0.5.x 基线 41 + 0.6.0 新增 7 + 0.6.1 新增 5 + 0.7.0 新增 5 + 0.7.2 新增 4 + 0.8.0 M1 暂停快照持久化 1 + 0.8.0 M2 契约 1 + 0.8.2 复审迁移回归 2 + 0.9.0 契约/facade 2 + 0.9.0 审查修复 Worker 2 + 0.11.0 周期检查/通知 9 + 0.11.1 权限日志 3）
 - `:releasekite-compose:testDebugUnitTest`：99 例（Robolectric Compose，中英双语；0.5.x 基线 77 + 0.6.0 新增 4 + 0.6.1 新增 3 + 0.7.0 新增 4 + 0.8.0 M3 新增 7：弹窗暂停/继续 2、取消保护 2、行 1、中文 2 + 0.9.0 网络策略文案 4）；
 - `:releasekite-source-gitea:test`：21 例（纯 JVM + Mock HTTPS；0.10.0 Gitea 可选源 + 0.10.1 审查修复：API/Beta/SemVer/token/metadata/错误映射/取消断连）；
-- 合计 432 例，0 失败为门禁。
+- 合计 435 例，0 失败为门禁。
 
 > 用例数随实现演进可能增加；以测试源码中的 `@Test` 计数与 CI 报告为准。
 

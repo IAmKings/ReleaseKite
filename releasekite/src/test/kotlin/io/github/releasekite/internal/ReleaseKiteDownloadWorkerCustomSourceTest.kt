@@ -1,6 +1,7 @@
 package io.github.releasekite.internal
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
@@ -117,5 +118,27 @@ class ReleaseKiteDownloadWorkerCustomSourceTest {
         )
         assertTrue("应进入实际连接尝试并返回 Network/Timeout：$failure", failure is UpdateFailure.Network || failure is UpdateFailure.Timeout)
         assertFalse(result.outputData.getBoolean(UpdateDownloadContract.OUT_NETWORK_POLICY_BLOCKED, false))
+    }
+
+    @Test
+    fun missingNetworkStatePermissionLogsWarningAndFallsBackConservatively() {
+        val throwingContext = object : ContextWrapper(context) {
+            override fun getSystemService(name: String): Any? {
+                if (name == Context.CONNECTIVITY_SERVICE) {
+                    throw SecurityException("missing ACCESS_NETWORK_STATE")
+                }
+                return super.getSystemService(name)
+            }
+        }
+        val logs = mutableListOf<String>()
+
+        val status = networkStatus(throwingContext) { message, _ -> logs += message }
+
+        assertTrue("权限读取失败时仍应允许联网尝试，最终由真实请求返回 Network", status.hasInternet)
+        assertFalse("无法判断计量网络时应保守按计量网络处理", status.isUnmetered)
+        assertTrue(
+            "缺少 ACCESS_NETWORK_STATE 必须输出提示日志：$logs",
+            logs.any { it.contains("ACCESS_NETWORK_STATE") },
+        )
     }
 }

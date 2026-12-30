@@ -85,8 +85,11 @@
 - 通过库自带 `FileProvider`（authority `${applicationId}.releasekite.updates`）以
   `content://` 把 APK 交给系统安装器，只暴露 `cacheDir/releasekite/updates/`；
 - 不申请额外的存储权限，不写公共目录；
-- `REQUEST_INSTALL_PACKAGES` + Android 8+「安装未知应用」由用户显式授权；
-- 不做静默安装/后台自动安装：始终需要用户在系统安装器确认。
+- `REQUEST_INSTALL_PACKAGES` + Android 8+「安装未知应用」由用户显式授权；缺失或未授权时不会崩溃，
+  进入 `NeedInstallPermission` 引导并输出 `ReleaseKite` 警告日志；
+- 不做静默安装/后台自动安装：始终需要用户在系统安装器确认；
+- 通知权限缺失只影响通知可见性（下载/校验/安装继续）；网络状态/前台服务权限缺失时按最小能力降级并
+  输出含权限名的警告日志；详细权限表见 [`INTEGRATION.md`](INTEGRATION.md) §5.6 与 README。
 
 ## 2. 版本与降级
 
@@ -149,4 +152,5 @@
 | 不防「用户主动安装恶意包」 | 系统安装器与用户授权是最终边界；本库只保证不把被篡改/错误的包交给安装器 |
 | 不防仓库被完全接管 | 若 GitHub 账号/Release 被攻破，攻击者可发布高 versionCode 的**同签名**恶意包（需要私钥）；应保护仓库与签名密钥 |
 | 无遥测 | 灰度覆盖依赖确定性分桶与 0/100 边界验证，不做数据回传 |
-| 通知权限被拒 | 下载仍继续；回前台自动续装，不绕过系统权限 |
+| 通知权限被拒 | 下载仍继续；回前台自动续装，不绕过系统权限；通知静默不可见但会写 `POST_NOTIFICATIONS` 警告日志 |
+| 权限不足/被宿主移除 | 降级运行不崩溃：安装权限缺失 → `NeedInstallPermission`；网络状态缺失 → 保守按计量网络；FGS 失败 → 无 FGS 下载；均输出 `ReleaseKite` 警告日志，仍由系统权限/用户授权为最终边界 |

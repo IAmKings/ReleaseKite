@@ -1,14 +1,21 @@
 package io.github.releasekite.internal
 
+import android.Manifest
+import android.app.Application
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import io.github.releasekite.core.UpdateInfo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 
 /** 0.6.1：通知栏进度文案的速度/ETA 展示（未知仅显示速度，无样本保持原百分比文案）。 */
 @RunWith(RobolectricTestRunner::class)
@@ -107,6 +114,28 @@ class AndroidUpdateNotifierTest {
         assertEquals(
             "版本 1.7.0 已发布，点击查看。",
             contentText(notification),
+        )
+    }
+
+    @Test
+    fun missingPostNotificationsLogsWarningAndDoesNotCrash() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        Shadows.shadowOf(application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        ShadowLog.clear()
+        val freshNotifier = AndroidUpdateNotifier(application)
+
+        freshNotifier.notifyUpdateAvailable(info)
+
+        val notificationManager = application.getSystemService(NotificationManager::class.java)
+        assertNull(
+            Shadows.shadowOf(notificationManager)
+                .getNotification(AndroidUpdateNotifier.UPDATE_AVAILABLE_NOTIFICATION_ID),
+        )
+        assertTrue(
+            "缺少通知权限必须输出可定位的 ReleaseKite 警告日志：${ShadowLog.getLogs()}",
+            ShadowLog.getLogs().any {
+                it.tag == "ReleaseKite" && it.msg.contains("POST_NOTIFICATIONS")
+            },
         )
     }
 }

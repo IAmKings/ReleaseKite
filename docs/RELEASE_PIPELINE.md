@@ -15,7 +15,9 @@
 | `<app>-<versionName>-<sha7>-update.json` | 可选 | 灰度比例/强制下限元数据（`metadataAssetSuffix = "-update.json"`）；缺失时按 100% 全量、非强制处理 |
 | `<app>-<versionName>-<sha7>-mapping.txt` | 可选 | R8 mapping，便于崩溃符号化；客户端不使用 |
 
-命名没有硬编码要求，但建议统一为上面的形式，并让宿主配置匹配：
+命名没有硬编码要求，但建议统一为上面的形式，并让宿主配置匹配。**版本由 tag_name 解析（去掉开头 v/V），
+`versionCode` 由 APK manifest 读取，Beta 由 Release 的 `prerelease` 字段决定（发布模板在 tag 含 `-` 时自动标记）；
+资产文件名只参与 `apkAssetPattern` / `checksumAssetSuffix` / `metadataAssetSuffix` 匹配，不决定版本、Beta、灰度或强制策略。**
 
 ```kotlin
 ReleaseKiteConfig(
@@ -147,7 +149,7 @@ ReleaseKiteConfig(
 
 1. `release-policy.json` 设置 `minSupportedVersion` = 目标版本（高于要强制的旧版本）；
 2. 当前版本低于该值 → 强制弹窗：不可取消、无「稍后」、绕过分桶与 dismissed；
-3. 下载连续失败 3 次后允许「暂时退出」，避免离线用户被永久锁死（重试会重新计数）；
+3. 下载连续失败达到 `forcedEscapeFailures`（默认 3，进程内累计；计量网络策略拦截不计；一次新的检查成功或进程重启归零；单纯重试不归零）后允许「暂时退出」，避免离线用户被永久锁死；
 4. 只对关键版本使用；演练后**恢复 policy 为全量/非强制**并发布新的正式 Release，
    避免旧强制缓存继续生效（客户端对强制缓存有 24h 校验与下架清理，但不要依赖它）；
 5. 不要在不可清空数据的测试机做强制演练（必要时清应用数据/卸载重装恢复）。

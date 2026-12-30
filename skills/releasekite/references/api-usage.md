@@ -147,3 +147,10 @@ ReleaseKite.cancelPeriodicCheck(context)
 - 复用当前 `UpdateSource`/config/store（含 Gitea 源与自定义源）；`autoCheckEnabled=false`、前台、下载/校验/待安装/暂停快照/待安装记录时跳过；
 - 成功后台检查写缓存/节流（语义同前台检查）；强制更新优先于 dismissed/灰度，发现可提示新版本发通知（ID 4204，点击打开宿主、不带安装 extra）；灰度未命中/已取消不通知；
 - 不打断下载/安装；应用仍在后台且非 busy 时同步可展示 UI phase（Available/UpToDate/RolloutPending/Idle）与缓存/lastCheckAt，使通知点击回到同一进程立即展示；不发 `UpdateEvent`；失败只记日志/尝试时间（普通失败保留缓存/phase；NoRelease 清缓存并回 Idle）；后台结果带 channel/taskId，切通道或启动前台/手动检查后旧结果丢弃且无副作用；dismiss/关闭自动检查/切通道/开始下载/Worker Skipped 清理更新可用通知。
+
+
+## 权限与诊断（0.11.1）
+
+- 库 manifest 声明 `INTERNET`、`ACCESS_NETWORK_STATE`、`REQUEST_INSTALL_PACKAGES`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`/`FOREGROUND_SERVICE_DATA_SYNC`；不申请存储权限（WorkManager 依赖通常再合并 `WAKE_LOCK`/`RECEIVE_BOOT_COMPLETED`）。
+- 缺失权限不崩溃：通知静默跳过（下载/安装继续）；安装权限缺失进入 `NeedInstallPermission`；`ACCESS_NETWORK_STATE` 缺失按计量网络保守降级；FGS 失败降级无 FGS 下载；`INTERNET`/网络失败转为失败态。
+- 统一查看 `ReleaseKite` 日志：`adb logcat -s ReleaseKite`；缺少 `POST_NOTIFICATIONS`、`REQUEST_INSTALL_PACKAGES`、`ACCESS_NETWORK_STATE`、`FOREGROUND_SERVICE`/`FOREGROUND_SERVICE_DATA_SYNC`、`INTERNET` 或通知关闭/发送失败均会输出含权限或原因的可定位警告。
