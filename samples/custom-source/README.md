@@ -124,9 +124,8 @@ ReleaseKite.initialize(
 
 ## Gitea / Gitee 说明
 
+- **Gitee**：0.12.0 提供可选纯 JVM 模块 `releasekite-source-gitee`（`GiteeUpdateSource`，公开匿名/私有 query token、`attach_files`、无 digest 回退 `.sha256`、CDN 需允许 `gitee.com`+`foruda.gitee.com`），示例见
+  [`samples/gitee-source/README.md`](../gitee-source/README.md)。
 - **Gitea**：0.10.0 提供可选纯 JVM 模块 `releasekite-source-gitea`（`GiteaUpdateSource`），示例见
   [`samples/gitea-source/README.md`](../gitea-source/README.md)；私有资产下载仍需按本文路径 B 注入
   自定义 `downloadScheduler`。
-- **Gitee**：当前仍无内置适配器，其 API/鉴权/Release 字段和资产 URL 与 GitHub 不完全相同，可先按路径 A/B
-  自己实现 `UpdateSource`；可选模块列为后续候选（见
-  [ROADMAP 后续候选评估项](../../docs/ROADMAP.md#后续候选评估项090-之后)）。

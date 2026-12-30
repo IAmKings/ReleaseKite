@@ -68,8 +68,8 @@ skills/
 └── releasekite/
     ├── SKILL.md            # 触发条件 + 任务路由 + 硬约束 + 验证
     └── references/
-        ├── integration.md       # 依赖、初始化、Host、权限缺失诊断、R8
-        ├── api-usage.md         # 状态机、Manager API、Beta/灰度/强制/缓存、后台周期检查、权限日志
+        ├── integration.md       # 依赖、初始化、Host、Gitea/Gitee 可选源、权限缺失诊断、R8
+        ├── api-usage.md         # 状态机、Manager API、Beta/灰度/强制/缓存、后台周期检查、Gitee 源、权限日志
         ├── release-workflow.md  # 宿主 App 的 Actions 发布 + 资产/策略命名契约
         ├── maintainer.md        # 本仓库构建/测试/发版与仓库/CI 权限
         └── troubleshooting.md   # 接入、权限、下载、安装、发布排障
@@ -95,7 +95,7 @@ CI 也会执行同一校验。
 - skill 内 references 之间的链接用相对路径；
 - 不复制完整文档/测试数字；细节链接到 canonical docs，避免漂移；
 - 不把 secrets、keystore、token、本机绝对路径写进 skill；
-- 当前版本坐标是 `v0.11.1`（JitPack tag）/ `0.11.1`（artifact）；版本升级时同步 SKILL 与 references；
+- 当前版本坐标是 `v0.12.0`（JitPack tag）/ `0.12.0`（artifact）；版本升级时同步 SKILL 与 references；
 - fork 用户需把 GitHub URL/安装命令中的 `IAmKings` 替换为 fork owner；
 - `npx skills add` 按默认分支（main）发现本目录，保持 `skills/<name>/SKILL.md` 布局。
 

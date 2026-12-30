@@ -154,6 +154,19 @@ ReleaseKiteConfig(
    避免旧强制缓存继续生效（客户端对强制缓存有 24h 校验与下架清理，但不要依赖它）；
 5. 不要在不可清空数据的测试机做强制演练（必要时清应用数据/卸载重装恢复）。
 
+### 6.3 Gitee 可选源发布约束（0.12.0）
+
+- Gitee Release 的附件需通过 `attach_files` 接口单独上传（`samples/gitee-source/README.md`）；APK 与同名
+  `.sha256` 都作为 Release 附件上传，源码 `assets` archive 不参与 APK 选择；Gitee API 附件无 digest，
+  ReleaseKite 默认要求 `.sha256`，否则 `NoChecksum`；
+- Gitee `releases/latest` 可能返回 prerelease；客户端 Stable 会自动回退列表选择非预览版本，但仍建议不要把
+  beta 误标为正式版；
+- Gitee 附件下载 URL 位于 `gitee.com` 并重定向到 `foruda.gitee.com` 的签名地址；宿主需在
+  `downloadHostAllowlist` 同时允许两者（或使用自定义 `downloadScheduler` 处理私有 token）；
+- Gitee 附件 CDN 实测忽略 Range（返回 200 全量），不应依赖多分片/断点续传；ReleaseKite 会自动回退单流；
+- Gitee 匿名 API 实测约 60 次/小时/IP；受限于页大小，Gitee 源只取 Release 列表第一页（`perPage` 1..100）
+  与附件第一页最多 100 个。
+
 ## 7. CDN 缓存经验（实战）
 
 ZhiBox 发布过程中观测到的真实问题与处理方式：

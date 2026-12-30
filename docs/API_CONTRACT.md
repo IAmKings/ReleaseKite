@@ -12,6 +12,7 @@
 | `core/UpdateModels.kt` | `UpdateModels.kt` 的 `UpdateInfo` / `UpdateFailure` / `UpdateTrigger` / `UpdatePhase` / `UpdateUiState` |
 | `core/UpdateMeta.kt` | `UpdateModels.kt` 的 `UpdateMeta` / `UpdateMetaParser` |
 | `core/GitHubReleaseParser.kt` | `UpdateModels.kt` 的 `UpdateReleaseParser` / `plainTextFromMarkdown` |
+| `GiteeUpdateSource.kt`（可选模块） | Gitee API v5 Release/附件/`-update.json` 解析，非 ZhiBox 迁移 |
 | `core/UpdateSource.kt` | `UpdateApi.kt` |
 | `core/UpdateDownloader.kt` | `UpdateDownloader.kt` |
 | `core/UpdateStore.kt` | `UpdatePreferences.kt` 的 `UpdateStore`（接口） |
@@ -816,7 +817,7 @@ class GiteaUpdateSource(
 - 元数据：若 `metadataAssetSuffix != null` 且存在 `-update.json` 资产，源从 `downloadHostAllowlist` +
   base host 中的受信 HTTPS host 拉取并合并 `UpdateMetaParser`；仅 base host 附带 token；失败/坏 JSON
   回退默认 100%/非强制，不阻断更新；
-- 错误映射：404 → `NoRelease`；403/429 → `Http(code, rateLimited=429 或 X-RateLimit-Remaining=0)`；
+- 错误映射：404 → `NoRelease`；403/429 → `Http(code, rateLimited=true)`（Gitee 实测限额返回 403 且无 X-RateLimit 头）；
   其他非 2xx → `Http(code)`；超时/IO → `Timeout`/`Network`；JSON/字段非法 → `Parse`（含 Beta 列表中
   非 draft 候选的 `tag_name` 全部不可解析；部分可解析时取最高合法候选）；缺/多 APK → `IncompleteRelease`；
 - 资产下载不在此模块内：公共/预签名资产由 `ReleaseKiteConfig.downloadHostAllowlist` 走内置 Worker；
@@ -824,7 +825,50 @@ class GiteaUpdateSource(
 - 不实现 ETag/304 条件请求（后续可按需扩展）；`perPage` 仅取列表第一页（默认 10 条），需要更多候选时
   可提高 `perPage`。
 
-## 5. 构建/测试命令
+## 5. `releasekite-source-gitee`（可选，0.12.0，包 `io.github.releasekite.gitee`）
+
+纯 JVM 可选模块，`api(project(":releasekite-core"))`，不进入默认依赖图；用于 Gitee API v5。
+
+```kotlin
+class GiteeUpdateSource(
+    baseUrl: String,                              // HTTPS 站点根（如 https://gitee.com；误传 /api/v5 末尾会自动归一化）
+    config: ReleaseKiteConfig,                    // 复用 repository/apkAssetPattern/checksum/metadata/requireChecksum/userAgent/downloadHostAllowlist
+    tokenProvider: (() -> String?)? = null,        // 可选 Gitee access_token（私有仓库）；公开仓库无需
+    openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+    perPage: Int = 20,                            // releases 列表每页数量，1..100（只取第一页）
+) : UpdateSource
+```
+
+- 端点（API base = `{baseUrl}/api/v5/repos/{owner}/{repo}`）：
+  - Stable：先 `GET .../releases/latest`；若响应 `draft` 或 `prerelease`，回退
+    `GET .../releases?page=1&per_page={perPage}&direction=desc`，过滤 draft/prerelease 后取最高 SemVer；
+  - Beta：`GET .../releases?page=1&per_page={perPage}&direction=desc`，过滤 draft 后取最高 SemVer（含 prerelease）；
+    返回通道按选中 Release 的 `prerelease` 字段标为 `BETA`/`STABLE`（若最高为正式版则返回 STABLE）；
+  - 资产：`GET .../releases/{id}/attach_files?page=1&per_page=100`（仅第一页最多 100 个附件）；Release `assets` 中的
+    源码 archive 不参与 APK 选择；
+- 鉴权：公开仓库无需 token；`tokenProvider` 返回非空/非空白时作为 query `access_token` 附加到 API 及同 host
+  metadata URL（token 经 URL 编码）；`tokenProvider` 抛异常、返回空白或省略按无 token；重定向不保留初始 query
+  token、不落盘、不写日志、不进入 `UpdateInfo`；私有仓库的资产下载鉴权仍由宿主注入 `downloadScheduler`；
+- 解析：版本取 `tag_name`（去开头 `v`/`V`，必须可解析 SemVer）；`title` 取 `name`（空回退 tag）、`notes` 为 `body`
+  markdown→纯文本、`publishedAt` 取 `created_at`（回退 `published_at`）、`htmlUrl` 派生为
+  `{baseUrl}/{owner}/{repo}/releases/tag/{tag}`；`apkSizeBytes` 取附件 `size`（缺失 0）；
+- 资产：`apkAssetPattern` 必须恰好命中一个附件；`browser_download_url` 必须 `https://`；Gitee v5 附件无 digest，
+  但若未来响应含 `digest`（`sha256:<hex>`）则优先；否则回退附件名 `<apkName> + checksumAssetSuffix`；`requireChecksum=true`
+  且两者皆无 → `NoChecksum`；
+- 元数据：若 `metadataAssetSuffix != null` 且存在匹配附件，从受信 HTTPS host（base host、官方 `foruda.gitee.com` 与
+  `downloadHostAllowlist`）拉取并合并 `UpdateMetaParser`；仅 host == base host 时附加 token；失败/坏 JSON 回退
+  100%/非强制；`metadataAssetSuffix=null` 关闭；
+- 错误映射：404 → `NoRelease`；403/429 → `Http(code, rateLimited=true)`（Gitee 实测限额返回 403 且无 X-RateLimit 头）；其他非 2xx →
+  `Http(code)`；超时/IO → `Timeout`/`Network`；JSON/附件非法/全部 tag 不可解析 → `Parse`；缺/多 APK →
+  `IncompleteRelease`；
+- 传输边界：API/metadata 请求复用 core `SafeHttpClient` 的重定向/HTTPS/host 白名单/取消断连；Gitee 列表只取第一页，
+  匿名 API 实测限流约 60 次/小时；不实现 ETag/304；
+- 下载：Gitee 附件 URL 的初始 host 通常为 `gitee.com`，会重定向到 `foruda.gitee.com` 的签名地址；使用内置
+  `HttpUpdateDownloader` 时 `downloadHostAllowlist` 应包含 `gitee.com` 与 `foruda.gitee.com`（或按 §2.1 注入
+  `downloadScheduler`）。实测附件 CDN 对 Range 请求返回 200 全量、无 `Content-Range`，因此多分片/断点续传不可依赖，
+  下载器回退单流；私有资产下载不在此模块内。
+
+## 6. 构建/测试命令
 
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
@@ -832,14 +876,15 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ./gradlew :releasekite:testDebugUnitTest
 ./gradlew :releasekite-compose:testDebugUnitTest
 ./gradlew :releasekite-source-gitea:test
+./gradlew :releasekite-source-gitee:test
 ./gradlew :sample:assembleDebug
 # 发布门禁（CI 同款）
-./gradlew :releasekite:assembleRelease :releasekite-compose:assembleRelease :releasekite-source-gitea:jar :sample:assembleRelease
+./gradlew :releasekite:assembleRelease :releasekite-compose:assembleRelease :releasekite-source-gitea:jar :releasekite-source-gitee:jar :sample:assembleRelease
 ./gradlew :releasekite:lintRelease :releasekite-compose:lintRelease :sample:lintRelease
-./gradlew :releasekite-core:publishToMavenLocal :releasekite:publishToMavenLocal :releasekite-compose:publishToMavenLocal :releasekite-source-gitea:publishToMavenLocal
+./gradlew :releasekite-core:publishToMavenLocal :releasekite:publishToMavenLocal :releasekite-compose:publishToMavenLocal :releasekite-source-gitea:publishToMavenLocal :releasekite-source-gitee:publishToMavenLocal
 ```
 
-## 6. 文件所有权
+## 7. 文件所有权
 
 | owner | 写入范围 |
 |---|---|

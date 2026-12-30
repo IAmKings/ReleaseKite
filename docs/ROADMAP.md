@@ -1,13 +1,31 @@
 # ReleaseKite 路线图与发布计划
 
 > 本文件是最新已发布版本（0.11.1）与历史版本（0.11.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.11.1（权限诊断与 README 精简，已发布）**；最近更新：2026-12-30
+> 最新发布：**0.11.1（权限诊断与 README 精简，已发布）**；当前发布：**0.12.0（Gitee 可选源模块，发布收尾中）**；最近更新：2026-12-30
 >
 > **当前状态（2026-12-30）**：**0.11.1 已发布**（`VERSION_NAME=0.11.1`、tag `v0.11.1` → `194ff14`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.11.1）；完整本地发布门禁通过（435 例），
-> CI `52673689746` / Docs `52673689618` / Packages `52673695091` 均 success（attempt 1）；GitHub Packages
-> 8 个 0.11.1 制品回读 200；JitPack 状态 `ok`（commit `194ff14`，四模块），12 个制品回读 200；文档站显示
-> 「当前版本 v0.11.1」。0.11.0 发布记录保留在下方。
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.11.1）；0.12.0 Gitee 可选源模块、五模块发布接线、
+> 文档与测试已完成，版本/CHANGELOG/文档坐标已切 0.12.0；完整本地发布门禁通过（五模块 452 例），待 tag `v0.12.0`、
+> GitHub Release 与制品验证；详见下方「0.12.0 Gitee 可选源模块（发布收尾中）」。0.11.1 发布记录保留在下方。
+
+## 0.12.0 Gitee 可选源模块（发布收尾中）
+
+**状态：`releasekite-source-gitee` 实现、五模块接线、公开 Gitee API/附件实测、17 例 Mock 测试与文档已完成；模块级在线 E2E 因匿名 API 限额未完成并如实记录；版本/CHANGELOG/文档坐标已切 0.12.0，完整本地发布门禁通过（452 例），待 tag `v0.12.0`、GitHub Release 与制品验证。**
+
+- 新模块：纯 JVM 可选模块 `releasekite-source-gitee`（不进入默认依赖图），`GiteeUpdateSource` 基于 Gitee API v5。
+- API 行为：Stable 先 `releases/latest`，若响应 prerelease/draft 则回退 `releases?page=1&per_page=N&direction=desc` 取最高非预览 SemVer；Beta 从 desc 列表过滤 draft 后取含 prerelease 最高 SemVer（Selected prerelease 标记决定 BETA/STABLE）；附件走 `releases/{id}/attach_files?page=1&per_page=100`（仅第一页最多 100 个）。
+- 校验与元数据：Gitee API 无 digest，优先未来可选 `digest`，否则回退同前缀 `.sha256` 附件（`requireChecksum` 默认 true → 无校验值为 `NoChecksum`）；`-update.json` 仅从受信 host（base host/官方 `foruda.gitee.com`/`downloadHostAllowlist`）拉取并合并，失败回退 100%/非强制。
+- 鉴权与安全：公开仓库匿名；私有可选 `tokenProvider` 以 query `access_token=<urlencoded>` 仅附加到 API 与同 host metadata，重定向不保留，不落盘/日志/进入 `UpdateInfo`；provider 异常/空白/缺省按无 token；私有资产下载仍由宿主 `downloadScheduler` 负责。API/metadata 复用 `SafeHttpClient`（重定向/HTTPS/host 白名单/取消断连）。
+- Gitee 特性适配：403/429 统一映射限流 `Http(code, rateLimited=true)`（实测匿名限额 403 无 `X-RateLimit` 头）；404→`NoRelease`；无 ETag/304；公开 API 实测匿名限流约 60 次/小时；附件 CDN 跳到 `foruda.gitee.com` 签名地址，内置下载需 `downloadHostAllowlist` 包含 `gitee.com` 与 `foruda.gitee.com`；实测 Range 返回 200 全量，多分片/断点续传自动回退单流。
+- 发布/文档/测试：JitPack 根 `install`、GitHub Packages workflow、CI、consumer smoke、publish workflow 测试扩展为五模块；新增 `samples/gitee-source/README.md` 与 README/INTEGRATION §2.3/API_CONTRACT §5/ARCHITECTURE/SECURITY/TESTING/skills 同步；`GiteeUpdateSourceTest` 17 例，总计 **452 例**（core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 17）。
+- 验证：公开 Gitee 仓库裸 API/附件/匿名下载实测记录见 `docs/TESTING.md` §4.3.2；模块级在线 E2E 因匿名 API 限额（403）未完成，私有仓库 token 实测需宿主凭据，均作为 ROADMAP 可选验证项，不阻塞公开实现与 17 例契约测试。
+- [x] `releasekite-source-gitee` 实现与 17 例 Mock HTTPS 测试
+- [x] 五模块构建/发布/CI/consumer smoke 接入
+- [x] README/INTEGRATION/API/ARCHITECTURE/SECURITY/TESTING/skills/CHANGELOG 同步
+- [x] 公开 Gitee API/附件/下载链路实测
+- [x] 0.12.0 完整本地发布门禁（五模块 452 例、sample Debug/Release、三模块 Release + Gitea/Gitee JAR、lint Debug+Release、五模块 publishToMavenLocal、consumer smoke、5 个 Python/工具校验）通过
+- [ ] tag `v0.12.0`、GitHub Release 与制品验证
+
 
 ## 0.11.1 权限诊断与 README 精简（已发布）
 
@@ -187,7 +205,7 @@
 |---|---|---|---|
 | 自定义源接入示例、校验工具、skill 同步 | P1 | **已完成（2026-12-30）** | 新增 `samples/custom-source/`（公共/预签名源示例、鉴权源指引、示例 JSON）与 `scripts/validate-custom-source.py`（manifest/APK/update.json 校验）；同步 `skills/releasekite/references/integration.md`；不改变库 API/版本 |
 | Gitea 可选源模块 `releasekite-source-gitea` | P1（自托管/国内替代优先） | **已交付（0.10.0）** | 独立可选模块 `GiteaUpdateSource`：可配置 base URL、owner/repo、token；复用 0.9.0 host allowlist/鉴权下载能力；不进入默认 core；见 0.10.0 章节 |
-| Gitee 可选源模块 `releasekite-source-gitee` | P2（视国内用户需求） | 待 API/鉴权验证后立项 | Gitee Release API/字段/限流/资产 URL 与 GitHub 不同，不能直接复用 GitHub parser；独立可选模块，先验证公开/私有仓库与 token 流程 |
+| Gitee 可选源模块 `releasekite-source-gitee` | P2（视国内用户需求） | **已交付（0.12.0，公开匿名；私有 token 可选验证）** | 独立可选模块 `GiteeUpdateSource`（Gitee API v5）：公开 Release/附件匿名；latest prerelease 回退、Beta desc 最高 SemVer、`attach_files`、无 digest 回退 `.sha256`、可选 query `access_token`；附件 CDN `foruda.gitee.com` 需加入下载 allowlist，Range 不保证 |
 | Play In-App Updates 可选适配器 | P1（若服务 Google Play）；当前侧载定位为边界 | 待立项 | 独立可选模块/适配器（Play Core 不进入 core）；当前仍按 SECURITY 指引由宿主接入 Play 流程或注入 `UpdateInstaller` |
 | 后台周期检查/推送触发 | P2 | 候选 | 当前只有冷启动 `onAppEntered()` 节流检查与手动 `checkNow()`；需设计周期 Worker、通知与省电策略 |
 | 跨任务自动重试/退避 | P2 | 候选 | 单次任务内有线路重试与镜像回退；跨任务失败目前需用户手动重试；需避免与暂停/网络策略冲突 |

@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-30
+
+### Added
+
+- 新增独立纯 JVM 可选模块 `releasekite-source-gitee`：`GiteeUpdateSource` 基于 Gitee API v5，不进入默认依赖图。
+  - Stable：`releases/latest`；若返回 prerelease/draft（Gitee 实测 latest 可能为 prerelease）则回退 `releases?page=1&per_page=N&direction=desc` 取最高非预览 SemVer；Beta：从 desc 列表过滤 draft 取含 prerelease 最高 SemVer（返回通道按选中 Release 的 `prerelease` 标记）；
+  - 附件：`releases/{id}/attach_files?page=1&per_page=100`（仅第一页最多 100 个）；Gitee API 无 digest，未来可选 `digest` 优先、否则回退同名 `.sha256` 附件；`requireChecksum=true` 无校验值→`NoChecksum`；`-update.json` 合并/受信 host/失败回退；
+  - 鉴权：公开仓库匿名；私有可选 `tokenProvider` 作为 query `access_token` 仅附加到 API 与同 host metadata，重定向不保留、不落盘/不日志/不进入 `UpdateInfo`，异常/空白/缺省按无 token；私有资产下载仍由宿主 `downloadScheduler`；
+  - 传输与限制：复用 `SafeHttpClient`（重定向/HTTPS/host 白名单/取消断连）；404→`NoRelease`，403/429→`Http(rateLimited)`，超时/IO→`Timeout`/`Network`，坏 JSON/附件/全非法 tag→`Parse`；无 ETag/304；Gitee 附件 CDN 跳到 `foruda.gitee.com`、需 `downloadHostAllowlist` 包含 `gitee.com`+`foruda.gitee.com`，Range 返回 200 全量，下载器回退单流。
+- 五模块构建/发布：JitPack 根 `install`、`gradle/publishing.gradle.kts`、GitHub Packages workflow、CI、consumer smoke、`test-publish-workflow.py` 与文档/示例（新增 `samples/gitee-source/README.md`）加入 `releasekite-source-gitee`；测试新增 17 例，总数 452（core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 17）。
+
 ## [0.11.1] - 2026-12-30
 
 ### Changed

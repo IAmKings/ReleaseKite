@@ -17,23 +17,23 @@
 </p>
 
 ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装」这一整套流程封装成可复用库。
-默认以公开 GitHub Release 为版本源，不需要自建更新服务；也支持自定义 `UpdateSource`（含 Gitea 可选模块）。
+默认以公开 GitHub Release 为版本源，不需要自建更新服务；也支持自定义 `UpdateSource`（含 Gitea / Gitee 可选模块）。
 它源自 [ZhiBox](https://github.com/IAmKings/ZhiBox) 的更新模块（MIT），拆成纯 JVM、Android、Compose 三层，可按需使用。
 
 ## 为什么用它
 
-- **零后端**：默认公开 GitHub Release 即版本源；0.5.0 起可注入自定义 `UpdateSource` 或覆盖 `releasesApiBase`，0.9.0 起支持自定义 HTTPS 下载 host，0.10.0 起提供独立 Gitea 可选源。
+- **零后端**：默认公开 GitHub Release 即版本源；0.5.0 起可注入自定义 `UpdateSource` 或覆盖 `releasesApiBase`，0.9.0 起支持自定义 HTTPS 下载 host，0.10.0 起提供独立 Gitea 可选源，0.12.0 新增 Gitee 可选源。
 - **安全闭环**：HTTPS + host 白名单 → SHA-256 → 包名/versionCode/签名校验 → 系统安装器，不做静默安装。
 - **后台与弱网**：WorkManager 唯一任务、通知、跨进程 `.part` 续传、可选多分片下载、速度/ETA 观测、镜像/线路回退；0.11.0 起可选后台周期检查。
 - **策略完整**：Beta 通道、灰度分桶、强制更新、缓存/节流与失败逃生阈值。
 - **权限缺失可诊断**：通知、安装、网络或前台服务权限缺失时不会让宿主崩溃，会降级执行并在 `ReleaseKite` 日志 tag 下给出可定位警告。
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可只用 Android 适配层或纯 JVM core 自绘 UI。
 
-## 最新更新（0.11.1）
+## 最新更新（0.12.0）
 
-- 精简 README：移除 0.5.0–0.11.0 历史更新正文，完整历史见 [CHANGELOG](CHANGELOG.md)。
-- 补齐权限说明与诊断：新增权限清单/缺失行为表；缺少 `POST_NOTIFICATIONS`、`REQUEST_INSTALL_PACKAGES`、`ACCESS_NETWORK_STATE`、前台服务权限或网络失败时安全降级并输出 `ReleaseKite` 警告日志。
-- 明确更新策略与发布约定：Beta 标记、`-update.json` 灰度/强制、灰度分桶、强制失败逃生阈值、缓存节流，以及 tag/Release 资产命名约束。测试总数 435 例。
+- **Gitee 可选源模块**：新增纯 JVM 可选模块 `releasekite-source-gitee`（`GiteeUpdateSource`，Gitee API v5）；公开仓库匿名读取 Release/附件，私有仓库可选 `access_token`（query，不落盘/日志）；`latest` 返回 prerelease 时 Stable 回退列表取最高非预览 SemVer，Beta 按 `direction=desc` 列表取含 prerelease 最高 SemVer；附件走 `attach_files`（无 digest，回退同名 `.sha256` 附件）；支持 `-update.json` 与 403/429 限流映射。Gitee 附件 CDN 不保证 Range，多分片/续传自动回退单流。
+- **五模块发布**：JitPack、GitHub Packages、CI、consumer smoke 与文档/示例加入 `releasekite-source-gitee`；公开 Gitee API/附件实测与私有 token 边界见 [TESTING](docs/TESTING.md)。
+- **测试**：新增 `GiteeUpdateSourceTest` 17 例；总数 **452 例**（core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 17）。
 
 ## 5 分钟接入
 
@@ -48,7 +48,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.0")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -137,7 +137,7 @@ ReleaseKiteSettingsSection(manager = manager)  // 自动检查 / Beta / 线路�
 - Stable（默认）：请求 `releases/latest`；客户端防御性拒绝 `draft`/`prerelease` 的返回（`NoRelease`）。
 - Beta：请求 `releases?per_page=10`（**只取第一页**，默认 10 条），过滤 draft 后按 SemVer 取最高版本（包含 prerelease；`1.2.3-beta.1 < 1.2.3-rc.1 < 1.2.3`），返回通道按 Release 的 `prerelease` 字段标为 `BETA`/`STABLE`。
 - Beta 通道可收到更高的正式版；普通稳定版必须保持 `prerelease=false`。开启 Beta 的官方客户端入口是 `ReleaseKiteConfig.betaChannelEnabled` + 设置区开关（`setChannel(BETA)`）；`betaChannelEnabled=false` 时切换会被忽略。
-- Gitea 可选源遵循相同语义：Stable 拒绝 draft/prerelease；Beta 忽略 draft 并取含 prerelease 的最高 SemVer。
+- Gitea/Gitee 可选源遵循相同语义：Stable 拒绝 draft/prerelease；Beta 忽略 draft 并取含 prerelease 的最高 SemVer（Gitee `latest` 可能返回 prerelease，Stable 会回退列表选择非预览版）。
 
 ### 灰度分桶（`rolloutPercent`）
 
@@ -169,6 +169,7 @@ ReleaseKiteSettingsSection(manager = manager)  // 自动检查 / Beta / 线路�
 | `releasekite` | WorkManager 下载、安装、通知、存储 | 自绘 UI，只要 Android 适配 |
 | `releasekite-core` | 版本/策略/灰度/状态机/下载器 | 纯 JVM 或自建平台适配 |
 | `releasekite-source-gitea` | 可选 Gitea Release 发现源（纯 JVM，0.10.0） | 使用自托管/公共 Gitea 作为版本源 |
+| `releasekite-source-gitee` | 可选 Gitee Release 发现源（纯 JVM，0.12.0） | 使用 Gitee API v5 作为版本源（公开仓库匿名，私有可选 token） |
 
 ## 发布一个更新
 
@@ -183,6 +184,10 @@ myapp-1.2.3-<sha7>-update.json        # 可选：rolloutPercent / minSupportedVe
 tag 为 `v<versionName>`，`versionCode` 递增，签名证书与已安装应用一致；Beta 必须标 `prerelease`。
 发布模板、灰度/强制操作、失败逃生和发布后自检见 [发布与资产](docs/RELEASE_PIPELINE.md)。
 
+使用 Gitee 可选源时，APK、同名 `.sha256` 与 `-update.json` 需作为 **Gitee Release 附件**上传（源码 archive 不参与，
+API 不返回 digest）；内置下载需在 `downloadHostAllowlist` 同时允许 `gitee.com` 与 `foruda.gitee.com`，
+且其附件 CDN 不保证 Range（建议 `downloadSegments=1`）。详见 [Gitee 源示例](samples/gitee-source/README.md)。
+
 ## 文档
 
 | 文档 | 内容 |
@@ -194,8 +199,9 @@ tag 为 `v<versionName>`，`versionCode` 递增，签名证书与已安装应用
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
 | [路线图](docs/ROADMAP.md) | 版本发布记录、后续候选评估与历史归档 |
-| [CHANGELOG](CHANGELOG.md) | 0.5.0–0.11.1 完整变更历史 |
+| [CHANGELOG](CHANGELOG.md) | 0.5.0–0.12.0 完整变更历史 |
 | [Gitea 源示例](samples/gitea-source/README.md) | Gitea 可选源模块接入示例与鉴权边界 |
+| [Gitee 源示例](samples/gitee-source/README.md) | Gitee API v5 可选源接入、附件/token/Range 限制示例 |
 | [自定义源示例](samples/custom-source/README.md) | 公共/私有更新源接入示例、校验工具与安全边界 |
 | [从 ZhiBox 迁移](docs/MIGRATION_ZHIBOX.md) | 行为对照与迁移不变量 |
 
@@ -204,12 +210,12 @@ tag 为 `v<versionName>`，`versionCode` 递增，签名证书与已安装应用
 需要 JDK 21 和 Android SDK（compileSdk 36）：
 
 ```bash
-# 四个模块单测
-./gradlew :releasekite-core:test :releasekite:testDebugUnitTest :releasekite-compose:testDebugUnitTest :releasekite-source-gitea:test
+# 五个模块单测
+./gradlew :releasekite-core:test :releasekite:testDebugUnitTest :releasekite-compose:testDebugUnitTest :releasekite-source-gitea:test :releasekite-source-gitee:test
 
 # Debug 示例 + Release 门禁 + lint
 ./gradlew :sample:assembleDebug
-./gradlew :releasekite:assembleRelease :releasekite-compose:assembleRelease :releasekite-source-gitea:jar :sample:assembleRelease
+./gradlew :releasekite:assembleRelease :releasekite-compose:assembleRelease :releasekite-source-gitea:jar :releasekite-source-gitee:jar :sample:assembleRelease
 ./gradlew :releasekite:lintDebug :releasekite-compose:lintDebug :sample:lintDebug \
           :releasekite:lintRelease :releasekite-compose:lintRelease :sample:lintRelease
 ```
@@ -237,7 +243,7 @@ Methods and policies are documented in the [documentation site](https://iamkings
 [integration guide](docs/INTEGRATION.md) and [release pipeline](docs/RELEASE_PIPELINE.md).
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.0")
 ```
 
 ## License

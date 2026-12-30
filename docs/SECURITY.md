@@ -37,6 +37,11 @@
   - 0.10.0 可选模块 `releasekite-source-gitea` 的 `GiteaUpdateSource` 使用 `Authorization: token <token>` 访问
     Gitea API 与受信 metadata host，token 同样仅首跳发送、重定向剥离、不落盘/日志；资产下载仍按
     `downloadHostAllowlist` 或自定义 `downloadScheduler` 执行；
+  - 0.12.0 可选模块 `releasekite-source-gitee` 的 `GiteeUpdateSource`：公开仓库 API/附件匿名可访问（实测限流约
+    60 次/小时）；私有仓库可选 `tokenProvider` 以 query `access_token=<urlencoded>` 发送到 API 与同 host metadata，
+    重定向不保留、不落盘/不日志/不写入 UpdateInfo；私有资产下载仍由宿主 `downloadScheduler` 负责；Gitee 附件 CDN
+    跳转到官方 `foruda.gitee.com` 签名地址，内置下载需显式将 `gitee.com`/`foruda.gitee.com` 加入
+    `downloadHostAllowlist`，CDN 不保证 Range；
 - **镜像威胁模型（默认 GitHub 模式）**：镜像前缀（如 `https://ghproxy.net/`）由宿主配置，镜像 host
   从前缀解析并校验；镜像只处理公开 Release 资产（URL 必须包含本仓库资产路径），镜像不能用于私有仓库；
   镜像被投毒时：API 提供 digest 的资产会被整文件 SHA-256 拒绝；若 Release 只有 `.sha256` 资产且
@@ -105,7 +110,8 @@
 - 不做遥测、不上报安装 ID/设备信息/使用统计；
 - 默认 GitHub 模式网络请求只有：GitHub API 查询、Release 资产下载（含镜像）；对 GitHub 暴露的信息与普通浏览器
   访问相同（IP、User-Agent）；
-- 0.9.0 自定义源模式网络请求发往宿主配置的 `UpdateSource`/白名单资产 host；自定义源与本库均不引入遥测，
+- 0.9.0 自定义源模式网络请求发往宿主配置的 `UpdateSource`/白名单资产 host（Gitea/Gitee 可选源分别访问其 API 与
+  受信资产 host；Gitee 匿名 API 有源站限流）；自定义源与本库均不引入遥测，
   自定义源的请求日志/隐私由宿主负责；库不持久化、不打印 `requestHeadersProvider` 返回的鉴权头；
 - `installId` 是本地随机 UUID，仅用于灰度分桶，永不离开设备；
 - 更新状态存于两个 SharedPreferences：`releasekite_update`（节流/缓存/线路健康/待安装记录，以及 0.8.0
@@ -116,7 +122,7 @@
   `allowBackup=false`；宿主如需备份请排除这两个文件（见 [`INTEGRATION.md`](INTEGRATION.md) §6.3）；
 - 通知只包含版本号与状态文案（「发现新版本」/「更新已下载」），不含敏感内容；0.11.0 周期检查通知
   点击只打开宿主 launcher，不携带安装标记/URL/凭据；
-- 0.11.0 后台周期检查由宿主显式启用（`ReleaseKite.schedulePeriodicCheck`），沿用同一 GitHub/Gitea/
+- 0.11.0 后台周期检查由宿主显式启用（`ReleaseKite.schedulePeriodicCheck`），沿用同一 GitHub/Gitea/Gitee/
   自定义 `UpdateSource` 与缓存策略；`autoCheckEnabled=false` 时跳过且不联网；默认仅非计量网络且电量不低
   （`unmeteredOnly=false` 可允许移动网络），不引入新的第三方 SDK/遥测/服务端；周期 Worker 无输入 Data，
   不接收 token，复用进程内全局 manager 与安全的 `SharedPrefsUpdateStore`。

@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.11.1 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.12.0 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -64,9 +64,14 @@
 
     ---
 
-    `releasekite-core`（纯 JVM）、`releasekite`（Android）、`releasekite-compose`（UI）、可选 `releasekite-source-gitea`（Gitea 源）按需引入。
+    `releasekite-core`（纯 JVM）、`releasekite`（Android）、`releasekite-compose`（UI）、可选 `releasekite-source-gitea`（Gitea 源）、`releasekite-source-gitee`（Gitee 源）按需引入。
 
 </div>
+
+## 0.12.0 亮点
+
+- 新增可选纯 JVM 模块 `releasekite-source-gitee`：`GiteeUpdateSource` 基于 Gitee API v5，公开仓库匿名、私有可选 `access_token`；Stable 对 prerelease 做列表回退，Beta 取最高 SemVer；附件走 `attach_files`、无 digest 回退 `.sha256`、支持 `-update.json`；限流映射 403/429；附件 CDN 不支持 Range 时自动单流回退。
+- 五模块发布接入 JitPack/GitHub Packages/CI/consumer smoke；测试总数 452 例（Gitee 17 例）。
 
 ## 0.11.1 亮点
 
@@ -170,7 +175,7 @@ repositories {
 }
 
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.11.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.0")
 ```
 
 ```kotlin
@@ -201,6 +206,7 @@ Box(Modifier.fillMaxSize()) {
 | `releasekite` | WorkManager 下载、安装、通知、存储 | 只要 Android 适配，UI 自绘 |
 | `releasekite-core` | 版本/策略/灰度/状态机/下载器 | 纯 JVM 或自建平台适配 |
 | `releasekite-source-gitea` | Gitea API v1 Release 发现源（可选，纯 JVM） | 使用 Gitea 作为版本源 |
+| `releasekite-source-gitee` | Gitee API v5 Release 发现源（可选，纯 JVM） | 使用 Gitee 作为版本源 |
 
 ## 发布侧
 

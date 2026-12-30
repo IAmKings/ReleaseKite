@@ -14,6 +14,7 @@ MODULES = {
     "releasekite": "aar",
     "releasekite-compose": "aar",
     "releasekite-source-gitea": "jar",
+    "releasekite-source-gitee": "jar",
 }
 
 
@@ -72,7 +73,7 @@ sys.exit(json.loads((p / "state.json").read_text())["gradle_exit"])
         result, tasks = self.run_workflow({"releasekite-core-0.1.0.pom": "200", "releasekite-core-0.1.0.jar": "200"})
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual(
-            [f":{m}:publishReleasePublicationToGitHubPackagesRepository" for m in ("releasekite", "releasekite-compose", "releasekite-source-gitea")],
+            [f":{m}:publishReleasePublicationToGitHubPackagesRepository" for m in ("releasekite", "releasekite-compose", "releasekite-source-gitea", "releasekite-source-gitee")],
             tasks,
         )
 
@@ -102,7 +103,7 @@ sys.exit(json.loads((p / "state.json").read_text())["gradle_exit"])
         result, tasks = self.run_workflow(after={"releasekite-core-0.1.0.jar": "404"})
         self.assertNotEqual(0, result.returncode)
         self.assertIn("Published artifact unavailable", result.stdout)
-        self.assertEqual(4, len(tasks))
+        self.assertEqual(len(MODULES), len(tasks))
 
     def test_gradle_failure_is_propagated(self):
         result, _ = self.run_workflow(gradle_exit=17)

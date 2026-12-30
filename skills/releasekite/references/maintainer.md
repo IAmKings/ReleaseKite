@@ -10,6 +10,7 @@ releasekite-core/     纯 JVM：版本/策略/灰度/状态机/下载器
 releasekite/          Android 适配：WorkManager/安装/通知/SharedPreferences
 releasekite-compose/  Compose UI：Host/弹窗/设置行/设置区
 releasekite-source-gitea/ 可选纯 JVM：Gitea API v1 Release 发现源
+releasekite-source-gitee/ 可选纯 JVM：Gitee API v5 Release/附件发现源
 sample/               可运行示例（metadata 默认关闭，避免演示 App 被强制锁死）
 samples/              宿主发布模板（release.yml / release-policy.json）
 docs/                 canonical 文档（API/接入/发布/安全/测试）
@@ -35,14 +36,14 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ## 3. 门禁命令
 
 ```bash
-# 四个模块单测（core/gitea 纯 JVM；android/compose Robolectric）
-./gradlew :releasekite-core:test :releasekite:testDebugUnitTest :releasekite-compose:testDebugUnitTest :releasekite-source-gitea:test
+# 五个模块单测（core/gitea/gitee 纯 JVM；android/compose Robolectric）
+./gradlew :releasekite-core:test :releasekite:testDebugUnitTest :releasekite-compose:testDebugUnitTest :releasekite-source-gitea:test :releasekite-source-gitee:test
 
 # Debug 示例
 ./gradlew :sample:assembleDebug
 
 # Release 门禁：库 AAR + sample R8/minify + resource shrink
-./gradlew :releasekite:assembleRelease :releasekite-compose:assembleRelease :releasekite-source-gitea:jar :sample:assembleRelease
+./gradlew :releasekite:assembleRelease :releasekite-compose:assembleRelease :releasekite-source-gitea:jar :releasekite-source-gitee:jar :sample:assembleRelease
 
 # lint（Debug + Release；error 级阻断）
 ./gradlew :releasekite:lintDebug :releasekite-compose:lintDebug :sample:lintDebug \
@@ -50,7 +51,8 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 
 # 发布到 Maven Local（坐标/产物）
 ./gradlew :releasekite-core:publishToMavenLocal :releasekite:publishToMavenLocal \
-          :releasekite-compose:publishToMavenLocal :releasekite-source-gitea:publishToMavenLocal
+          :releasekite-compose:publishToMavenLocal :releasekite-source-gitea:publishToMavenLocal \
+          :releasekite-source-gitee:publishToMavenLocal
 
 # 独立 consumer（mavenLocal AAR + R8）与发布元数据测试
 bash scripts/consumer-smoke.sh
@@ -87,25 +89,26 @@ python3 scripts/test-custom-source-tool.py
 ```bash
 # 本地/CI 验证
 ./gradlew :releasekite-core:publishToMavenLocal :releasekite:publishToMavenLocal \
-          :releasekite-compose:publishToMavenLocal :releasekite-source-gitea:publishToMavenLocal
+          :releasekite-compose:publishToMavenLocal :releasekite-source-gitea:publishToMavenLocal \
+          :releasekite-source-gitee:publishToMavenLocal
 ```
 
 ### JitPack
 
 1. `VERSION_NAME` 更新并提交；
-2. 打 tag：`git tag v0.11.1 && git push origin v0.11.1`；
+2. 打 tag：`git tag v0.12.0 && git push origin v0.12.0`；
 3. JitPack 首次请求 tag 时构建；坐标：
-   `com.github.IAmKings.ReleaseKite:<module>:v0.11.1`；
+   `com.github.IAmKings.ReleaseKite:<module>:v0.12.0`；
 4. 用独立 consumer 验证，不只看 JitPack 页面绿。
 
 ### GitHub Packages
 
 `.github/workflows/publish-github-packages.yml` 在 `workflow_dispatch` 或 Release published 时：
 
-- 用 `GITHUB_TOKEN`（`packages: write`）发布四个模块到
+- 用 `GITHUB_TOKEN`（`packages: write`）发布五个模块到
   `https://maven.pkg.github.com/IAmKings/ReleaseKite`；
 - 版本不可覆盖（409）；同版本已存在时跳过重发并验证制品；
-- 消费端需要 `read:packages` token，artifact 版本是 `0.11.1`（不带 `v`）。
+- 消费端需要 `read:packages` token，artifact 版本是 `0.12.0`（不带 `v`）。
 
 ### Maven Central
 
@@ -116,7 +119,7 @@ python3 scripts/test-custom-source-tool.py
 
 | workflow | 触发 | 作用 |
 |---|---|---|
-| `ci.yml` | push main/PR/manual | 单测、Debug/Release 构建、lint、publishToMavenLocal、consumer smoke、skill 校验 |
+| `ci.yml` | push main/PR/manual | 五模块单测、Debug/Release 构建、lint、publishToMavenLocal、consumer smoke、skill 校验 |
 | `pages.yml` | push docs/相关文件或 manual | 构建 MkDocs 文档站并部署 GitHub Pages；首次需仓库 Settings → Pages → Source = GitHub Actions |
 | `publish-github-packages.yml` | workflow_dispatch / release published | 发布库到 GitHub Packages，验证 POM/JAR/AAR 可下载 |
 
@@ -138,7 +141,7 @@ deprecation 警告不是失败，但升级 actions 时要重新跑门禁。
 - [ ] `VERSION_NAME`、tag、`build.gradle.kts` 的 versionName 一致；
 - [ ] 单测 + Debug/Release + lint + publish + consumer smoke 全绿；
 - [ ] `skills`/docs 链接校验通过；
-- [ ] JitPack tag 构建成功、module metadata 的 sibling 依赖正确；
+- [ ] JitPack tag 构建成功（五模块/15 制品）、module metadata 的 sibling 依赖正确；
 - [ ] GitHub Packages 制品 HTTP 200（若本次发布）；
 - [ ] 更新 Release notes/CHANGELOG；
 - [ ] 不修改历史 tag，不覆盖已发布 assets。

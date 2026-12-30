@@ -7,12 +7,12 @@
 
 ReleaseKite 是从 [ZhiBox](https://github.com/IAmKings/ZhiBox) 中抽取的可复用 Android
 应用内更新库：默认以 **GitHub Release 为版本源**，提供「检查 → 更新弹窗 → 下载 → 校验 →
-系统安装器」全链路，并支持后台下载、通知、Beta 通道、灰度分桶与强制更新；0.10.0 起提供可选纯 JVM 模块 `releasekite-source-gitea` 接入 Gitea API v1。
+系统安装器」全链路，并支持后台下载、通知、Beta 通道、灰度分桶与强制更新；0.10.0 起提供可选纯 JVM 模块 `releasekite-source-gitea` 接入 Gitea API v1，0.12.0 起提供 `releasekite-source-gitee` 接入 Gitee API v5。
 
 明确**不做**的事：
 
 - 不做增量更新（bsdiff）：APK v2/v3 签名覆盖整个文件，应用内无法用 release 私钥重新签名；
-- 不做服务端：默认版本信息直接来自公开仓库的 GitHub API 与 Release 资产（匿名访问）；可选 Gitea 源由宿主注入 `tokenProvider` 支持私有仓库；
+- 不做服务端：默认版本信息直接来自公开仓库的 GitHub API 与 Release 资产（匿名访问）；可选 Gitea/Gitee 源由宿主注入 `tokenProvider` 支持私有仓库（Gitee 用 query `access_token`）；
 - 默认 GitHub 源不做私有仓库鉴权；不做遥测、不做多 APK/ABI 选择；
 - 不替代应用商店更新通道（Play 分发场景见 [`SECURITY.md`](SECURITY.md) 的合规提醒）。
 
@@ -25,6 +25,7 @@ sample（:sample，io.github.releasekite.sample）
               └── releasekite-core（:releasekite-core，纯 JVM 领域层）
 
 releasekite-source-gitea（可选纯 JVM 模块，仅依赖 releasekite-core）
+releasekite-source-gitee（可选纯 JVM 模块，仅依赖 releasekite-core）
 ```
 
 | 模块 | 包 | 类型 | 职责 |
@@ -33,6 +34,7 @@ releasekite-source-gitea（可选纯 JVM 模块，仅依赖 releasekite-core）
 | `releasekite` | `io.github.releasekite` / `io.github.releasekite.internal` | Android Library | `ReleaseKite` 门面、WorkManager 调度、SharedPreferences 存储、通知、APK 校验、系统安装器、FileProvider |
 | `releasekite-compose` | `io.github.releasekite.compose` | Android Library（Compose） | 更新弹窗、更新行、设置区；双语资源；无业务逻辑 |
 | `releasekite-source-gitea` | `io.github.releasekite.gitea` | Kotlin/JVM（可选，无 Android 依赖） | 0.10.0 Gitea API v1 Release 发现源 `GiteaUpdateSource`；不进入默认依赖图 |
+| `releasekite-source-gitee` | `io.github.releasekite.gitee` | Kotlin/JVM（可选，无 Android 依赖） | 0.12.0 Gitee API v5 Release/附件发现源 `GiteeUpdateSource`；不进入默认依赖图 |
 | `sample` | `io.github.releasekite.sample` | Android App | 可运行示例 + fake 状态 UI 走查 |
 
 依赖是**单向**的：`core` 不依赖 `releasekite`/`compose`；`releasekite` 不依赖 Compose；
@@ -272,12 +274,12 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 341 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 358 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
    Host 生命周期/多分片下载/取消断连（含建连、响应头与源 body）/并发 Mock 服务端/单入口
    reducer/ETag 条件请求与 304 元数据刷新/ETag 仅首跳与缓存接受后提交/交付守卫与迟到 workId
    隔离/待安装恢复与安装器挂起窗口 token 复验/下载速度与 ETA 采样/自适应分片策略等），当前总计
-   **435**（core 233 / Android 82 / Compose 99 / Gitea 21）。
+   **452**（core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 17）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/
@@ -323,6 +325,7 @@ Activity（或根 Composable）
   `downloadHostAllowlist` 后可直接复用内置 Worker/下载器）。默认 `HttpUpdateDownloader` 保持
   GitHub release 资产路径/镜像白名单，不附带鉴权头；自定义源模式见 §14.3。GitHub 源支持 ETag/304 条件请求，
   `UpdateStore` 的 ETag 方法有默认实现，旧自定义存储无需改动即可编译。
+- **Gitee 可选源**：0.12.0 起独立模块 `releasekite-source-gitee` 提供 `GiteeUpdateSource`（Gitee API v5：Stable 对 latest prerelease 回退列表、Beta 按 desc 最高 SemVer、`attach_files` 无 digest 回退 `.sha256`；公开匿名/私有可选 query `access_token`；复用 `SafeHttpClient`）。
 - **后台周期检查**：0.11.0 起 `ReleaseKite.schedulePeriodicCheck(context, intervalMinutes, unmeteredOnly)`
   注册 WorkManager 周期任务，检查复用当前 `UpdateSource`/config/store；`cancelPeriodicCheck(context)`
   取消。后台检查不打断下载/安装，但在应用后台且非 busy 时同步可展示的 UI phase 与缓存（不发 UpdateEvent），使通知点击/回到前台立即生效；通知由 `AndroidUpdateNotifier` 的更新可用通知（ID 4204）负责。
@@ -348,6 +351,10 @@ Activity（或根 Composable）
   电量不低；实际触发受系统 Doze/厂商省电策略影响，不保证准确时刻，也不提供服务端实时推送；
   宿主须在 Application 调用 `initialize`，Worker 依赖主进程全局 manager（多进程宿主仍须遵守
   §6.2/§12 的主进程约束）。检查失败只记录尝试时间/日志，不发失败通知。
+- 可选 Gitee 源（`releasekite-source-gitee`）：公开仓库 API/附件匿名访问（实测限流约 60 次/小时，无 ETag/304）；
+  私有仓库可选 query `access_token`；Gitee 附件 CDN（`gitee.com` → `foruda.gitee.com`）当前不保证 Range，
+  多分片/断点续传自动回退单流；私有资产下载仍需宿主自定义 `downloadScheduler`；Gitee `latest` 可能返回
+  prerelease，Stable 由源内回退列表选择非预览版。
 - 默认 GitHub 源不内置私有仓库鉴权/企业内网 API 鉴权：可通过 `ReleaseKite.initialize(updateSource = ...)`
   注入自定义 `UpdateSource` 或覆盖 `releasesApiBase`（仅改变版本发现 API host）；0.9.0 起下载层支持
   显式 `downloadHostAllowlist` 的自定义 HTTPS 源（路径不限 GitHub release 布局、禁用内置镜像），或通过

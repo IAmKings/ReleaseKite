@@ -31,6 +31,11 @@ gh release download <tag> --repo <owner/repo> --pattern '*.sha256' --dir /tmp/ch
 | `NoChecksum` | 既无 Release API digest 也无 `.sha256`，且 `requireChecksum=true` | 上传 `.sha256` 作为回退，或放宽 `requireChecksum`（不推荐） |
 | `RolloutPending` | 灰度未命中（正常状态，不是错误） | 0%/100% 边界验收；中间比例无法从 UI 看分桶值 |
 | 明明有更新但不提示 | 当前版本不低、Beta 关闭、灰度未命中、24h 节流、dismissed | 对照 phase/触发方式；手动检查；确认 semver/versionCode |
+| Gitee `Http 403/429 rateLimited` | Gitee 匿名 API 约 60 次/小时限流（实测 403 无 X-RateLimit 头）或 token 失效 | 降低检查频率/等待恢复；私有仓库检查 `tokenProvider`；不要把 403 当成仓库无 Release |
+| Gitee `NoChecksum` | Gitee API 附件没有 digest，且未上传同名 `.sha256` 附件 | 上传 `<apkName>.sha256` 附件，或明确将 `requireChecksum=false`（不推荐） |
+| Gitee `IncompleteRelease` | `attach_files` 中 APK 0 个/多个，或误匹配源码 archive | 收紧 `apkAssetPattern`，确保只有一个符合的 Release 附件；源码 archive `.zip/.tar.gz` 不参与 |
+| Gitee 下载跳转被拒绝 | `foruda.gitee.com` 未加入 `downloadHostAllowlist` | 同时允许 `gitee.com` 和 `foruda.gitee.com`；私有资产用自定义 `downloadScheduler` |
+| Gitee 多分片/续传无效 | Gitee 附件 CDN 忽略 Range，返回 200 全量 | 使用 `downloadSegments=1`（默认）并接受单流回退；不要依赖断点续传 |
 
 ### 2.1 权限/日志诊断（0.11.1）
 

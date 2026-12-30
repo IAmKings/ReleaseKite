@@ -32,7 +32,7 @@ tasks.withType<Test>().configureEach {
 }
 
 // JitPack 默认执行 `./gradlew install`；maven-publish 只注册 publishToMavenLocal。
-// 根 install 聚合四个发布模块，保证 JitPack 能拿到 AAR/JAR 与 POM。
+// 根 install 聚合五个发布模块，保证 JitPack 能拿到 AAR/JAR 与 POM。
 tasks.register("install") {
     group = "publishing"
     description = "JitPack entrypoint: publish all library modules to the local Maven repository."
@@ -41,5 +41,6 @@ tasks.register("install") {
         ":releasekite:publishToMavenLocal",
         ":releasekite-compose:publishToMavenLocal",
         ":releasekite-source-gitea:publishToMavenLocal",
+        ":releasekite-source-gitee:publishToMavenLocal",
     )
 }

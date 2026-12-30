@@ -157,3 +157,31 @@ ReleaseKite.cancelPeriodicCheck(context)
 - 缺失权限不崩溃：通知静默跳过（下载/安装继续）；安装权限缺失进入 `NeedInstallPermission`；`ACCESS_NETWORK_STATE` 缺失按计量网络保守降级；FGS 失败降级无 FGS 下载；`INTERNET`/网络失败转为失败态。
 - 统一查看 `ReleaseKite` 日志：`adb logcat -s ReleaseKite`；缺少 `POST_NOTIFICATIONS`、`REQUEST_INSTALL_PACKAGES`、`ACCESS_NETWORK_STATE`、`FOREGROUND_SERVICE`/`FOREGROUND_SERVICE_DATA_SYNC`、`INTERNET` 或通知关闭/发送失败均会输出含权限或原因的可定位警告。
 - 完整权限表与更新策略摘要见 [README](https://github.com/IAmKings/ReleaseKite/blob/main/README.md)「权限清单与诊断」「更新策略与发布约定」。
+
+
+## 11. Gitee 可选源（0.12.0）
+
+```kotlin
+val config = ReleaseKiteConfig(
+    repository = "owner/repo",
+    apkAssetPattern = Regex(""".*-release-signed\.apk$"""),
+    metadataAssetSuffix = "-update.json",
+    downloadHostAllowlist = setOf("gitee.com", "foruda.gitee.com"),
+)
+ReleaseKite.initialize(
+    context = this,
+    config = config,
+    updateSource = GiteeUpdateSource(
+        baseUrl = "https://gitee.com",
+        config = config,
+        tokenProvider = { null }, // 公开仓库可省略；私有仓库返回 access_token
+        perPage = 20, // 1..100，仅取列表第一页
+    ),
+)
+```
+
+- **公开仓库无需 token**（实测匿名 API 限流约 60 次/小时）；私有仓库可选 `tokenProvider`，token 作为 query `access_token` 只发给 API 与同 host metadata，异常/空白/未提供按无 token，不落盘/日志/UpdateInfo，重定向不保留；私有资产下载仍需自定义 `downloadScheduler`。
+- Stable 先请求 `releases/latest`；若返回 prerelease/draft（Gitee latest 可能返回 prerelease），回退 `releases?page=1&per_page=N&direction=desc` 取最高非预览 SemVer；Beta 从该 desc 列表过滤 draft 后取含 prerelease 最高 SemVer（按选中 Release `prerelease` 标 BETA/STABLE）。
+- 附件走 `releases/{id}/attach_files?page=1&per_page=100`（仅第一页最多 100 个，源码 archive 不参与）；Gitee API 附件**无 digest**，回退同名 `.sha256` 附件，`requireChecksum=true` 且无校验值 → `NoChecksum`；`-update.json` 来自受信 host，失败回退 100%/非强制。
+- 错误：404→`NoRelease`；403/429→`Http(rateLimited=429 或 X-Remaining: 0)`；超时/IO→`Timeout`/`Network`；坏 JSON/附件/全部 tag 不可解析→`Parse`；缺/多 APK→`IncompleteRelease`。无 ETag/304。
+- Gitee 附件 URL 通常 `gitee.com` → 302 `foruda.gitee.com` 签名地址；内置下载 `downloadHostAllowlist` 必须同时包含两者。附件 CDN 当前不保证 Range（实测返回 200 全量），多分片/断点续传自动回退单流，不要依赖分段续传。
