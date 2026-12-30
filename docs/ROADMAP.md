@@ -9,11 +9,11 @@
 > （attempt 1）；GitHub Packages 10 个 0.12.0 制品回读 200；JitPack 状态 `ok`（commit `6ea017f`，五模块），
 > 15 个制品回读 200；文档站显示「当前版本 v0.12.0」。
 > **0.12.1 审查修复**：已完成共享 helper 重构、文档修正、Gitee 4 例新测；完整本地发布门禁通过（456 例），
-> 待二次审查、tag `v0.12.1`、GitHub Release 与制品验证；详见下方「0.12.1 审查修复（发布收尾中）」。
+> 第二轮双轴审查通过（Standards 无硬性违规/无阻塞；Spec 复核通过）；待 tag `v0.12.1`、GitHub Release 与制品验证；详见下方「0.12.1 审查修复（发布收尾中）」。
 
 ## 0.12.1 审查修复（发布收尾中）
 
-**状态：0.12.1 审查修复已完成，完整本地发布门禁通过（五模块 456 例：core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 21）；版本/CHANGELOG/文档坐标已切 0.12.1；待二次代码审查、tag `v0.12.1`、GitHub Release 与制品验证。**
+**状态：0.12.1 审查修复已完成，完整本地发布门禁通过（五模块 456 例：core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 21）；版本/CHANGELOG/文档坐标已切 0.12.1；第二轮双轴审查通过（Standards 无硬性违规/无阻塞；Spec 复核通过，文档阻塞项已由 d14ab56 修复）；待 tag `v0.12.1`、GitHub Release 与制品验证。**
 
 - 共享实现：core 新增 `internal/ReleaseSourceSupport.kt`，提供 `ReleaseSourceJson`、`ReleaseAssetSelector`、`ReleaseHttpReader` 与 `applyTrustedReleaseMetadata`；`GiteaUpdateSource` 与 `GiteeUpdateSource` 改用共享 helper，消除 JSON/资产选择/读取/元数据合并重复。
 - 文档修正：`docs/API_CONTRACT.md` §4 Gitea 错误映射恢复为 `rateLimited=429 或 X-RateLimit-Remaining=0`；`skills/releasekite/references/api-usage.md` Gitee 改为 403/429 统一 `rateLimited=true`；ARCHITECTURE/skills/SafeHttpClient 残留“仅 Gitea”文案同步 Gitea/Gitee。
@@ -23,7 +23,7 @@
 - [x] Gitee 4 例新测与测试计数更新
 - [x] 版本/CHANGELOG/文档坐标切 0.12.1
 - [x] 0.12.1 完整本地发布门禁（456 例、五模块、lint、publishToMavenLocal、consumer smoke、脚本校验）通过
-- [ ] 0.12.1 二次审查通过
+- [x] 0.12.1 第二轮双轴审查通过（Standards 无硬性违规/无阻塞；Spec 复核通过）
 - [ ] tag `v0.12.1`、GitHub Release 与制品验证
 
 
