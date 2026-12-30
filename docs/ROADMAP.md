@@ -1,19 +1,18 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新已发布版本（0.12.0）与历史版本（0.11.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.12.0（Gitee 可选源模块，已发布）**；当前发布：**0.12.1（审查修复，发布收尾中）**；最近更新：2026-12-30
+> 本文件是最新已发布版本（0.12.1）与历史版本（0.12.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 最新发布：**0.12.1（审查修复，已发布）**；最近更新：2026-12-30
 >
-> **当前状态（2026-12-30）**：**0.12.0 已发布**（`VERSION_NAME=0.12.0`、tag `v0.12.0` → `6ea017f`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.12.0）；完整本地发布门禁通过（452 例），
-> 独立审查无阻塞且 3 项非阻塞问题已闭环；CI `52718027684` / Docs `52718027760` / Packages `52718037733` 均 success
-> （attempt 1）；GitHub Packages 10 个 0.12.0 制品回读 200；JitPack 状态 `ok`（commit `6ea017f`，五模块），
-> 15 个制品回读 200；文档站显示「当前版本 v0.12.0」。
-> **0.12.1 审查修复**：已完成共享 helper 重构、文档修正、Gitee 4 例新测；完整本地发布门禁通过（456 例），
-> 第二轮双轴审查通过（Standards 无硬性违规/无阻塞；Spec 复核通过）；待 tag `v0.12.1`、GitHub Release 与制品验证；详见下方「0.12.1 审查修复（发布收尾中）」。
+> **当前状态（2026-12-30）**：**0.12.1 已发布**（`VERSION_NAME=0.12.1`、tag `v0.12.1` → `79e28fa`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.12.1）；完整本地发布门禁通过（456 例），
+> 第二轮双轴审查通过（Standards 无硬性违规/无阻塞；Spec 复核通过，文档阻塞项已由 d14ab56 修复）；
+> CI `52727605990` / Docs `52727605907` / Packages `52727615868` 均 success（attempt 1）；GitHub Packages
+> 10 个 0.12.1 制品回读 200；JitPack 状态 `ok`（commit `79e28fa`，五模块），15 个制品回读 200；文档站显示
+> 「当前版本 v0.12.1」。0.12.0 发布记录保留在下方。
 
-## 0.12.1 审查修复（发布收尾中）
+## 0.12.1 审查修复（已发布）
 
-**状态：0.12.1 审查修复已完成，完整本地发布门禁通过（五模块 456 例：core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 21）；版本/CHANGELOG/文档坐标已切 0.12.1；第二轮双轴审查通过（Standards 无硬性违规/无阻塞；Spec 复核通过，文档阻塞项已由 d14ab56 修复）；待 tag `v0.12.1`、GitHub Release 与制品验证。**
+**状态：0.12.1 已发布（2026-12-30）；审查修复、共享 helper 重构、文档修正与 Gitee 4 例新测已完成，完整本地发布门禁通过（五模块 456 例：core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 21）；第二轮双轴审查通过（Standards 无硬性违规/无阻塞；Spec 复核通过，文档阻塞项已由 d14ab56 修复）；CI/Docs/Packages、GitHub Packages 10 个制品、JitPack 五模块 15 个制品与文档站验证通过。**
 
 - 共享实现：core 新增 `internal/ReleaseSourceSupport.kt`，提供 `ReleaseSourceJson`、`ReleaseAssetSelector`、`ReleaseHttpReader` 与 `applyTrustedReleaseMetadata`；`GiteaUpdateSource` 与 `GiteeUpdateSource` 改用共享 helper，消除 JSON/资产选择/读取/元数据合并重复。
 - 文档修正：`docs/API_CONTRACT.md` §4 Gitea 错误映射恢复为 `rateLimited=429 或 X-RateLimit-Remaining=0`；`skills/releasekite/references/api-usage.md` Gitee 改为 403/429 统一 `rateLimited=true`；ARCHITECTURE/skills/SafeHttpClient 残留“仅 Gitea”文案同步 Gitea/Gitee。
@@ -24,7 +23,22 @@
 - [x] 版本/CHANGELOG/文档坐标切 0.12.1
 - [x] 0.12.1 完整本地发布门禁（456 例、五模块、lint、publishToMavenLocal、consumer smoke、脚本校验）通过
 - [x] 0.12.1 第二轮双轴审查通过（Standards 无硬性违规/无阻塞；Spec 复核通过）
-- [ ] tag `v0.12.1`、GitHub Release 与制品验证
+- [x] tag `v0.12.1`、GitHub Release 与制品验证
+
+### 0.12.1 发布记录
+
+- 版本：`0.12.1`（`VERSION_NAME=0.12.1`）；CHANGELOG `[0.12.1] - 2026-12-30`。
+- 修复提交：`744de98 fix(gitee): 修复 0.12.0 审查发现并准备 0.12.1`；`d14ab56 docs: 修正 Gitee 引入版本与历史测试记录`。
+- 发布提交：`79e28fa docs: 标记 0.12.1 第二轮审查通过`；tag `v0.12.1` → `79e28fa`；
+  GitHub Release：https://github.com/IAmKings/ReleaseKite/releases/tag/v0.12.1（非 draft、非 prerelease）。
+- 完整本地门禁通过：五模块 456 例（core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 21）、sample Debug/Release、
+  库 Release + Gitea/Gitee JAR、lint Debug+Release、五模块 `publishToMavenLocal`、consumer smoke、5 项脚本校验。
+- 第二轮双轴审查通过：Standards 无硬性违规/无阻塞；Spec 复核通过（Gitee 引入版本与历史测试记录文档阻塞项已在 `d14ab56` 修复）。
+- CI `52727605990`、Docs site `52727605907`、Publish GitHub Packages `52727615868` 均 success（attempt 1）。
+- GitHub Packages 10 个 0.12.1 制品（五个模块各 pom + jar/aar）回读 200。
+- JitPack `v0.12.1` 构建状态 `ok`（commit `79e28fa`，modules 五模块：releasekite、releasekite-compose、releasekite-core、
+  releasekite-source-gitea、releasekite-source-gitee）；五模块 pom/module/jar|aar 共 15 个制品回读 200。
+- 文档站显示「当前版本 v0.12.1」。
 
 
 ## 0.12.0 Gitee 可选源模块（已发布）
