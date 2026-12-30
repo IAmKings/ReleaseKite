@@ -1,16 +1,17 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新已发布版本（0.11.1）与历史版本（0.11.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.11.1（权限诊断与 README 精简，已发布）**；当前发布：**0.12.0（Gitee 可选源模块，发布收尾中）**；最近更新：2026-12-30
+> 本文件是最新已发布版本（0.12.0）与历史版本（0.11.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 最新发布：**0.12.0（Gitee 可选源模块，已发布）**；最近更新：2026-12-30
 >
-> **当前状态（2026-12-30）**：**0.11.1 已发布**（`VERSION_NAME=0.11.1`、tag `v0.11.1` → `194ff14`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.11.1）；0.12.0 Gitee 可选源模块、五模块发布接线、
-> 文档与测试已完成，版本/CHANGELOG/文档坐标已切 0.12.0；完整本地发布门禁通过（五模块 452 例），待 tag `v0.12.0`、
-> GitHub Release 与制品验证；详见下方「0.12.0 Gitee 可选源模块（发布收尾中）」。0.11.1 发布记录保留在下方。
+> **当前状态（2026-12-30）**：**0.12.0 已发布**（`VERSION_NAME=0.12.0`、tag `v0.12.0` → `6ea017f`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.12.0）；完整本地发布门禁通过（452 例），
+> 独立审查无阻塞且 3 项非阻塞问题已闭环；CI `52718027684` / Docs `52718027760` / Packages `52718037733` 均 success
+> （attempt 1）；GitHub Packages 10 个 0.12.0 制品回读 200；JitPack 状态 `ok`（commit `6ea017f`，五模块），
+> 15 个制品回读 200；文档站显示「当前版本 v0.12.0」。0.11.1 发布记录保留在下方。
 
-## 0.12.0 Gitee 可选源模块（发布收尾中）
+## 0.12.0 Gitee 可选源模块（已发布）
 
-**状态：`releasekite-source-gitee` 实现、五模块接线、公开 Gitee API/附件实测、17 例 Mock 测试与文档已完成；模块级在线 E2E 因匿名 API 限额未完成并如实记录；版本/CHANGELOG/文档坐标已切 0.12.0，完整本地发布门禁通过（452 例），待 tag `v0.12.0`、GitHub Release 与制品验证。**
+**状态：0.12.0 已发布（2026-12-30）；`releasekite-source-gitee` 实现、五模块接线、公开 Gitee API/附件实测、17 例 Mock 测试、文档与 452 例测试门禁通过；模块级在线 E2E 因匿名 API 限额未完成并如实记录，私有 token 实测列为后续可选验证项。**
 
 - 新模块：纯 JVM 可选模块 `releasekite-source-gitee`（不进入默认依赖图），`GiteeUpdateSource` 基于 Gitee API v5。
 - API 行为：Stable 先 `releases/latest`，若响应 prerelease/draft 则回退 `releases?page=1&per_page=N&direction=desc` 取最高非预览 SemVer；Beta 从 desc 列表过滤 draft 后取含 prerelease 最高 SemVer（Selected prerelease 标记决定 BETA/STABLE）；附件走 `releases/{id}/attach_files?page=1&per_page=100`（仅第一页最多 100 个）。
@@ -24,8 +25,22 @@
 - [x] README/INTEGRATION/API/ARCHITECTURE/SECURITY/TESTING/skills/CHANGELOG 同步
 - [x] 公开 Gitee API/附件/下载链路实测
 - [x] 0.12.0 完整本地发布门禁（五模块 452 例、sample Debug/Release、三模块 Release + Gitea/Gitee JAR、lint Debug+Release、五模块 publishToMavenLocal、consumer smoke、5 个 Python/工具校验）通过
-- [ ] tag `v0.12.0`、GitHub Release 与制品验证
+- [x] tag `v0.12.0`、GitHub Release 与制品验证
 
+### 0.12.0 发布记录
+
+- 版本：`0.12.0`（`VERSION_NAME=0.12.0`）；CHANGELOG `[0.12.0] - 2026-12-30`。
+- 发布提交：`6ea017f chore(release): 发布 0.12.0`；tag `v0.12.0` → `6ea017f`；
+  GitHub Release：https://github.com/IAmKings/ReleaseKite/releases/tag/v0.12.0（非 draft、非 prerelease）。
+- 完整本地门禁通过：五模块 452 例（core 233 / Android 82 / Compose 99 / Gitea 21 / Gitee 17）、sample Debug/Release、
+  三模块 Release + `releasekite-source-gitea:jar` + `releasekite-source-gitee:jar`、lint Debug+Release、五模块
+  `publishToMavenLocal`、consumer smoke、5 个 Python/工具校验。
+- 独立审查无阻塞；3 项非阻塞问题（Gitee 旧“无内置模块”文案、metadata 坏 JSON 回退测试未实际执行、真实公开端到端验证占位）已闭环：最后一个改为如实记录公开裸 API/附件探测与模块级在线 E2E 受匿名限额（403）阻塞。
+- CI `52718027684`、Docs site `52718027760`、Publish GitHub Packages `52718037733` 均 success（attempt 1）。
+- GitHub Packages 10 个 0.12.0 制品（五个模块各 pom + jar/aar）回读 200。
+- JitPack `v0.12.0` 构建状态 `ok`（commit `6ea017f`，modules 五模块：releasekite、releasekite-compose、releasekite-core、
+  releasekite-source-gitea、releasekite-source-gitee）；五模块 pom/module/jar|aar 共 15 个制品回读 200。
+- 文档站已显示「当前版本 v0.12.0」。
 
 ## 0.11.1 权限诊断与 README 精简（已发布）
 
