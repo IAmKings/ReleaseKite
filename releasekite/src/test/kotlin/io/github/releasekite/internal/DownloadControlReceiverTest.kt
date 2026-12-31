@@ -112,12 +112,6 @@ class DownloadControlReceiverTest {
     private fun pausedNotification() = Shadows.shadowOf(notificationManager)
         .getNotification(AndroidUpdateNotifier.PAUSED_NOTIFICATION_ID)
 
-    private suspend fun awaitPausedNotification() {
-        withTimeout(5_000L) {
-            while (pausedNotification() == null) delay(10L)
-        }
-    }
-
     @Test
     fun receiverIgnoresUnknownActionsAndIsSafeWithoutInitialization() {
         val receiver = DownloadControlReceiver()
@@ -155,16 +149,14 @@ class DownloadControlReceiverTest {
     }
 
     @Test
-    fun restoredPausedSnapshotCanResumeFromNotificationAction() = runBlocking {
+    fun coldStartResumeActionBeforeAsyncInitRestoresAndResumes() = runBlocking {
         SharedPrefsUpdateStore(application).savePausedDownload(
             PausedDownload(info(), downloadedBytes = 50L, totalBytes = 100L),
         )
         val scheduler = FakeScheduler()
         val manager = initialize(scheduler)
-        awaitPhase(manager) { it is UpdatePhase.Downloading && it.paused }
-        awaitPausedNotification()
-        assertNotNull("初始化恢复暂停态时应重新展示暂停通知", pausedNotification())
 
+        // 模拟广播冷启动：Init 仍在异步队列时立刻点击「继续」。
         DownloadControlReceiver().onReceive(
             application,
             Intent(DownloadControlReceiver.ACTION_RESUME),

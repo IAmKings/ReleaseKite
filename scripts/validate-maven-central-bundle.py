@@ -91,6 +91,12 @@ def main() -> None:
                             f"module dependency group mismatch in {module}: "
                             f"{dep_group}:{artifact_id} (expected {args.group})"
                         )
+                    dep_version = dep.findtext(ns + "version")
+                    if dep_version != args.version:
+                        fail(
+                            f"module dependency version mismatch in {module}: "
+                            f"{dep_group}:{artifact_id}:{dep_version} (expected {args.version})"
+                        )
 
             sources = zipfile.ZipFile(io.BytesIO(files[base + "-sources.jar"]))
             if not any(name.endswith(".kt") for name in sources.namelist()):

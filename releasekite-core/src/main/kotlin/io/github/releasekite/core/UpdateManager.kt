@@ -4,6 +4,7 @@ import io.github.releasekite.core.internal.downloadFileVersion
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -120,6 +121,8 @@ class UpdateManager(
     @Volatile
     private var pausedDownload: PausedDownload? = null
     private val pausedPersistLock = Any()
+    /** Init 异步完成信号：冷启动通知栏动作必须等暂停快照恢复后再 dispatch。 */
+    private val initCompleted = CompletableDeferred<Unit>()
 
     /** 下载结果交付守卫（0.5.1，参考 Sonlet SessionGenerationGuard）：迟到 workId 与旧交付 token 隔离。 */
     private val deliveryGuard = UpdateDeliveryGuard()
@@ -375,8 +378,8 @@ class UpdateManager(
                 if (restored != null) {
                     pausedDownload = null
                     persistPausedSnapshot(effects)
-                    effects.add { notifier.cancelDownloadPaused() }
                 }
+                effects.add { notifier.cancelDownloadPaused() }
                 _state.update {
                     it.copy(
                         autoCheckEnabled = snapshot.autoCheckEnabled,
@@ -794,7 +797,13 @@ class UpdateManager(
         pausedDownload = runCatching { store.pausedDownload() }
             .getOrNull()
             ?.takeIf { isNewerVersion(it.info.versionName, environment.currentVersionName) }
-        scope.launch { dispatch(Event.Init) }
+        scope.launch {
+            try {
+                dispatch(Event.Init)
+            } finally {
+                initCompleted.complete(Unit)
+            }
+        }
         // 后台下载状态是下载阶段的单一事实来源（跨进程恢复）。
         // 深审 P1：唯一管道必须有异常恢复——任何 observe/collect/onWorkState 异常都不能
         // 让下载状态永久静默；CancellationException 必须原样重抛（scope 取消语义）。
@@ -1038,12 +1047,27 @@ class UpdateManager(
 
     /** 0.8.0：暂停当前下载（保留 .part/分片进度，不视为失败）。 */
     fun pauseDownload() {
-        dispatch(Event.PauseDownload)
+        dispatchAfterInit(Event.PauseDownload)
     }
 
     /** 0.8.0：从暂停态恢复下载（按当前配置重新入队并续传）。 */
     fun resumeDownload() {
-        dispatch(Event.ResumeDownload)
+        dispatchAfterInit(Event.ResumeDownload)
+    }
+
+    /**
+     * 0.13.0：冷启动广播可能早于异步 Init 到达；等待 Init 恢复暂停快照后再分发动作，
+     * 避免首次点击「继续」因初始 phase 仍为 Idle 而静默失效。
+     */
+    private fun dispatchAfterInit(event: Event) {
+        if (initCompleted.isCompleted) {
+            dispatch(event)
+        } else {
+            scope.launch {
+                initCompleted.await()
+                dispatch(event)
+            }
+        }
     }
 
     /** 仅允许在 reducer 内调用（已持有 transitionLock）；外部副作用写入 [effects]。 */

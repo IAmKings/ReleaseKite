@@ -2452,6 +2452,32 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun immediateResumeBeforeAsyncInitWaitsForPausedSnapshotRestore() = runTest {
+        val store = FakeStore().apply {
+            paused = PausedDownload(info("0.1.7"), downloadedBytes = 100L, totalBytes = 1_000L)
+        }
+        val scheduler = FakeScheduler()
+        val notifier = FakeNotifier()
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            scheduler = scheduler,
+            notifier = notifier,
+        )
+
+        // Init 仍在协程队列中；冷启动通知动作「继续」可能在此刻到达。
+        manager.resumeDownload()
+        runCurrent()
+
+        val state = manager.state.value.phase as UpdatePhase.Downloading
+        assertFalse(state.paused)
+        assertEquals("0.1.7", scheduler.request?.info?.versionName)
+        assertEquals(1, scheduler.submittedWorkIds.size)
+        assertEquals(1, notifier.pausedNotifications.size)
+        assertTrue(notifier.cancelPausedCalls >= 1)
+    }
+
+    @Test
     fun initDropsPausedSnapshotWhenTargetAlreadyInstalled() = runTest {
         val store = FakeStore().apply {
             paused = PausedDownload(info("0.1.7"), downloadedBytes = 100L, totalBytes = 1_000L)

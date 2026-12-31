@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Exercise the Maven Central publish/verify script with local fake Gradle/curl."""
+import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -160,6 +163,80 @@ sys.exit(int(os.environ.get("FAKE_GRADLE_EXIT", "0")))
         self.assertNotEqual(0, result.returncode)
         self.assertEqual([], calls)
         self.assertIn("snapshot", result.stderr)
+
+    def test_user_managed_stops_after_validation_without_publication(self):
+        result, calls = self.run_script(
+            env_overrides={"MAVEN_CENTRAL_PUBLISHING_TYPE": "USER_MANAGED"},
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(2, len(calls))
+        self.assertIn("UPLOADED/VALIDATED", result.stdout)
+        for args in calls:
+            self.assertIn("-PMAVEN_CENTRAL_PUBLISHING_TYPE=USER_MANAGED", args)
+
+    @staticmethod
+    def _zip_bytes(entries):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as archive:
+            for name, data in entries.items():
+                archive.writestr(name, data)
+        return out.getvalue()
+
+    def _central_bundle(self, version="0.13.0", dep_version=None):
+        files = {}
+        dep_version = dep_version or version
+        for module, binary in MODULES.items():
+            base = f"io/github/iamkings/{module}/{version}/{module}-{version}"
+            pom = (
+                '<project xmlns="http://maven.apache.org/POM/4.0.0">'
+                f"<groupId>io.github.iamkings</groupId><artifactId>{module}</artifactId>"
+                f"<version>{version}</version><packaging>{binary}</packaging>"
+                "<dependencies><dependency><groupId>io.github.iamkings</groupId>"
+                f"<artifactId>releasekite-core</artifactId><version>{dep_version}</version>"
+                "</dependency></dependencies></project>"
+            ).encode()
+            artifacts = {
+                ".pom": pom,
+                ".module": b'{"formatVersion":"1.1"}',
+                f".{binary}": b"binary",
+                "-sources.jar": self._zip_bytes({"A.kt": b"class A"}),
+                "-javadoc.jar": self._zip_bytes({"README.md": b"readme"}),
+            }
+            for suffix, data in artifacts.items():
+                files[base + suffix] = data
+                files[base + suffix + ".asc"] = b"signature"
+                files[base + suffix + ".md5"] = hashlib.md5(data).hexdigest().encode()
+                files[base + suffix + ".sha1"] = hashlib.sha1(data).hexdigest().encode()
+        return self._zip_bytes(files)
+
+    def _run_validator(self, bundle, version="0.13.0"):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bundle.zip"
+            path.write_bytes(bundle)
+            return subprocess.run(
+                [
+                    "python3",
+                    str(ROOT / "scripts/validate-maven-central-bundle.py"),
+                    str(path),
+                    "--group",
+                    "io.github.iamkings",
+                    "--version",
+                    version,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+
+    def test_bundle_validator_checks_checksums_and_module_versions(self):
+        valid = self._run_validator(self._central_bundle())
+        self.assertEqual(0, valid.returncode, valid.stdout + valid.stderr)
+
+        corrupt = self._run_validator(
+            self._central_bundle(version="0.13.0", dep_version="0.12.1"),
+        )
+        self.assertNotEqual(0, corrupt.returncode)
+        self.assertIn("module dependency version mismatch", corrupt.stderr)
 
 
 if __name__ == "__main__":

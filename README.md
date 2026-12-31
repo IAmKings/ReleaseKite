@@ -32,8 +32,8 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 ## 最新更新（0.13.0）
 
 - **通知栏暂停/继续**：进度通知新增「暂停」按钮；暂停后由 Manager 发送独立的暂停通知（含「继续」按钮），通过 `exported=false` 的 `DownloadControlReceiver` 调用已有 pause/resume 状态机；Intent 不携带配置/下载地址/token，未初始化或权限被拒时安全降级。新增 core 通知回调（旧自定义 notifier 默认 no-op）与 Android/Receiver 6 例测试。
-- **Maven Central 发布接入**：五模块加入 Central 发布构建（`io.github.iamkings` 坐标、sources/javadoc、GPG 签名、nmcp 聚合部署）、独立 `publish-maven-central.yml`、本地 bundle 校验与发布/幂等脚本；首次发布前需在 Central Portal 验证命名空间并配置 token/GPG Secrets。现有 JitPack/GitHub Packages 坐标不变。
-- 测试：当前仓库 **462 例**（core 233 / Android 88 / Compose 99 / Gitea 21 / Gitee 21），另含 Maven Central 发布脚本 7 例与 staging bundle 校验。0.13.0 版本号/文档坐标已切换；Maven Central 验证演练、审查、tag 与各渠道正式发布待执行。
+- **Maven Central 发布接入**：五模块加入 Central 发布构建（`io.github.iamkings` 坐标、sources/javadoc、GPG 签名、nmcp 聚合部署）、独立 `publish-maven-central.yml`、本地 bundle 校验与发布/幂等脚本；命名空间、GPG 公钥与 GitHub `maven-central` Secrets 已配置，USER_MANAGED 验证演练已通过且两个 deployment 已丢弃，尚未正式发布；现有 JitPack/GitHub Packages 坐标不变。
+- 测试：当前仓库 **463 例**（core 234 / Android 88 / Compose 99 / Gitea 21 / Gitee 21），另含 Maven Central 发布脚本 9 例与 staging bundle 校验。0.13.0 版本号/文档坐标已切换并推送 main；正式审查、tag 与各渠道发布待执行（Maven Central 尚未发布）。
 
 ## 5 分钟接入
 
@@ -47,9 +47,9 @@ repositories {
     maven("https://jitpack.io")
 }
 
-// app/build.gradle.kts（Maven Central，0.13.0 起；见 docs/INTEGRATION.md）
+// app/build.gradle.kts（0.13.0 首次发布后可用；见 docs/INTEGRATION.md）
 implementation("io.github.iamkings:releasekite-compose:0.13.0")
-// 或 JitPack：
+// 或 JitPack（0.13.0 发布后）：
 // implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.13.0")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
