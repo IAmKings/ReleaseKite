@@ -29,11 +29,11 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **权限缺失可诊断**：通知、安装、网络或前台服务权限缺失时不会让宿主崩溃，会降级执行并在 `ReleaseKite` 日志 tag 下给出可定位警告。
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可只用 Android 适配层或纯 JVM core 自绘 UI。
 
-## 最新更新（0.13.0，待发布）
+## 最新更新（0.13.0）
 
 - **通知栏暂停/继续**：进度通知新增「暂停」按钮；暂停后由 Manager 发送独立的暂停通知（含「继续」按钮），通过 `exported=false` 的 `DownloadControlReceiver` 调用已有 pause/resume 状态机；Intent 不携带配置/下载地址/token，未初始化或权限被拒时安全降级。新增 core 通知回调（旧自定义 notifier 默认 no-op）与 Android/Receiver 6 例测试。
 - **Maven Central 发布接入**：五模块加入 Central 发布构建（`io.github.iamkings` 坐标、sources/javadoc、GPG 签名、nmcp 聚合部署）、独立 `publish-maven-central.yml`、本地 bundle 校验与发布/幂等脚本；首次发布前需在 Central Portal 验证命名空间并配置 token/GPG Secrets。现有 JitPack/GitHub Packages 坐标不变。
-- 测试：当前仓库 **462 例**（core 233 / Android 88 / Compose 99 / Gitea 21 / Gitee 21），另含 Maven Central 发布脚本 7 例与 staging bundle 校验。0.13.0 的正式版本号、tag 与制品发布待审查及外部凭据就绪后执行。
+- 测试：当前仓库 **462 例**（core 233 / Android 88 / Compose 99 / Gitea 21 / Gitee 21），另含 Maven Central 发布脚本 7 例与 staging bundle 校验。0.13.0 版本号/文档坐标已切换；Maven Central 验证演练、审查、tag 与各渠道正式发布待执行。
 
 ## 5 分钟接入
 
@@ -47,10 +47,10 @@ repositories {
     maven("https://jitpack.io")
 }
 
-// app/build.gradle.kts（当前已发布版本）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.1")
-// 0.13.0 首次 Maven Central 发布后可用（见 docs/INTEGRATION.md）：
-// implementation("io.github.iamkings:releasekite-compose:0.13.0")
+// app/build.gradle.kts（Maven Central，0.13.0 起；见 docs/INTEGRATION.md）
+implementation("io.github.iamkings:releasekite-compose:0.13.0")
+// 或 JitPack：
+// implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.13.0")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -201,7 +201,7 @@ API 不返回 digest）；内置下载需在 `downloadHostAllowlist` 同时允�
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
 | [路线图](docs/ROADMAP.md) | 版本发布记录、后续候选评估与历史归档 |
-| [CHANGELOG](CHANGELOG.md) | 0.5.0–0.12.1 完整变更历史 |
+| [CHANGELOG](CHANGELOG.md) | 0.5.0–0.13.0 完整变更历史 |
 | [Gitea 源示例](samples/gitea-source/README.md) | Gitea 可选源模块接入示例与鉴权边界 |
 | [Gitee 源示例](samples/gitee-source/README.md) | Gitee API v5 可选源接入、附件/token/Range 限制示例 |
 | [自定义源示例](samples/custom-source/README.md) | 公共/私有更新源接入示例、校验工具与安全边界 |
@@ -245,7 +245,7 @@ Methods and policies are documented in the [documentation site](https://iamkings
 [integration guide](docs/INTEGRATION.md) and [release pipeline](docs/RELEASE_PIPELINE.md).
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.1")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.13.0")
 ```
 
 ## License

@@ -6,8 +6,8 @@
 ## 1. 添加依赖
 
 ```kotlin
-// app/build.gradle.kts（JitPack tag 版本；GitHub Packages/mavenLocal 用不带 v 的 0.12.1）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitee:v0.12.1")
+// app/build.gradle.kts（JitPack tag 版本；GitHub Packages/mavenLocal 用不带 v 的 0.13.0）
+implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitee:v0.13.0")
 ```
 
 ## 2. 初始化（公开仓库，无需 token）

@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-31
+
 ### Added
 
 - 0.13.0 通知栏下载控制：进度通知增加「暂停」动作；暂停态由 Manager 发送独立暂停通知（ID 4206）并提供「继续」动作，通过 `exported=false` 的 `DownloadControlReceiver` 调用既有 pause/resume 状态机；`UpdateNotifier` 新增默认 no-op 的 `notifyDownloadPaused`/`cancelDownloadPaused` 回调，保持旧自定义 notifier 兼容。

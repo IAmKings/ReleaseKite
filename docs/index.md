@@ -13,7 +13,7 @@
   <a class="md-button" href="https://github.com/IAmKings/ReleaseKite">GitHub</a>
 </p>
 <p align="center" class="rk-meta">
-  当前版本 v0.12.1 · MIT · minSdk 24 · JDK 21
+  当前版本 v0.13.0 · MIT · minSdk 24 · JDK 21
 </p>
 </div>
 
@@ -68,7 +68,7 @@
 
 </div>
 
-## 0.13.0（待发布）亮点
+## 0.13.0 亮点
 
 - 通知栏暂停/继续：进度通知增加「暂停」按钮，暂停态独立通知（4206）提供「继续」按钮；`UpdateNotifier` 默认兼容回调，Receiver 不导出且不携带配置/token。
 - Maven Central 发布接入：五模块 `io.github.iamkings` 坐标、sources/javadoc、GPG 签名、nmcp 聚合 workflow 与本地 bundle 校验；首次发布前需配置 Central Portal 命名空间/token/GPG Secrets。
@@ -183,9 +183,10 @@ repositories {
     maven("https://jitpack.io")
 }
 
-// app/build.gradle.kts（当前已发布版本；0.13.0 首次 Maven Central 发布后可用
-// implementation("io.github.iamkings:releasekite-compose:0.13.0")）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.12.1")
+// app/build.gradle.kts（Maven Central，0.13.0 起）
+implementation("io.github.iamkings:releasekite-compose:0.13.0")
+// 或 JitPack：
+// implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.13.0")
 ```
 
 ```kotlin
