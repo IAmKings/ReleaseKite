@@ -111,8 +111,8 @@ GitHub Packages 不支持匿名访问。
 
 Maven Central 使用独立 groupId `io.github.iamkings`，五个模块与 JitPack/GitHub Packages 保持同一版本号；
 JitPack/GitHub Packages 既有坐标不变。`io.github.iamkings` 命名空间、GPG 公钥与维护者 Secrets 已配置，
-USER_MANAGED 验证演练已通过且 deployment 已丢弃（见 maintainer.md）；在首次 0.13.0 正式发布完成前
-仍请使用 §1.1/§1.2 的已发布通道。
+USER_MANAGED 验证演练已通过且 deployment 已丢弃，0.13.0 已正式发布，可直接使用 `io.github.iamkings` 坐标；
+JitPack/GitHub Packages 渠道同样保留。
 
 ```kotlin
 // 0.13.0 首次 Maven Central 发布后可用

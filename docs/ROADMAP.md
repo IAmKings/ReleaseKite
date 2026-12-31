@@ -1,23 +1,24 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新已发布版本（0.12.1）与历史版本（0.12.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.12.1（审查修复，已发布）**；当前版本：**0.13.0（通知栏控制与 Maven Central 发布接入，发布准备中）**；最近更新：2026-12-31
+> 本文件是最新已发布版本（0.13.0）与历史版本（0.12.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 最新发布：**0.13.0（通知栏控制与 Maven Central 发布接入，已发布）**；最近更新：2026-12-31
 >
-> **当前状态（2026-12-30）**：**0.12.1 已发布**（`VERSION_NAME=0.12.1`、tag `v0.12.1` → `79e28fa`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.12.1）；完整本地发布门禁通过（456 例），
-> 第二轮双轴审查通过（Standards 无硬性违规/无阻塞；Spec 复核通过，文档阻塞项已由 d14ab56 修复）；
-> CI `52727605990` / Docs `52727605907` / Packages `52727615868` 均 success（attempt 1）；GitHub Packages
-> 10 个 0.12.1 制品回读 200；JitPack 状态 `ok`（commit `79e28fa`，五模块），15 个制品回读 200；文档站显示
-> 「当前版本 v0.12.1」。0.12.0 发布记录保留在下方。
+> **当前状态（2026-12-31）**：**0.13.0 已发布**（`VERSION_NAME=0.13.0`、tag `v0.13.0` → `675d222`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.13.0）；完整本地发布门禁通过（463 例），
+> 双轴审查通过（Standards 无硬性违规/无阻塞；Spec 复核通过，阻塞项已由 `327c33e` 修复）；
+> CI `52972753140` / Docs `52972753233` / Publish GitHub Packages `52973806916` / Maven Central `52973806901` 均 success（attempt 1）；
+> GitHub Packages 10 个 0.13.0 制品回读 200；Maven Central deployment `4a9ddc2a-ad70-448a-813d-8c0009873626`
+> 已 AUTOMATIC 发布，五模块 25 个制品回读 200；JitPack `ok`（commit `675d222`，五模块），15 个制品回读 200；
+> 文档站显示「当前版本 v0.13.0」。0.12.1 发布记录保留在下方。
 
-## 0.13.0 通知栏控制与 Maven Central 发布接入（发布准备中）
+## 0.13.0 通知栏控制与 Maven Central 发布接入（已发布）
 
-**状态：0.13.0 发布准备中（最新已发布仍为 0.12.1）。通知栏暂停/恢复与 Maven Central 构建/workflow 已完成，单测 463 例通过；`VERSION_NAME=0.13.0`、文档/坐标与 CHANGELOG 已切换并推送 main；`maven-central` 环境与四个 Secrets 已配置，USER_MANAGED 验证演练通过且两个 deployment 均已丢弃；双轴审查已通过（Standards 无硬性违规/无阻塞；Spec 复核通过；修复 `327c33e`），待 tag `v0.13.0`、GitHub Release 与各渠道制品验证。**
+**状态：0.13.0 已发布（2026-12-31）。通知栏暂停/恢复与 Maven Central 发布接入已完成；双轴审查通过（Standards 无硬性违规/无阻塞；Spec 复核通过，阻塞项已由 `327c33e` 修复）；完整本地门禁 463 例通过；tag `v0.13.0`、GitHub Release、Maven Central/GitHub Packages/JitPack 制品与文档站验证全部通过。**
 
 - 通知栏控制：`UpdateNotifier` 增加默认 no-op 的 `notifyDownloadPaused`/`cancelDownloadPaused`；Manager 在暂停、恢复、清理快照、Init 恢复时驱动通知；进度通知 4201 带「暂停」，暂停通知 4206 带「继续」（PendingIntent requestCode 4207/4208/4209）；`DownloadControlReceiver` `exported=false`，只调用已初始化的全局 Manager，不解析配置/token。
 - 测试：新增 7 例（core `AppUpdateManagerTest` 冷启动立即 resume 1 例；`AndroidUpdateNotifierTest` 3 例、`DownloadControlReceiverTest` 3 例），core 233→234、Android 82→88；总单测 463（core 234 / Android 88 / Compose 99 / Gitea 21 / Gitee 21）。
 - Maven Central 构建：根 group/version 统一；`gradle/publishing.gradle.kts` 新增 Central 模式（sources/javadoc README 占位 JAR、GPG 内存签名、nmcp 插件）；根工程配置 nmcp 五模块聚合（`allowDuplicateProjectNames=true` 处理根工程 `ReleaseKite` 与模块 `releasekite` 大小写重名）。
-- Maven Central 发布：新增 `.github/workflows/publish-maven-central.yml`、`scripts/publish-maven-central.sh`、`scripts/validate-maven-central-bundle.py` 与 `scripts/test-maven-central-workflow.py`（9 例）；staging 本地验证生成 5 模块聚合包，POM/模块依赖坐标为 `io.github.iamkings`，26 个签名校验通过；`maven-central` Environment 与四个 Secrets 已配置；USER_MANAGED 验证演练成功（首次运行因 nmcp `publishingTimeout` 冲突失败，修复后重新演练通过），两个 deployment `36a84447…`、`31fc5782…` 均已在 Central Portal 丢弃；0.13.0 尚未在 Maven Central 发布。
+- Maven Central 发布：新增 `.github/workflows/publish-maven-central.yml`、`scripts/publish-maven-central.sh`、`scripts/validate-maven-central-bundle.py` 与 `scripts/test-maven-central-workflow.py`（9 例）；staging 本地验证生成 5 模块聚合包，POM/模块依赖坐标为 `io.github.iamkings`，26 个签名校验通过；`maven-central` Environment 与四个 Secrets 已配置；USER_MANAGED 验证演练成功（首次运行因 nmcp `publishingTimeout` 冲突失败，修复后重新演练通过），两个 deployment `36a84447…`、`31fc5782…` 均已在 Central Portal 丢弃；0.13.0 随后随正式 Release 以 AUTOMATIC 模式发布到 Maven Central（25 个制品回读 200）。
 - [x] 通知栏暂停/恢复 core/Android 实现与 6 例 Android 测试
 - [x] Maven Central 构建/staging/签名/workflow/幂等校验脚本
 - [x] 本地单测 463 例通过（core 234 / Android 88 / Compose 99 / Gitea 21 / Gitee 21）
@@ -27,10 +28,11 @@
 - [x] 0.13.0 版本号/CHANGELOG/文档坐标切换
 - [x] Maven Central USER_MANAGED 验证演练通过并丢弃两个 deployment（首次因 `publishingTimeout` 冲突失败，修复后重试成功；均未发布）
 - [x] 0.13.0 双轴审查通过（Standards 无硬性违规/无阻塞；Spec 复核通过；冷启动文档阻塞已修复）
-- [ ] tag `v0.13.0`、GitHub Release 与各渠道制品验证
+- [x] tag `v0.13.0`、GitHub Release 与各渠道制品验证
 
 ### 0.13.0 进度记录
 
+- **2026-12-31**：**0.13.0 发布完成**：发布提交 `675d222 docs: 标记 0.13.0 双轴审查通过`；tag `v0.13.0` → `675d222`；GitHub Release https://github.com/IAmKings/ReleaseKite/releases/tag/v0.13.0（非 draft/prerelease）。CI `52972753140`、Docs `52972753233`、Packages `52973806916`、Maven Central `52973806901` 均 success（attempt 1）；GitHub Packages 10 个 0.13.0 制品回读 200；Maven Central deployment `4a9ddc2a-ad70-448a-813d-8c0009873626` AUTOMATIC 发布，五模块 25 个制品（pom/module/jar|aar/sources/javadoc）回读 200；JitPack `ok`（commit `675d222`，五模块），15 个制品回读 200；文档站显示「当前版本 v0.13.0」。
 - **2026-12-31**：维护者已轮换 Central Portal Token、确认 `io.github.iamkings` 命名空间与 GPG 公钥上传，并创建 `maven-central` GitHub Environment；已核对四个 Secrets 名称齐全（`MAVEN_CENTRAL_USERNAME`/`MAVEN_CENTRAL_PASSWORD`/`MAVEN_GPG_PRIVATE_KEY`/`MAVEN_GPG_PASSPHRASE`，不输出值），本机 GPG 空口令签名失败确认私钥受口令保护。版本与文档/安装坐标切至 0.13.0，完整本地门禁通过（462 例）；已提交并推送 main。
 - **2026-12-31**：USER_MANAGED 验证演练：首次运行 `52943282396` 上传 deployment `36a84447-de8d-4568-b43b-eb5a61ef4cf4` 后因 nmcp `publishingTimeout` 与 USER_MANAGED 冲突失败；修复 `76b4b7e` 后运行 `52943729924` 成功，上传 deployment `31fc5782-1761-4cf7-8cce-68d9f3bf35ec` 并通过 validation；两个 deployment 均已在 Central Portal 丢弃，Maven Central 上五个 0.13.0 POM 回读 404，尚未发布。
 - **2026-12-31**：双轴审查发现冷启动通知动作先于异步 Init 执行导致首次「继续」失效；已为 Manager 增加 `initCompleted` 等待、补冷启动 core/Android 测试、validator 依赖 version 校验与 USER_MANAGED 测试，同步文档状态（`327c33e`，完整门禁 463 例通过）；复审通过：Standards 无硬性违规/无阻塞；Spec 复核通过、文档阻塞已解决。非阻塞边界：冷启动立即点「暂停」仍需 Manager 先观察到 RUNNING WorkState，留待后续优化。
@@ -284,9 +286,9 @@
 | 跨任务自动重试/退避 | P2 | 候选 | 单次任务内有线路重试与镜像回退；跨任务失败目前需用户手动重试；需避免与暂停/网络策略冲突 |
 | 增量/差分更新 | P3 / 已知边界 | 暂不做 | APK v2/v3 签名覆盖整文件，应用内无 release 私钥无法重签补丁；需单独协议与签名方案评估 |
 | 多 APK/ABI/App Bundle 选择 | P2 / 已知边界 | 待评估 | 当前单 universal APK；若对标商店级分发需单独立项 |
-| 通知栏暂停/恢复动作 | P1 | 已实现并通过审查（0.13.0 发布准备中） | 进度通知「暂停」/暂停通知「继续」经 `exported=false` Receiver 调用既有状态机；冷启动「继续」等待 Init 恢复；待 tag/Release；冷启动立即「暂停」边界留待后续 |
+| 通知栏暂停/恢复动作 | P1 | 已交付（0.13.0） | 进度通知「暂停」/暂停通知「继续」经 `exported=false` Receiver 调用既有状态机；冷启动「继续」等待 Init 恢复；已随 0.13.0 发布；冷启动立即「暂停」边界留待后续 |
 | 运行时调整限速/显示当前限速 | P2 | 0.8.0 Should 未做 | 运行时更新令牌桶/重建 Work 与限速上限展示需独立设计/验证 |
-| Maven Central 发布 | P1（发行渠道） | 构建/workflow/Secrets 已就绪，USER_MANAGED 演练通过并丢弃（0.13.0 发布准备中）；待正式发布 | 五模块 `io.github.iamkings` 发布构建（sources/javadoc/GPG 签名/nmcp）、独立 workflow、bundle 校验与幂等脚本已完成；命名空间/GPG/Secrets 已配置，待正式 Release 发布并验证 |
+| Maven Central 发布 | P1（发行渠道） | 已交付（0.13.0） | 五模块 `io.github.iamkings` 发布构建（sources/javadoc/GPG 签名/nmcp）、独立 workflow、bundle 校验与幂等脚本已完成；0.13.0 已 AUTOMATIC 发布并回读 25 个制品 200 |
 | 更多 UI 语言 | P3 | 候选 | 当前英文 + 简体中文 |
 
 ## 0.9.1 审查修复与工具更新（已发布）

@@ -71,7 +71,7 @@
 ## 0.13.0 亮点
 
 - 通知栏暂停/继续：进度通知增加「暂停」按钮，暂停态独立通知（4206）提供「继续」按钮；`UpdateNotifier` 默认兼容回调，Receiver 不导出且不携带配置/token。
-- Maven Central 发布接入：五模块 `io.github.iamkings` 坐标、sources/javadoc、GPG 签名、nmcp 聚合 workflow 与本地 bundle 校验；命名空间/Secrets 已配置，USER_MANAGED 验证演练通过且 deployment 已丢弃，尚未正式发布。
+- Maven Central 发布接入：五模块 `io.github.iamkings` 坐标、sources/javadoc、GPG 签名、nmcp 聚合 workflow 与本地 bundle 校验；命名空间/Secrets 已配置，USER_MANAGED 验证演练通过并丢弃后，已随 0.13.0 正式发布到 Maven Central。
 
 ## 0.12.1 亮点
 
@@ -183,9 +183,9 @@ repositories {
     maven("https://jitpack.io")
 }
 
-// app/build.gradle.kts（0.13.0 首次发布后可用）
+// app/build.gradle.kts（Maven Central，0.13.0 起）
 implementation("io.github.iamkings:releasekite-compose:0.13.0")
-// 或 JitPack（0.13.0 发布后）：
+// 或 JitPack：
 // implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.13.0")
 ```
 
