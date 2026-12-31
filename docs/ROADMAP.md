@@ -12,7 +12,7 @@
 
 ## 0.13.0 通知栏控制与 Maven Central 发布接入（发布准备中）
 
-**状态：0.13.0 发布准备中（最新已发布仍为 0.12.1）。通知栏暂停/恢复与 Maven Central 构建/workflow 已完成，单测 463 例通过；`VERSION_NAME=0.13.0`、文档/坐标与 CHANGELOG 已切换并推送 main；`maven-central` 环境与四个 Secrets 已配置，USER_MANAGED 验证演练通过且两个 deployment 均已丢弃；待冷启动修复复审、双轴审查、tag/Release 与各渠道正式发布。**
+**状态：0.13.0 发布准备中（最新已发布仍为 0.12.1）。通知栏暂停/恢复与 Maven Central 构建/workflow 已完成，单测 463 例通过；`VERSION_NAME=0.13.0`、文档/坐标与 CHANGELOG 已切换并推送 main；`maven-central` 环境与四个 Secrets 已配置，USER_MANAGED 验证演练通过且两个 deployment 均已丢弃；双轴审查已通过（Standards 无硬性违规/无阻塞；Spec 复核通过；修复 `327c33e`），待 tag `v0.13.0`、GitHub Release 与各渠道制品验证。**
 
 - 通知栏控制：`UpdateNotifier` 增加默认 no-op 的 `notifyDownloadPaused`/`cancelDownloadPaused`；Manager 在暂停、恢复、清理快照、Init 恢复时驱动通知；进度通知 4201 带「暂停」，暂停通知 4206 带「继续」（PendingIntent requestCode 4207/4208/4209）；`DownloadControlReceiver` `exported=false`，只调用已初始化的全局 Manager，不解析配置/token。
 - 测试：新增 7 例（core `AppUpdateManagerTest` 冷启动立即 resume 1 例；`AndroidUpdateNotifierTest` 3 例、`DownloadControlReceiverTest` 3 例），core 233→234、Android 82→88；总单测 463（core 234 / Android 88 / Compose 99 / Gitea 21 / Gitee 21）。
@@ -26,13 +26,14 @@
 - [x] 外部配置：Central Portal `io.github.iamkings` 命名空间与 GPG 公钥已由维护者确认；`maven-central` 环境与四个 Secrets 名称已核对（值不输出）
 - [x] 0.13.0 版本号/CHANGELOG/文档坐标切换
 - [x] Maven Central USER_MANAGED 验证演练通过并丢弃两个 deployment（首次因 `publishingTimeout` 冲突失败，修复后重试成功；均未发布）
-- [ ] 0.13.0 双轴审查、tag/Release 与制品验证
+- [x] 0.13.0 双轴审查通过（Standards 无硬性违规/无阻塞；Spec 复核通过；冷启动文档阻塞已修复）
+- [ ] tag `v0.13.0`、GitHub Release 与各渠道制品验证
 
 ### 0.13.0 进度记录
 
 - **2026-12-31**：维护者已轮换 Central Portal Token、确认 `io.github.iamkings` 命名空间与 GPG 公钥上传，并创建 `maven-central` GitHub Environment；已核对四个 Secrets 名称齐全（`MAVEN_CENTRAL_USERNAME`/`MAVEN_CENTRAL_PASSWORD`/`MAVEN_GPG_PRIVATE_KEY`/`MAVEN_GPG_PASSPHRASE`，不输出值），本机 GPG 空口令签名失败确认私钥受口令保护。版本与文档/安装坐标切至 0.13.0，完整本地门禁通过（462 例）；已提交并推送 main。
 - **2026-12-31**：USER_MANAGED 验证演练：首次运行 `52943282396` 上传 deployment `36a84447-de8d-4568-b43b-eb5a61ef4cf4` 后因 nmcp `publishingTimeout` 与 USER_MANAGED 冲突失败；修复 `76b4b7e` 后运行 `52943729924` 成功，上传 deployment `31fc5782-1761-4cf7-8cce-68d9f3bf35ec` 并通过 validation；两个 deployment 均已在 Central Portal 丢弃，Maven Central 上五个 0.13.0 POM 回读 404，尚未发布。
-- **2026-12-31**：双轴审查发现冷启动通知动作先于异步 Init 执行导致首次「继续」失效；已为 Manager 增加 `initCompleted` 等待、补冷启动 core/Android 测试与已初始化的 User-managed/validator 测试，同步文档状态。
+- **2026-12-31**：双轴审查发现冷启动通知动作先于异步 Init 执行导致首次「继续」失效；已为 Manager 增加 `initCompleted` 等待、补冷启动 core/Android 测试、validator 依赖 version 校验与 USER_MANAGED 测试，同步文档状态（`327c33e`，完整门禁 463 例通过）；复审通过：Standards 无硬性违规/无阻塞；Spec 复核通过、文档阻塞已解决。非阻塞边界：冷启动立即点「暂停」仍需 Manager 先观察到 RUNNING WorkState，留待后续优化。
 - **2026-12-31**：通知栏暂停/继续实现完成：core `UpdateNotifier` 默认回调、Manager 状态联动、Android 进度通知暂停 Action/暂停通知 4206 与 `DownloadControlReceiver`（exported=false，显式 PendingIntent，不携带配置/token）；新增 Android 6 例（总单测 462：core 233 / Android 88 / Compose 99 / Gitea 21 / Gitee 21）。Maven Central 构建与 workflow 接入完成：根 group/version 统一、Central 模式 sources/javadoc/GPG 签名/nmcp 聚合、`publish-maven-central.yml`、`publish-maven-central.sh`、`validate-maven-central-bundle.py` 与 7 例 workflow 脚本测试。本地使用临时测试 GPG key（仅验证用，未写入仓库）成功生成 5 模块 staging bundle，验证 POM/模块依赖坐标为 `io.github.iamkings`、26 个 `.asc` 签名通过、bundle 校验通过；`io.github.iamkings` 坐标 consumer smoke 通过。完整本地门禁与 7 项脚本校验通过（默认 `VERSION_NAME=0.12.1`，0.13.0 尚未切换/发布）。中央 Portal 命名空间验证、Portal 用户 Token 与 GPG Secrets 尚未提供，未向 Maven Central 上传。
 
 ## 0.12.1 审查修复（已发布）
@@ -283,9 +284,9 @@
 | 跨任务自动重试/退避 | P2 | 候选 | 单次任务内有线路重试与镜像回退；跨任务失败目前需用户手动重试；需避免与暂停/网络策略冲突 |
 | 增量/差分更新 | P3 / 已知边界 | 暂不做 | APK v2/v3 签名覆盖整文件，应用内无 release 私钥无法重签补丁；需单独协议与签名方案评估 |
 | 多 APK/ABI/App Bundle 选择 | P2 / 已知边界 | 待评估 | 当前单 universal APK；若对标商店级分发需单独立项 |
-| 通知栏暂停/恢复动作 | P1 | 已实现（0.13.0 发布准备中） | 进度通知「暂停」/暂停通知「继续」经 `exported=false` Receiver 调用既有状态机；待完整门禁/审查/版本发布 |
+| 通知栏暂停/恢复动作 | P1 | 已实现并通过审查（0.13.0 发布准备中） | 进度通知「暂停」/暂停通知「继续」经 `exported=false` Receiver 调用既有状态机；冷启动「继续」等待 Init 恢复；待 tag/Release；冷启动立即「暂停」边界留待后续 |
 | 运行时调整限速/显示当前限速 | P2 | 0.8.0 Should 未做 | 运行时更新令牌桶/重建 Work 与限速上限展示需独立设计/验证 |
-| Maven Central 发布 | P1（发行渠道） | 构建/workflow/Secrets 已就绪，USER_MANAGED 演练通过并丢弃（0.13.0 发布准备中）；待正式发布 | 五模块 `io.github.iamkings` 发布构建（sources/javadoc/GPG 签名/nmcp）、独立 workflow、bundle 校验与幂等脚本已完成；需要 Central Portal 命名空间验证、用户 Token、GPG 密钥与 Secrets |
+| Maven Central 发布 | P1（发行渠道） | 构建/workflow/Secrets 已就绪，USER_MANAGED 演练通过并丢弃（0.13.0 发布准备中）；待正式发布 | 五模块 `io.github.iamkings` 发布构建（sources/javadoc/GPG 签名/nmcp）、独立 workflow、bundle 校验与幂等脚本已完成；命名空间/GPG/Secrets 已配置，待正式 Release 发布并验证 |
 | 更多 UI 语言 | P3 | 候选 | 当前英文 + 简体中文 |
 
 ## 0.9.1 审查修复与工具更新（已发布）
