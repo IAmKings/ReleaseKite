@@ -111,7 +111,7 @@ GitHub Packages 不支持匿名访问。
 
 Maven Central 使用独立 groupId `io.github.iamkings`，五个模块与 JitPack/GitHub Packages 保持同一版本号；
 JitPack/GitHub Packages 既有坐标不变。首次发布需在 Central Portal 验证 `io.github.iamkings` 命名空间并配置
-维护者 Secrets（见 [maintainer.md](../skills/releasekite/references/maintainer.md)），在首次 0.13.0 发布完成前
+维护者 Secrets（见 [maintainer.md](https://github.com/IAmKings/ReleaseKite/blob/main/skills/releasekite/references/maintainer.md)），在首次 0.13.0 发布完成前
 仍请使用 §1.1/§1.2 的已发布通道。
 
 ```kotlin
