@@ -37,6 +37,8 @@ allprojects {
     version = releaseVersion
 }
 
+val centralPublishingType =
+    providers.gradleProperty("MAVEN_CENTRAL_PUBLISHING_TYPE").orNull ?: "AUTOMATIC"
 nmcpAggregation {
     // 根工程 ReleaseKite 与模块 :releasekite 仅大小写不同；根工程不下属任何 publication，
     // 允许重名避免 nmcp 的大小写不敏感校验误伤聚合解析。
@@ -44,10 +46,13 @@ nmcpAggregation {
     centralPortal {
         username = providers.environmentVariable("MAVEN_CENTRAL_USERNAME").orNull ?: ""
         password = providers.environmentVariable("MAVEN_CENTRAL_PASSWORD").orNull ?: ""
-        publishingType =
-            providers.gradleProperty("MAVEN_CENTRAL_PUBLISHING_TYPE").orNull ?: "AUTOMATIC"
+        publishingType = centralPublishingType
         validationTimeout = java.time.Duration.ofMinutes(30)
-        publishingTimeout = java.time.Duration.ofMinutes(30)
+        // nmcp 禁止 USER_MANAGED 同时设置 publishingTimeout（验证后等待人工发布）；
+        // 仅 AUTOMATIC 等待验证并自动发布时设置发布超时。
+        if (centralPublishingType == "AUTOMATIC") {
+            publishingTimeout = java.time.Duration.ofMinutes(30)
+        }
     }
 }
 
