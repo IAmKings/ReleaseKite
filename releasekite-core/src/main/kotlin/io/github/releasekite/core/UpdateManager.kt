@@ -134,6 +134,11 @@ class UpdateManager(
     private var retryPersistEpoch = 0L
     /** Init 异步完成信号：冷启动通知栏动作必须等暂停快照恢复后再 dispatch。 */
     private val initCompleted = CompletableDeferred<Unit>()
+    /**
+     * 0.14.0：冷启动通知栏立即「暂停」但首个 Downloading/RUNNING 尚未到达。
+     * 只影响冷启动后的首个下载态；新下载/恢复/dismiss/切通道会清除，避免误暂停后续任务。
+     */
+    private var pendingPause = false
 
     /** 下载结果交付守卫（0.5.1，参考 Sonlet SessionGenerationGuard）：迟到 workId 与旧交付 token 隔离。 */
     private val deliveryGuard = UpdateDeliveryGuard()
@@ -441,6 +446,7 @@ class UpdateManager(
             checkJob?.cancel()
             deliveryGuard.revokeDelivery()
             val wasDownloading = _state.value.phase is UpdatePhase.Downloading
+            pendingPause = false
             clearPausedSnapshot(effects)
             clearDownloadRetry(effects)
             if (wasDownloading) abortActiveDownload(effects)
@@ -706,6 +712,7 @@ class UpdateManager(
             if (event.generation != downloadGeneration) return null
             effects.add { environment.log("更新下载入队失败", event.error) }
             cancelDownloadWatchdog()
+            pendingPause = false
             retryWorkId = null
             activeDownloadWorkId = null
             downloadActiveInProcess = false
@@ -735,6 +742,7 @@ class UpdateManager(
                 downloadActiveInProcess = false
                 retryWorkId = null
                 effects.add { environment.log("更新下载启动看门狗超时：$currentId") }
+                pendingPause = false
                 handleDownloadFailure(
                     info = event.info,
                     failure = UpdateFailure.Timeout,
@@ -1128,6 +1136,7 @@ class UpdateManager(
     /** 仅允许在 reducer 内调用（已持有 transitionLock）；外部副作用写入 [effects]。 */
     private fun startDownloadInternal(effects: Effects) {
         val available = _state.value.phase as? UpdatePhase.Available ?: return
+        pendingPause = false
         val info = available.info
         deliveryGuard.retireWorkId(activeDownloadWorkId)
         deliveryGuard.revokeDelivery()
@@ -1364,13 +1373,33 @@ class UpdateManager(
 
     /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
     private fun pauseDownloadInternal(effects: Effects) {
+        val currentPhase = _state.value.phase
         if (isRetryWaiting()) {
+            pendingPause = false
             abortRetryWait(effects)
             _state.update { it.copy(phase = UpdatePhase.Idle) }
             return
         }
-        val phase = _state.value.phase as? UpdatePhase.Downloading ?: return
-        if (phase.paused) return
+        if (currentPhase !is UpdatePhase.Downloading) {
+            when (currentPhase) {
+                is UpdatePhase.Idle,
+                is UpdatePhase.Checking,
+                is UpdatePhase.Available,
+                is UpdatePhase.UpToDate,
+                is UpdatePhase.CheckFailed,
+                is UpdatePhase.RolloutPending,
+                -> pendingPause = true
+
+                else -> Unit
+            }
+            return
+        }
+        val phase = currentPhase
+        if (phase.paused) {
+            pendingPause = false
+            return
+        }
+        pendingPause = false
         clearDownloadRetry(effects)
         val snapshot = snapshotFromDownloading(phase)
         pausedDownload = snapshot
@@ -1397,6 +1426,7 @@ class UpdateManager(
 
     /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
     private fun resumeDownloadInternal(effects: Effects) {
+        pendingPause = false
         val phase = _state.value.phase as? UpdatePhase.Downloading ?: return
         if (!phase.paused) return
         clearDownloadRetry(effects)
@@ -1608,10 +1638,15 @@ class UpdateManager(
                         ),
                     )
                 }
+                if (pendingPause) {
+                    pendingPause = false
+                    pauseDownloadInternal(effects)
+                }
                 null
             }
 
             DownloadWorkState.Status.SUCCEEDED -> {
+                pendingPause = false
                 cancelDownloadWatchdog()
                 clearPausedSnapshot(effects)
                 clearDownloadRetry(effects)
@@ -1627,6 +1662,7 @@ class UpdateManager(
             DownloadWorkState.Status.FAILED,
             DownloadWorkState.Status.CANCELLED,
             -> {
+                pendingPause = false
                 cancelDownloadWatchdog()
                 downloadGeneration++
                 deliveryGuard.revokeDelivery()
@@ -2095,6 +2131,7 @@ class UpdateManager(
         effects: Effects,
         networkPolicyBlocked: Boolean = false,
     ) {
+        pendingPause = false
         deliveryGuard.revokeDelivery()
         clearPausedSnapshot(effects)
         clearDownloadRetry(effects)
@@ -2166,6 +2203,7 @@ class UpdateManager(
     }
 
     private fun reduceDismiss(effects: Effects) {
+        pendingPause = false
         val phase = _state.value.phase
         val retryWaiting = isRetryWaiting()
         if (retryWaiting) {

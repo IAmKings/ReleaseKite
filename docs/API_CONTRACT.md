@@ -228,8 +228,8 @@ data class UpdateUiState(
   0.8.0 调用兼容；持久化兼容读取 0.8.0 扁平快照与 0.8.1+ 嵌套 `info` 快照，写入统一为嵌套格式），
   冷启动只恢复暂停态、不自动续传；暂停态对应版本的 `.part`/分片不被 7 天缓存清理删除；旧自定义
   Store 默认不持久化但仍可进程内暂停/恢复。暂停会递增下载代际并忽略迟到的旧 Work 状态；
-  `startDownload()`/切通道/`dismiss()` 清理暂停快照，暂停态不产生 `DownloadFailed` 事件。
-- **0.14.0 自动重试持久化、Core 状态机与 Android 延迟调度**：新增 `DownloadRetryState(info, channel, autoRetryNumber, nextRetryAtMillis, updatedAtMillis = 0L)`；`UpdateStore` 通过默认实现方法 `downloadRetryState()`/`saveDownloadRetryState()` 读写，SharedPrefs 使用单 key `download_retry`（schema=1，嵌套 `info`）同步 commit，非法 JSON/schema/字段读取时返回 `null` 并清除 key，旧自定义 Store 无需改动。Manager Init 校验通道、目标版本、配置、重试序号、TTL 与时钟容差，并处理暂停/待安装冲突；检查成功目标变化/无更新/`NoRelease`、新下载、切通道、暂停/恢复、dismiss、手动 retry、成功/校验失败/终态失败等路径清除 retry 状态，清理不产生失败 UI。Core 自动重试按 `Network`/`Timeout`/5xx/408/425/429 等瞬时传输错误分类，按 `min(maxDelay, baseDelay×2^(n-1)×(rateLimited?4:1))` 与 ±20% 抖动计算延迟，先持久化 `DownloadRetryState` 再调用 `UpdateDownloadScheduler.enqueueDelayed`；中间失败不发送 `UpdateEvent.DownloadFailed`、不增加强制失败计数，终态失败只计一次；恢复时按持久化 `autoRetryNumber` 与剩余延迟续跑。不新增 `UpdatePhase` 子类，退避等待期间不因延迟 Work 的 `WAITING` 启动 20s 启动看门狗；手动 `retry()` 重置自动重试预算但不重置 `forcedEscapeFailures`。Android `WorkManagerUpdateDownloadScheduler.enqueueDelayed` 使用 `setInitialDelay` 持久化延迟、唯一工作 `REPLACE`、绑定 target，并按 workId/唯一工作取消；`UpdatePhase.Downloading` 末尾的 `autoRetryNumber`/`nextRetryAtMillis` 为向后兼容可选字段，用于 Compose 展示等待重试文案及无障碍描述（不新增 sealed 子类）。完整清理/代际/暂停/网络策略规则见 [0.14.0 M0 设计](0.14.0_M0_DESIGN.md)。
+  `startDownload()`/切通道/`dismiss()` 清理暂停快照，暂停态不产生 `DownloadFailed` 事件。0.14.0 冷启动立即暂停：首个 `Downloading`/`RUNNING` 尚未到达时 `pauseDownload()` 先缓冲暂停动作；首个 `RUNNING` 到达后使用其真实进度进入暂停、取消 Work、保存暂停快照并发出暂停通知；新下载、恢复下载、`dismiss()`、切通道与下载终态会清除该缓冲，避免误暂停后续任务。
+- **0.14.0 自动重试持久化、Core 状态机与 Android 延迟调度**：新增 `DownloadRetryState(info, channel, autoRetryNumber, nextRetryAtMillis, updatedAtMillis = 0L)`；`UpdateStore` 通过默认实现方法 `downloadRetryState()`/`saveDownloadRetryState()` 读写，SharedPrefs 使用单 key `download_retry`（schema=1，嵌套 `info`）同步 commit，非法 JSON/schema/字段读取时返回 `null` 并清除 key，旧自定义 Store 无需改动。Manager Init 校验通道、目标版本、配置、重试序号、TTL 与时钟容差，并处理暂停/待安装冲突；检查成功目标变化/无更新/`NoRelease`、新下载、切通道、暂停/恢复、dismiss、手动 retry、成功/校验失败/终态失败等路径清除 retry 状态，清理不产生失败 UI。Core 自动重试按 `Network`/`Timeout`/5xx/408/425/429 等瞬时传输错误分类，按 `min(maxDelay, baseDelay×2^(n-1)×(rateLimited?4:1))` 与 ±20% 抖动计算延迟，先持久化 `DownloadRetryState` 再调用 `UpdateDownloadScheduler.enqueueDelayed`；中间失败不发送 `UpdateEvent.DownloadFailed`、不增加强制失败计数，终态失败只计一次；恢复时按持久化 `autoRetryNumber` 与剩余延迟续跑。不新增 `UpdatePhase` 子类，退避等待期间不因延迟 Work 的 `WAITING` 启动 20s 启动看门狗；手动 `retry()` 重置自动重试预算但不重置 `forcedEscapeFailures`。Android `WorkManagerUpdateDownloadScheduler.enqueueDelayed` 使用 `setInitialDelay` 持久化延迟、唯一工作 `REPLACE`、绑定 target，并按 workId/唯一工作取消；`UpdatePhase.Downloading` 末尾的 `autoRetryNumber`/`nextRetryAtMillis` 为向后兼容可选字段，用于 Compose 展示等待重试文案及无障碍描述（不新增 sealed 子类）。冷启动通知栏立即暂停先经 `UpdateManager.pendingPause` 缓冲，首个 `RUNNING` 到达后执行；新下载、恢复、dismiss、切通道与终态清除缓冲。完整清理/代际/暂停/网络策略规则见 [0.14.0 M0 设计](0.14.0_M0_DESIGN.md)。
 - **0.9.0 网络策略**：`ReleaseKiteConfig.downloadNetworkPolicy = UNMETERED_ONLY` 时，Worker 在网络预检后
   若当前为计量网络，直接返回 `DownloadFailed(info, UpdateFailure.Network, networkPolicyBlocked=true)`
   （不启动 FGS、不写下载字节、不计入强制更新失败逃生次数）；默认 `ANY` 保持既有行为。自定义
@@ -609,7 +609,7 @@ class UpdateManager(
     fun checkNow()
     suspend fun checkForUpdateInBackground(): BackgroundCheckResult // 0.11.0 后台周期检查
     fun startDownload()
-    fun pauseDownload() // 0.8.0：非暂停下载态暂停；0.14.0 重试等待态清 retry 回 Idle
+    fun pauseDownload() // 0.8.0：非暂停下载态暂停；0.14.0 重试等待态清 retry 回 Idle/冷启动首个 RUNNING 前缓冲
     fun resumeDownload() // 0.8.0：仅暂停态生效
     fun retry()
     fun dismiss()
@@ -666,7 +666,7 @@ notifier、scheduler.cancel、日志、文件删除/清理等）；释放 `trans
 - 删除 `UpdateConfig.ensureChannel` 调用，改为 `notifier.prepare()`。
 
 0.8.0 下载控制约束：
-- `pauseDownload()` 仅对 `Downloading(paused=false)` 生效；重复暂停/非下载态 no-op。暂停更新
+- `pauseDownload()` 对 `Downloading(paused=false)` 生效；0.14.0 冷启动首个 `RUNNING` 前先缓冲暂停动作，到达后执行；重复暂停 no-op；新下载/恢复/dismiss/切通道/终态清除缓冲。暂停更新
   `.part`/分片文件不删除，状态变为 `Downloading(paused=true, bytesPerSecond=0, etaSeconds=-1)`，
   不弹出失败；迟到的旧 Work RUNNING/WAITING/SUCCEEDED/FAILED/CANCELLED 按暂停态与代际隔离忽略。
 - `resumeDownload()` 仅对 `Downloading(paused=true)` 生效；使用当前 `ReleaseKiteConfig` 与暂停快照

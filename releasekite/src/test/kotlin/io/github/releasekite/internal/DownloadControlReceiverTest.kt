@@ -19,7 +19,7 @@ import io.github.releasekite.core.UpdatePhase
 import io.github.releasekite.core.UpdateSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -84,12 +84,19 @@ class DownloadControlReceiverTest {
 
     private class FakeScheduler : UpdateDownloadScheduler {
         val requests: MutableList<DownloadRequest> = mutableListOf()
+        val cancelledWorkIds: MutableList<String?> = mutableListOf()
+        private val current = MutableStateFlow(DownloadWorkState())
         override suspend fun enqueue(request: DownloadRequest, onRequestId: (String) -> Unit) {
             requests += request
             onRequestId("work-${requests.size}")
         }
-        override fun observe(): Flow<DownloadWorkState> = emptyFlow()
-        override fun cancel(workId: String?) = Unit
+        override fun observe(): Flow<DownloadWorkState> = current
+        override fun cancel(workId: String?) {
+            cancelledWorkIds += workId
+        }
+        fun emit(state: DownloadWorkState) {
+            current.value = state
+        }
     }
 
     private fun initialize(scheduler: FakeScheduler = FakeScheduler()): UpdateManager =
@@ -167,5 +174,41 @@ class DownloadControlReceiverTest {
         }
         assertNull("恢复后应清除暂停通知", pausedNotification())
         assertEquals(1, scheduler.requests.size)
+    }
+
+    @Test
+    fun coldStartPauseBeforeWorkStateIsNotLost() = runBlocking {
+        val scheduler = FakeScheduler()
+        val manager = initialize(scheduler)
+
+        // 进程被通知广播冷启动：暂停先到，首个 RUNNING WorkState 尚未到达。
+        DownloadControlReceiver().onReceive(
+            application,
+            Intent(DownloadControlReceiver.ACTION_PAUSE),
+        )
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "cold-work",
+                status = DownloadWorkState.Status.RUNNING,
+                downloadedBytes = 40L,
+                totalBytes = 100L,
+                bytesPerSecond = 10L,
+                etaSeconds = 6L,
+                info = info(),
+            ),
+        )
+
+        awaitPhase(manager) { it is UpdatePhase.Downloading && it.paused }
+        val paused = manager.state.value.phase as UpdatePhase.Downloading
+        assertEquals(40L, paused.downloadedBytes)
+        assertEquals(100L, paused.totalBytes)
+        assertTrue("缓冲的暂停应取消冷启动恢复出的 Work", scheduler.cancelledWorkIds.contains("cold-work"))
+        withTimeout(5_000L) {
+            while (pausedNotification() == null) delay(10L)
+        }
+        assertNotNull("暂停后应展示 4206 暂停通知", pausedNotification())
+        withTimeout(5_000L) {
+            while (SharedPrefsUpdateStore(application).pausedDownload() == null) delay(10L)
+        }
     }
 }

@@ -4524,4 +4524,53 @@ class AppUpdateManagerTest {
         assertTrue("入队失败的任务不得进入已提交列表", scheduler.submittedWorkIds.isEmpty())
     }
 
+    // ── 0.14.0 M3 冷启动立即暂停 ─────────────────────────────────
+
+    @Test
+    fun coldStartPauseWaitsForFirstDownloadingWorkState() = runTest {
+        val store = FakeStore()
+        val scheduler = FakeScheduler()
+        val notifier = FakeNotifier()
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            scheduler = scheduler,
+            notifier = notifier,
+        )
+
+        // 冷启动广播早于首个 WorkState：Init 完成后暂停先被缓冲，UI 保持 Idle，不静默丢失。
+        manager.pauseDownload()
+        runCurrent()
+        assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+        assertNull(store.paused)
+        assertTrue(notifier.pausedNotifications.isEmpty())
+
+        val target = info("0.1.7")
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "cold-work",
+                status = DownloadWorkState.Status.RUNNING,
+                downloadedBytes = 40L,
+                totalBytes = 100L,
+                bytesPerSecond = 10L,
+                etaSeconds = 6L,
+                info = target,
+            ),
+        )
+        runCurrent()
+
+        val phase = manager.state.value.phase as UpdatePhase.Downloading
+        assertTrue("首个 RUNNING 到达后应自动应用缓冲的暂停", phase.paused)
+        assertEquals("0.1.7", phase.info.versionName)
+        assertEquals(40L, phase.downloadedBytes)
+        assertEquals(100L, phase.totalBytes)
+        assertEquals(0L, phase.bytesPerSecond)
+        assertEquals(-1L, phase.etaSeconds)
+        assertEquals("应取消冷启动恢复出来的下载 Work", listOf("cold-work"), scheduler.cancelledWorkIds)
+        assertNotNull("暂停应持久化 PausedDownload 快照", store.paused)
+        assertEquals(40L, store.paused?.downloadedBytes)
+        assertEquals(1, notifier.pausedNotifications.size)
+        assertEquals(40L, notifier.pausedNotifications.single().second)
+    }
+
 }
