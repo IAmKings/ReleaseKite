@@ -96,9 +96,9 @@ python3 scripts/test-custom-source-tool.py
 ### JitPack
 
 1. `VERSION_NAME` 更新并提交；
-2. 打 tag：`git tag v0.13.0 && git push origin v0.13.0`；
+2. 打 tag：`git tag v0.14.0 && git push origin v0.14.0`；
 3. JitPack 首次请求 tag 时构建；坐标：
-   `com.github.IAmKings.ReleaseKite:<module>:v0.13.0`；
+   `com.github.IAmKings.ReleaseKite:<module>:v0.14.0`；
 4. 用独立 consumer 验证，不只看 JitPack 页面绿。
 
 ### GitHub Packages
@@ -108,7 +108,7 @@ python3 scripts/test-custom-source-tool.py
 - 用 `GITHUB_TOKEN`（`packages: write`）发布五个模块到
   `https://maven.pkg.github.com/IAmKings/ReleaseKite`；
 - 版本不可覆盖（409）；同版本已存在时跳过重发并验证制品；
-- 消费端需要 `read:packages` token，artifact 版本是 `0.13.0`（不带 `v`）。
+- 消费端需要 `read:packages` token，artifact 版本是 `0.14.0`（不带 `v`）。
 
 ### Maven Central（0.13.0 接入）
 
@@ -117,7 +117,7 @@ python3 scripts/test-custom-source-tool.py
 1. 在 [Central Portal](https://central.sonatype.com/) 验证 `io.github.iamkings` 命名空间（本仓库已完成；GitHub 用户名通常可自动获得，组织名需按官方流程创建临时验证仓库）；
 2. 生成 Portal 用户 Token 的 username/password（不是账号密码）；准备专用 GPG 密钥，公钥上传到支持的 keyserver；
 3. 在 GitHub Environment `maven-central` 配置 Secrets：`MAVEN_CENTRAL_USERNAME`、`MAVEN_CENTRAL_PASSWORD`、`MAVEN_GPG_PRIVATE_KEY`、`MAVEN_GPG_PASSPHRASE`；
-4. 先用 `workflow_dispatch` + `publishing_type=USER_MANAGED` 验证 POM/签名/校验和，确认 Portal `VALIDATED` 后丢弃演练 deployment（本仓库已完成并通过，deployment 已丢弃）；正式 Release 触发 `AUTOMATIC` 发布（0.13.0 已发布并回读 25 个制品）；
+4. 先用 `workflow_dispatch` + `publishing_type=USER_MANAGED` 验证 POM/签名/校验和，确认 Portal `VALIDATED` 后丢弃演练 deployment（本仓库已完成并通过，deployment 已丢弃）；正式 Release 触发 `AUTOMATIC` 发布（0.13.0 已发布并回读 25 个制品；0.14.0 发布后按同一流程回读验证）；
 5. 已发布 GAV 不可覆盖。构建命令：`./gradlew -PGROUP=io.github.iamkings -PMAVEN_CENTRAL_PUBLISH=true publishAggregationToCentralPortal`；本地 staging 可用 `nmcpZipAggregation` + `python3 scripts/validate-maven-central-bundle.py build/nmcp/zip/aggregation.zip --group io.github.iamkings --version <version>` 检查。
 
 `.github/workflows/publish-maven-central.yml` 负责发布；`scripts/publish-maven-central.sh` 在坐标已存在时跳过并验证、部分存在时失败、发布后回读 `repo1.maven.org`。没有 Secrets 时不要伪造发布记录。

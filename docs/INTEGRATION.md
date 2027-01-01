@@ -32,7 +32,7 @@ dependencyResolutionManagement {
 dependencies {
     // JitPack 多模块坐标：com.github.IAmKings.ReleaseKite:<module>:<tag>
     // Compose UI + Android 适配层 + core（api 传递依赖，一步到位）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.13.0")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.14.0")
 
     // 宿主自己的 Compose 栈（库仅 api 暴露 compose-ui/ui-graphics；
     // BOM/material3/activity-compose 等由宿主按自己的 Compose 版本声明）
@@ -44,24 +44,24 @@ dependencies {
 ```
 
 > **坐标说明**：本仓库 JitPack 坐标为 `com.github.IAmKings.ReleaseKite:<module>:<tag>`
-> （tag 如 `v0.13.0`）；根工程本身不发布制品，不要依赖
+> （tag 如 `v0.14.0`）；根工程本身不发布制品，不要依赖
 > `com.github.IAmKings:ReleaseKite`。
 >
 > 只需要部分模块时使用同样的坐标格式：
 >
 > ```kotlin
 > // Android 适配层（无 Compose UI）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.13.0")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite:v0.14.0")
 > // 纯 JVM 引擎（自建平台适配/工具）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.13.0")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite-core:v0.14.0")
 > // Gitea 可选源（仅需要 Gitea 时加，0.10.0）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.13.0")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.14.0")
 > // Gitee 可选源（仅需要 Gitee 时加，0.12.0）
-> implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitee:v0.13.0")
+> implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitee:v0.14.0")
 > ```
 >
 > 本地验证/离线场景用 `./gradlew publishToMavenLocal` 发布后走 `mavenLocal()`，
-> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.13.0`（见 §1.2）。
+> 坐标为本仓库默认 groupId：`com.github.IAmKings.ReleaseKite:releasekite-compose:0.14.0`（见 §1.2）。
 
 ### 1.2 本地 Maven 仓库 / GitHub Packages
 
@@ -77,8 +77,8 @@ repositories { mavenLocal() }
 
 // app/build.gradle.kts
 dependencies {
-    // mavenLocal artifact 版本为 0.13.0（不带 v；JitPack tag 为 v0.13.0）
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.13.0")
+    // mavenLocal artifact 版本为 0.14.0（不带 v；JitPack tag 为 v0.14.0）
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.14.0")
 }
 ```
 
@@ -100,8 +100,8 @@ repositories {
     }
 }
 
-// app/build.gradle.kts（GitHub Packages artifact 版本 0.13.0）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.13.0")
+// app/build.gradle.kts（GitHub Packages artifact 版本 0.14.0）
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.14.0")
 ```
 
 若依赖解析报 `401 Unauthorized`，先确认 token 带 `read:packages`（组织包还需检查包的可见性）；
@@ -111,13 +111,13 @@ GitHub Packages 不支持匿名访问。
 
 Maven Central 使用独立 groupId `io.github.iamkings`，五个模块与 JitPack/GitHub Packages 保持同一版本号；
 JitPack/GitHub Packages 既有坐标不变。`io.github.iamkings` 命名空间、GPG 公钥与维护者 Secrets 已配置，
-USER_MANAGED 验证演练已通过且 deployment 已丢弃，0.13.0 已正式发布，可直接使用 `io.github.iamkings` 坐标；
+USER_MANAGED 验证演练已通过且 deployment 已丢弃，0.13.0 已正式发布；0.14.0 版本号/坐标已切换，发布验证后可直接使用 `io.github.iamkings` 坐标；
 JitPack/GitHub Packages 渠道同样保留。
 
 ```kotlin
-// 0.13.0 首次 Maven Central 发布后可用
-implementation("io.github.iamkings:releasekite-compose:0.13.0")
-// 可选模块同 group：io.github.iamkings:releasekite-source-gitea:0.13.0
+// 0.14.0 Maven Central 坐标（发布验证后可用）
+implementation("io.github.iamkings:releasekite-compose:0.14.0")
+// 可选模块同 group：io.github.iamkings:releasekite-source-gitea:0.14.0
 ```
 
 发布流水线由 `.github/workflows/publish-maven-central.yml` 在 GitHub Release published 时自动执行
@@ -254,7 +254,7 @@ ReleaseKite.initialize(
 
 ```kotlin
 // app/build.gradle.kts
-implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.13.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.14.0")
 ```
 
 ```kotlin
@@ -295,7 +295,7 @@ ReleaseKite.initialize(
 使用 Gitee API v5 作为版本源时，单独引入纯 JVM 可选模块：
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitee:v0.13.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitee:v0.14.0")
 
 val config = ReleaseKiteConfig(
     repository = "owner/repo",                       // Gitee 仓库路径
@@ -620,6 +620,14 @@ ReleaseKite.schedulePeriodicCheck(this, intervalMinutes = 360)
   `cancelDownloadPaused()` 清除 4206；Worker 取消只清 4201，避免误删暂停通知；
 - 暂停通知缺失/通知权限被拒时，应用内 Compose 暂停/恢复入口仍可用；不会影响下载状态机；
 - 自定义 `UpdateNotifier` 可使用默认 no-op 回调保持兼容；需要自定义通知时实现两个新回调即可。
+
+### 5.8 下载自动重试与冷启动暂停（0.14.0）
+
+- 自动重试：仅对 `Network`、`Timeout`、HTTP 5xx/408/425/429 或 `rateLimited=true` 的 Http 失败自动重试；解析、校验、安装、下架等错误不重试。默认最多自动重试 2 次，基础退避 30 秒、单次上限 5 分钟；指数倍率 2、±20% 抖动、限流 4×。可通过 `ReleaseKiteConfig` 末尾的 `downloadAutoRetryMaxRetries`、`downloadAutoRetryBaseDelayMs`、`downloadAutoRetryMaxDelayMs` 调整，`maxRetries=0` 关闭跨任务自动重试。
+- 重试等待期间不显示失败弹窗、不发送 `DownloadEvent.DownloadFailed`、不增强制失败计数；自动预算耗尽或遇到不可重试错误才进入最终 `DownloadFailed` 并只计一次。`UpdatePhase.Downloading` 末尾新增可选 `autoRetryNumber`/`nextRetryAtMillis`（默认 0），Compose 弹窗/设置行展示等待重试文案，进度条无障碍描述同步。
+- 计划持久化：`UpdateStore.downloadRetryState()/saveDownloadRetryState()` 默认实现兼容旧自定义 Store；SharedPrefs 使用 `releasekite_update` 的 `download_retry` 单 key（schema=1）。重启后按持久化序号和剩余延迟恢复，不重置预算；先写状态再入队，取消/新下载/切通道/dismiss/手动 retry/成功/终态失败会清理。`UNMETERED_ONLY` 拦截不创建/续跑重试，暂停/恢复按既有暂停快照语义并清理重试状态。
+- WorkManager：`UpdateDownloadScheduler.enqueueDelayed` 默认在当前进程延迟后调用 `enqueue`，`WorkManagerUpdateDownloadScheduler` 覆盖为 `setInitialDelay`、唯一工作 `REPLACE`、绑定目标与按 workId/唯一工作取消；旧自定义调度器无需改动即可编译。
+- 冷启动立即暂停：Manager 在首个 `RUNNING` 前缓冲通知栏暂停动作，到达后按真实进度暂停、取消 Work、持久化 `PausedDownload` 并发出暂停通知；新下载/恢复/dismiss/切通道/终态清除缓冲，不影响 0.13.0 冷启动「继续」。
 
 ## 6. FileProvider / WorkManager / 备份 / R8
 

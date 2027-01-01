@@ -38,10 +38,10 @@ dependencyResolutionManagement {
 
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.13.0")
+    implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.14.0")
     // 仅使用 Gitea/Gitee 源时额外添加
-    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.13.0")
-    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitee:v0.13.0")
+    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.14.0")
+    // implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitee:v0.14.0")
 
     // 宿主自己的 Compose 栈（版本按宿主工程；BOM 可用宿主自己的覆盖库传递的约束）
     implementation(platform("androidx.compose:compose-bom:<宿主 BOM 版本>"))
@@ -51,7 +51,7 @@ dependencies {
 }
 ```
 
-Maven Central（0.13.0 已发布；命名空间/GPG/Secrets 已配置，USER_MANAGED 演练通过并已丢弃，使用 `io.github.iamkings:releasekite-compose:0.13.0`）见 [INTEGRATION §1.3](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#13-maven-central013-起接入)。GitHub Packages 备选（需要 `read:packages` token；artifact 版本 `0.13.0`）见
+Maven Central（0.13.0 起已发布；命名空间/GPG/Secrets 已配置，USER_MANAGED 演练通过并已丢弃；0.14.0 坐标 `io.github.iamkings:releasekite-compose:0.14.0`，发布验证状态见 ROADMAP）见 [INTEGRATION §1.3](https://github.com/IAmKings/ReleaseKite/blob/main/docs/INTEGRATION.md#13-maven-central013-起接入)。GitHub Packages 备选（需要 `read:packages` token；artifact 版本 `0.14.0`）见
 [release-workflow.md](release-workflow.md) 的“GitHub Packages”一节；本地验证可先
 `./gradlew publishToMavenLocal` 后加 `mavenLocal()`。
 

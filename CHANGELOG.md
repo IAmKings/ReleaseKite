@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+## [0.14.0] - 2027-01-01
+
+### Added
+
+- **跨任务下载自动重试**：`DownloadRetryPolicy` 对 `Network`、`Timeout`、HTTP 5xx/408/425/429/`rateLimited` 自动重试，对解析/校验/安装/下架等不可恢复错误不重试；退避采用指数倍率 2、±20% 抖动、限流 4× 与单次 `maxDelay` 截断。`ReleaseKiteConfig` 末尾新增 `downloadAutoRetryMaxRetries`（默认 2，范围 0..5，0 关闭）、`downloadAutoRetryBaseDelayMs`（默认 30_000ms，>=0）、`downloadAutoRetryMaxDelayMs`（默认 300_000ms，必须 >= 基础退避）。
+- **重试持久化与跨进程恢复**：新增 `DownloadRetryState`；`UpdateStore.downloadRetryState()/saveDownloadRetryState()` 增加默认兼容方法，`InMemoryUpdateStore` 与 `SharedPrefsUpdateStore`（`releasekite_update` 单 key `download_retry`，schema=1，同步 commit）实现读写；损坏/非法 key 读取时返回 `null` 并清除。Manager 在 Init 校验通道/目标版本/配置/TTL/时钟容差/暂停与待安装冲突，按持久化的 `autoRetryNumber` 与剩余延迟恢复；先持久化再调度，旧代际、旧 workId 与重复 FAILED 不会重复推进预算。
+- **Android 延迟调度与重试等待 UI**：`UpdateDownloadScheduler.enqueueDelayed` 提供兼容默认实现；`WorkManagerUpdateDownloadScheduler` 使用 `setInitialDelay` 持久化延迟（负延迟归零）、沿用唯一工作 `REPLACE`、绑定下载目标并按 workId/唯一工作取消。`UpdatePhase.Downloading` 末尾追加向后兼容可选字段 `autoRetryNumber`/`nextRetryAtMillis`，Compose 弹窗/设置行新增中英文等待重试文案并更新进度条无障碍描述。
+- **冷启动立即暂停**：`UpdateManager.pendingPause` 在首个 `RUNNING` 到达前缓冲通知栏暂停，首个 `RUNNING` 到达后按真实进度执行暂停、取消 Work、保存 `PausedDownload` 并发出暂停通知；新下载/恢复/dismiss/切通道/终态会清除缓冲，不误暂停后续任务。
+
+### Fixed
+
+- 修复可恢复下载失败直接进入 `DownloadFailed` 的问题：中间自动重试失败不发送 `DownloadFailed` 事件、不增强制失败计数；重试耗尽或不可重试失败只计一次。手动 `retry()` 重置自动重试预算，但保留 `forcedEscapeFailures` 计数。
+- 修复暂停/恢复、网络策略与自动重试的交互：重试等待态暂停/dismiss 清理 `download_retry` 并取消延迟 Work；活动重试暂停保存进度快照；继续/新下载从重试预算 1 开始；`UNMETERED_ONLY` 拦截不创建/续跑重试且不增强制失败计数；`NetworkPolicyBlocked` 保持既有失败提示。
+- 修复通知栏冷启动立即点击「暂停」早于首个 WorkState 到达时静默丢失的问题；0.13.0 冷启动立即「继续」路径保持兼容。
+
+### Tests
+
+- 测试总量 **501 例**（core 265 / Android 92 / Compose 102 / Gitea 21 / Gitee 21），0 失败为门禁；新增 `DownloadRetryPolicyTest`、自动重试清理/状态机/交互/冷启动暂停的 core 回归、Android 延迟调度与 Receiver 冷启动暂停回归、Compose 中英文等待重试 UI/无障碍回归；完整门禁含 Debug/Release、lint、`publishToMavenLocal` 与 consumer R8 smoke。
+
 ## [0.13.0] - 2026-12-31
 
 ### Added

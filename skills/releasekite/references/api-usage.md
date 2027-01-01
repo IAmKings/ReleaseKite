@@ -121,6 +121,7 @@ ReleaseKiteUpdateDialog(
 - 强制更新的“暂时退出”只在本进程关闭当前强制弹窗；下次冷启动仍按强制缓存提示，直到服务端 policy 恢复或被新检查清除；
 - 旧版本没有 target 绑定的任务会被取消并保留半包；不要手工删除 target prefs 来“修复”。
 - 0.13.0 起默认通知栏提供「暂停」/「继续」Action（进度通知 4201 与暂停通知 4206）；内部 `DownloadControlReceiver` 已由库 manifest 声明为 `exported=false`，不要重复声明或导出。广播冷启动依赖宿主既有的 `Application.onCreate → ReleaseKite.initialize()`；未初始化时 Action 安全忽略并写日志。不要自己给该 receiver 发隐式广播或向 Intent 塞配置/token。
+- 0.14.0 下载自动重试：默认对 `Network`/`Timeout`/HTTP 5xx/408/425/429/`rateLimited` 最多自动重试 2 次（退避 30s 起、5 分钟上限、指数 2×、±20% 抖动、限流 4×）；`ReleaseKiteConfig` 末尾可配 `downloadAutoRetryMaxRetries`（0..5，0 关闭）、`downloadAutoRetryBaseDelayMs`、`downloadAutoRetryMaxDelayMs`。中间失败不进入 `DownloadFailed`，最终失败只计一次强制失败；`Downloading.autoRetryNumber`/`nextRetryAtMillis` 表示等待重试，重启由 `UpdateStore` 的 `download_retry` 恢复。冷启动首个 `RUNNING` 前点击通知栏暂停会先缓冲并在真实进度到达后应用。
 
 ## 7. 何时升级/回退
 

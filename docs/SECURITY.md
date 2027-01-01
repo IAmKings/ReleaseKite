@@ -115,15 +115,15 @@
   自定义源的请求日志/隐私由宿主负责；库不持久化、不打印 `requestHeadersProvider` 返回的鉴权头；
 - `installId` 是本地随机 UUID，仅用于灰度分桶，永不离开设备；
 - 更新状态存于两个 SharedPreferences：`releasekite_update`（节流/缓存/线路健康/待安装记录，以及 0.8.0
-  起的 `paused_download` 暂停快照）与 `releasekite_download_target`（本次下载的 `UpdateInfo` + `workId`
-  绑定，用于跨进程恢复下载身份）；两者只含公开的 Release 元数据（版本、说明、URL、SHA 等）与本地下载
-  进度，不含账号、设备标识或用户数据；暂停快照对应版本的 `.part`/分片即使超过 7 天也不会被缓存清理
+  起的 `paused_download` 暂停快照，以及 0.14.0 起的 `download_retry` 自动重试计划）与 `releasekite_download_target`（本次下载的 `UpdateInfo` + `workId`
+  绑定，用于跨进程恢复下载身份）；这些状态只含公开的 Release 元数据（版本、说明、URL、SHA 等）、本地下载
+  进度与重试序号/时间，不含账号、设备标识或用户数据；`download_retry` 损坏或非法时会安全返回 null 并清除；暂停快照对应版本的 `.part`/分片即使超过 7 天也不会被缓存清理
   删除（保留到恢复、切换通道或放弃更新）。示例应用
   `allowBackup=false`；宿主如需备份请排除这两个文件（见 [`INTEGRATION.md`](INTEGRATION.md) §6.3）；
 - 通知只包含版本号与状态文案（「发现新版本」/「更新已下载」/「下载已暂停」），不含敏感内容；0.11.0 周期检查通知
   点击只打开宿主 launcher，不携带安装标记/URL/凭据；0.13.0 通知栏暂停/继续动作使用显式广播、`exported=false` 的
   `DownloadControlReceiver`，Intent 只含 `PAUSE_DOWNLOAD`/`RESUME_DOWNLOAD` action，不带配置/URL/token，
-  且只在 `ReleaseKite` 已初始化时调用 Manager，不从 Intent 重建配置。
+  且只在 `ReleaseKite` 已初始化时调用 Manager，不从 Intent 重建配置。0.14.0 冷启动暂停缓冲仅保存在进程内，不新增广播字段、权限或外部请求。
 - 0.11.0 后台周期检查由宿主显式启用（`ReleaseKite.schedulePeriodicCheck`），沿用同一 GitHub/Gitea/Gitee/
   自定义 `UpdateSource` 与缓存策略；`autoCheckEnabled=false` 时跳过且不联网；默认仅非计量网络且电量不低
   （`unmeteredOnly=false` 可允许移动网络），不引入新的第三方 SDK/遥测/服务端；周期 Worker 无输入 Data，

@@ -197,6 +197,14 @@ Worker 在应用不在前台时自行落盘并发出「更新已下载」通知�
   显式 `PendingIntent.getBroadcast` 指向 `DownloadControlReceiver`（`exported=false`），只携带 action 常量，
   接收器仅调用已初始化的全局 Manager；未初始化时记录日志并安全忽略，不从 Intent 重建配置。
 
+### 5.8 下载自动重试与冷启动暂停（0.14.0）
+
+- `DownloadRetryPolicy`（core）统一失败分类：`Network`/`Timeout`/HTTP 5xx/408/425/429/`rateLimited` 可重试；指数退避 `min(maxDelay, baseDelay×2^(n-1)×(rateLimited?4:1))` 叠加 ±20% 抖动并夹紧；负责 TTL、状态有效性与目标一致性判断。
+- `DownloadRetryState`（`info`、`channel`、`autoRetryNumber`、`nextRetryAtMillis`、`updatedAtMillis`）通过 `UpdateStore.downloadRetryState()/saveDownloadRetryState()` 持久化；Android `SharedPrefsUpdateStore` 写入 `download_retry` 单 key JSON（schema=1），非法 key 读取时清除。Manager 先写状态再调用 `enqueueDelayed`，并用 generation/epoch 丢弃旧写回与旧回调；Init 按持久化序号与剩余延迟恢复，TTL 失效或目标/暂停/待安装冲突时清理。
+- `UpdateManager` 将可重试失败转为有限重试：中间失败不发 `UpdateEvent.DownloadFailed`、不增强制失败计数；超预算/不可重试才进入终态并计一次。恢复/新下载/切通道/dismiss/暂停/网络策略/手动 retry 按 M0 规则清理或重置预算。
+- Android `WorkManagerUpdateDownloadScheduler.enqueueDelayed` 使用 `setInitialDelay` 持久化延迟、唯一工作 `REPLACE`、target 绑定与按 workId/唯一工作取消；延迟任务的 `WAITING` 不被当作启动看门狗。`UpdatePhase.Downloading` 末尾追加可选 `autoRetryNumber`/`nextRetryAtMillis`，Compose 展示等待重试状态并同步无障碍描述。
+- `UpdateManager.pendingPause` 缓冲冷启动首个 `RUNNING` 前的通知栏暂停；`RUNNING` 到达后以真实进度暂停、取消 Work、保存 `PausedDownload` 并通知。新下载/恢复/dismiss/切通道/终态清理缓冲，不改变 `DownloadControlReceiver` 的安全边界。
+
 ## 6. 状态机
 
 `UpdatePhase` 是 UI 的唯一数据源（`UpdateUiState.phase`）：

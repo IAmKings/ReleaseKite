@@ -24,16 +24,18 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 
 - **零后端**：默认公开 GitHub Release 即版本源；0.5.0 起可注入自定义 `UpdateSource` 或覆盖 `releasesApiBase`，0.9.0 起支持自定义 HTTPS 下载 host，0.10.0 起提供独立 Gitea 可选源，0.12.0 新增 Gitee 可选源。
 - **安全闭环**：HTTPS + host 白名单 → SHA-256 → 包名/versionCode/签名校验 → 系统安装器，不做静默安装。
-- **后台与弱网**：WorkManager 唯一任务、通知、跨进程 `.part` 续传、可选多分片下载、速度/ETA 观测、镜像/线路回退；0.11.0 起可选后台周期检查，0.13.0 起通知栏支持暂停/继续。
+- **后台与弱网**：WorkManager 唯一任务、通知、跨进程 `.part` 续传、可选多分片下载、速度/ETA 观测、镜像/线路回退；0.11.0 起可选后台周期检查，0.13.0 起通知栏支持暂停/继续，0.14.0 起下载失败按可恢复分类自动重试，并在冷启动时保留通知栏立即暂停动作。
 - **策略完整**：Beta 通道、灰度分桶、强制更新、缓存/节流与失败逃生阈值。
 - **权限缺失可诊断**：通知、安装、网络或前台服务权限缺失时不会让宿主崩溃，会降级执行并在 `ReleaseKite` 日志 tag 下给出可定位警告。
 - **Compose 原生**：自带 `ReleaseKiteHost`、更新弹窗、设置行/设置区；也可只用 Android 适配层或纯 JVM core 自绘 UI。
 
-## 最新更新（0.13.0）
+## 最新更新（0.14.0）
 
-- **通知栏暂停/继续**：进度通知新增「暂停」按钮；暂停后由 Manager 发送独立的暂停通知（含「继续」按钮），通过 `exported=false` 的 `DownloadControlReceiver` 调用已有 pause/resume 状态机；Intent 不携带配置/下载地址/token，未初始化或权限被拒时安全降级。新增 core 通知回调（旧自定义 notifier 默认 no-op）与 Android/Receiver 6 例测试。
-- **Maven Central 发布接入**：五模块加入 Central 发布构建（`io.github.iamkings` 坐标、sources/javadoc、GPG 签名、nmcp 聚合部署）、独立 `publish-maven-central.yml`、本地 bundle 校验与发布/幂等脚本；命名空间、GPG 公钥与 GitHub `maven-central` Secrets 已配置，USER_MANAGED 验证演练通过并丢弃后，已随 0.13.0 正式发布到 Maven Central；现有 JitPack/GitHub Packages 坐标不变。
-- 测试：当前仓库 **463 例**（core 234 / Android 88 / Compose 99 / Gitea 21 / Gitee 21），另含 Maven Central 发布脚本 9 例与 staging bundle 校验。0.13.0 已通过双轴审查、tag `v0.13.0` 与 GitHub Release 发布，并完成 Maven Central、GitHub Packages 与 JitPack 制品验证。
+- **跨任务下载自动重试**：`DownloadRetryPolicy` 对瞬时网络/超时/5xx/限流失败按指数退避（倍率 2、±20% 抖动、限流 4×、可配上限）自动重试，不可恢复失败不重试。新增 `downloadAutoRetryMaxRetries`（默认 2，0..5）、`downloadAutoRetryBaseDelayMs`（默认 30s）、`downloadAutoRetryMaxDelayMs`（默认 5min）配置；中间失败不弹终态失败、不增强制失败计数，手动重试重置自动预算但保留强制计数。
+- **重试计划持久化与恢复**：新增 `DownloadRetryState` 与 `UpdateStore.downloadRetryState()/saveDownloadRetryState()` 兼容接口；SharedPrefs 单 key `download_retry`（schema=1，损坏/过期清理）。Init 按持久化序号、绝对截止时间与 TTL 恢复；先持久化再调度，旧代际/旧 workId 不重复推进。
+- **Android 延迟调度与 UI**：WorkManager `enqueueDelayed` 使用 `setInitialDelay` 持久化延迟、唯一工作 `REPLACE`；Compose 弹窗/设置行新增中英文“等待自动重试（第 n 次）”文案与无障碍描述。
+- **冷启动立即暂停**：通知栏暂停早于首个 `RUNNING` 到达时由 Manager 缓冲，到达后按真实进度暂停、取消 Work、保存快照并发出暂停通知；不影响 0.13.0 冷启动「继续」路径。
+- 测试：当前仓库 **501 例**（core 265 / Android 92 / Compose 102 / Gitea 21 / Gitee 21），0 失败；0.14.0 版本号与文档坐标已切换，双轴审查、tag 与各渠道发布验证待执行。
 
 ## 5 分钟接入
 
@@ -47,10 +49,10 @@ repositories {
     maven("https://jitpack.io")
 }
 
-// app/build.gradle.kts（Maven Central，0.13.0 起；见 docs/INTEGRATION.md）
-implementation("io.github.iamkings:releasekite-compose:0.13.0")
+// app/build.gradle.kts（Maven Central，0.14.0；见 docs/INTEGRATION.md）
+implementation("io.github.iamkings:releasekite-compose:0.14.0")
 // 或 JitPack：
-// implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.13.0")
+// implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.14.0")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
@@ -201,7 +203,7 @@ API 不返回 digest）；内置下载需在 `downloadHostAllowlist` 同时允�
 | [架构](docs/ARCHITECTURE.md) / [安全](docs/SECURITY.md) | 模块边界、状态机、安全链、商店合规 |
 | [测试与验收](docs/TESTING.md) | 自动化矩阵、门禁命令、真机验收清单 |
 | [路线图](docs/ROADMAP.md) | 版本发布记录、后续候选评估与历史归档 |
-| [CHANGELOG](CHANGELOG.md) | 0.5.0–0.13.0 完整变更历史 |
+| [CHANGELOG](CHANGELOG.md) | 0.5.0–0.14.0 完整变更历史 |
 | [Gitea 源示例](samples/gitea-source/README.md) | Gitea 可选源模块接入示例与鉴权边界 |
 | [Gitee 源示例](samples/gitee-source/README.md) | Gitee API v5 可选源接入、附件/token/Range 限制示例 |
 | [自定义源示例](samples/custom-source/README.md) | 公共/私有更新源接入示例、校验工具与安全边界 |
@@ -245,7 +247,7 @@ Methods and policies are documented in the [documentation site](https://iamkings
 [integration guide](docs/INTEGRATION.md) and [release pipeline](docs/RELEASE_PIPELINE.md).
 
 ```kotlin
-implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.13.0")
+implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:v0.14.0")
 ```
 
 ## License

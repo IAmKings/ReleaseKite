@@ -6,8 +6,8 @@
 ## 1. 添加依赖
 
 ```kotlin
-// app/build.gradle.kts（JitPack tag 版本；GitHub Packages/mavenLocal 用不带 v 的 0.13.0）
-implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.13.0")
+// app/build.gradle.kts（JitPack tag 版本；GitHub Packages/mavenLocal 用不带 v 的 0.14.0）
+implementation("com.github.IAmKings.ReleaseKite:releasekite-source-gitea:v0.14.0")
 ```
 
 ## 2. 初始化（公共仓库/公共资产或预签名 URL）
