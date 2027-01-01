@@ -55,6 +55,9 @@ data class ReleaseKiteConfig(
     val downloadMaxBytesPerSecond: Long = 0L, // 0.8.0：0=不限速；>0 单流/分片/线路重试共享令牌桶
     val downloadNetworkPolicy: DownloadNetworkPolicy = DownloadNetworkPolicy.ANY, // 0.9.0：ANY/UNMETERED_ONLY
     val downloadHostAllowlist: Set<String> = emptySet(), // 0.9.0：非空 = 自定义源下载 host 白名单
+    val downloadAutoRetryMaxRetries: Int = UpdateDefaults.DOWNLOAD_AUTO_RETRY_MAX_RETRIES, // 0.14.0：0..5，0=关闭跨任务自动重试
+    val downloadAutoRetryBaseDelayMs: Long = UpdateDefaults.DOWNLOAD_AUTO_RETRY_BASE_DELAY_MS, // 0.14.0
+    val downloadAutoRetryMaxDelayMs: Long = UpdateDefaults.DOWNLOAD_AUTO_RETRY_MAX_DELAY_MS, // 0.14.0
 )
 ```
 构造时 `require(...)` 校验：
@@ -65,7 +68,8 @@ data class ReleaseKiteConfig(
 - 0.9.0：`downloadHostAllowlist` 仅接受纯 host（不含 scheme/路径/空格）；默认空集合 = GitHub Release 模式，
   非空进入自定义源下载模式（仅允许这些 HTTPS host，路径不限定 GitHub release 布局，不自动尝试 GitHub 镜像）；
   `downloadNetworkPolicy` 默认 `ANY`，`UNMETERED_ONLY` 在 Worker 预检阶段拦截计量网络；
-- `downloadFilePrefix` 仅允许 `[A-Za-z0-9._-]`（非法字符替换为 `_`，不抛异常）。
+- `downloadFilePrefix` 仅允许 `[A-Za-z0-9._-]`（非法字符替换为 `_`，不抛异常）；
+- 0.14.0：`downloadAutoRetryMaxRetries` 在 `0..5`（默认 2，0 关闭跨任务自动重试）；`downloadAutoRetryBaseDelayMs >= 0`（默认 30_000）；`downloadAutoRetryMaxDelayMs >= downloadAutoRetryBaseDelayMs`（默认 300_000）；自动重试调度/退避细节见 [0.14.0 M0 设计](0.14.0_M0_DESIGN.md)。
 
 默认镜像 `UpdateDefaults.DEFAULT_DOWNLOAD_MIRRORS`（面向中国大陆的公共 GitHub 代理，按顺序回退）：
 `ghfast.top` → `gh-proxy.com` → `ghproxy.net`。镜像只覆盖 Release 资产下载
@@ -223,7 +227,7 @@ data class UpdateUiState(
   冷启动只恢复暂停态、不自动续传；暂停态对应版本的 `.part`/分片不被 7 天缓存清理删除；旧自定义
   Store 默认不持久化但仍可进程内暂停/恢复。暂停会递增下载代际并忽略迟到的旧 Work 状态；
   `startDownload()`/切通道/`dismiss()` 清理暂停快照，暂停态不产生 `DownloadFailed` 事件。
-- **0.14.0 自动重试持久化（实现中）**：新增 `DownloadRetryState(info, channel, autoRetryNumber, nextRetryAtMillis, updatedAtMillis = 0L)`；`UpdateStore` 通过默认实现方法 `downloadRetryState()`/`saveDownloadRetryState()` 读写，SharedPrefs 使用单 key `download_retry`（schema=1，嵌套 `info`）同步 commit，旧自定义 Store 无需改动。完整清理/代际/暂停/网络策略规则见 [0.14.0 M0 设计](0.14.0_M0_DESIGN.md)。
+- **0.14.0 自动重试持久化与清理（清理层已实现，调度待实现）**：新增 `DownloadRetryState(info, channel, autoRetryNumber, nextRetryAtMillis, updatedAtMillis = 0L)`；`UpdateStore` 通过默认实现方法 `downloadRetryState()`/`saveDownloadRetryState()` 读写，SharedPrefs 使用单 key `download_retry`（schema=1，嵌套 `info`）同步 commit，非法 JSON/schema/字段读取时返回 `null` 并清除 key，旧自定义 Store 无需改动。Manager Init 校验通道、目标版本、配置、重试序号、TTL 与时钟容差，并处理暂停/待安装冲突；检查成功目标变化/无更新/`NoRelease`、新下载、切通道、暂停/恢复、dismiss、手动 retry、成功/校验失败/终态失败等路径清除 retry 状态，清理不产生失败 UI。完整清理/代际/暂停/网络策略规则见 [0.14.0 M0 设计](0.14.0_M0_DESIGN.md)。
 - **0.9.0 网络策略**：`ReleaseKiteConfig.downloadNetworkPolicy = UNMETERED_ONLY` 时，Worker 在网络预检后
   若当前为计量网络，直接返回 `DownloadFailed(info, UpdateFailure.Network, networkPolicyBlocked=true)`
   （不启动 FGS、不写下载字节、不计入强制更新失败逃生次数）；默认 `ANY` 保持既有行为。自定义

@@ -210,4 +210,46 @@ class ReleaseKiteConfigTest {
             ReleaseKiteConfig(repository = "a/b", installMode = UpdateInstallMode.PACKAGE_INSTALLER).installMode,
         )
     }
+
+    @Test
+    fun downloadAutoRetryDefaultsAndValidation() {
+        val defaults = ReleaseKiteConfig(repository = "a/b")
+        assertEquals(2, defaults.downloadAutoRetryMaxRetries)
+        assertEquals(30_000L, defaults.downloadAutoRetryBaseDelayMs)
+        assertEquals(300_000L, defaults.downloadAutoRetryMaxDelayMs)
+        assertEquals(UpdateDefaults.DOWNLOAD_AUTO_RETRY_MAX_RETRIES, defaults.downloadAutoRetryMaxRetries)
+        assertEquals(UpdateDefaults.DOWNLOAD_AUTO_RETRY_BASE_DELAY_MS, defaults.downloadAutoRetryBaseDelayMs)
+        assertEquals(UpdateDefaults.DOWNLOAD_AUTO_RETRY_MAX_DELAY_MS, defaults.downloadAutoRetryMaxDelayMs)
+
+        val disabled = ReleaseKiteConfig(
+            repository = "a/b",
+            downloadAutoRetryMaxRetries = 0,
+            downloadAutoRetryBaseDelayMs = 0L,
+            downloadAutoRetryMaxDelayMs = 0L,
+        )
+        assertEquals(0, disabled.downloadAutoRetryMaxRetries)
+        val maxBoundary = ReleaseKiteConfig(
+            repository = "a/b",
+            downloadAutoRetryMaxRetries = 5,
+            downloadAutoRetryBaseDelayMs = 1_000L,
+            downloadAutoRetryMaxDelayMs = 1_000L,
+        )
+        assertEquals(5, maxBoundary.downloadAutoRetryMaxRetries)
+
+        listOf(-1, 6).forEach { retries ->
+            assertThrows("应拒绝 downloadAutoRetryMaxRetries=$retries", IllegalArgumentException::class.java) {
+                ReleaseKiteConfig(repository = "a/b", downloadAutoRetryMaxRetries = retries)
+            }
+        }
+        assertThrows("应拒绝负的基础退避", IllegalArgumentException::class.java) {
+            ReleaseKiteConfig(repository = "a/b", downloadAutoRetryBaseDelayMs = -1L)
+        }
+        assertThrows("应拒绝小于基础退避的最大退避", IllegalArgumentException::class.java) {
+            ReleaseKiteConfig(
+                repository = "a/b",
+                downloadAutoRetryBaseDelayMs = 2_000L,
+                downloadAutoRetryMaxDelayMs = 1_999L,
+            )
+        }
+    }
 }

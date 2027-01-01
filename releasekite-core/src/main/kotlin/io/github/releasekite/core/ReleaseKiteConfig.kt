@@ -120,6 +120,15 @@ data class ReleaseKiteConfig(
      * `HttpUpdateDownloader` 的 `requestHeadersProvider`（仅首跳发送）。
      */
     val downloadHostAllowlist: Set<String> = emptySet(),
+    /**
+     * 0.14.0 下载自动重试次数上限：`0` 关闭跨任务自动重试；`2` 表示首次失败后
+     * 最多再自动重试 2 次（总计最多 3 次下载尝试）。放在末尾保持旧构造调用兼容。
+     */
+    val downloadAutoRetryMaxRetries: Int = UpdateDefaults.DOWNLOAD_AUTO_RETRY_MAX_RETRIES,
+    /** 0.14.0 第一次自动重试的基础等待时间（毫秒）；0 表示立即重试（主要用于测试/特殊宿主）。 */
+    val downloadAutoRetryBaseDelayMs: Long = UpdateDefaults.DOWNLOAD_AUTO_RETRY_BASE_DELAY_MS,
+    /** 0.14.0 单次自动重试退避上限（毫秒），必须不小于基础等待时间。 */
+    val downloadAutoRetryMaxDelayMs: Long = UpdateDefaults.DOWNLOAD_AUTO_RETRY_MAX_DELAY_MS,
 ) {
 
     init {
@@ -150,6 +159,15 @@ data class ReleaseKiteConfig(
         require(
             downloadHostAllowlist.all(::isValidDownloadHost),
         ) { "downloadHostAllowlist 每项必须是纯 host（不含 scheme/路径/空格）：$downloadHostAllowlist" }
+        require(downloadAutoRetryMaxRetries in 0..UpdateDefaults.MAX_DOWNLOAD_AUTO_RETRIES) {
+            "downloadAutoRetryMaxRetries 必须在 0..${UpdateDefaults.MAX_DOWNLOAD_AUTO_RETRIES} 之间：$downloadAutoRetryMaxRetries"
+        }
+        require(downloadAutoRetryBaseDelayMs >= 0L) {
+            "downloadAutoRetryBaseDelayMs 必须 >= 0：$downloadAutoRetryBaseDelayMs"
+        }
+        require(downloadAutoRetryMaxDelayMs >= downloadAutoRetryBaseDelayMs) {
+            "downloadAutoRetryMaxDelayMs 必须 >= downloadAutoRetryBaseDelayMs：$downloadAutoRetryMaxDelayMs < $downloadAutoRetryBaseDelayMs"
+        }
     }
 
     /**
@@ -197,6 +215,18 @@ object UpdateDefaults {
 
     /** 强制更新连续下载失败多少次后允许暂时退出。 */
     const val FORCED_ESCAPE_FAILURES = 3
+
+    /** 0.14.0 下载自动重试默认次数上限（首次失败后最多再试 2 次）。 */
+    const val DOWNLOAD_AUTO_RETRY_MAX_RETRIES = 2
+
+    /** 0.14.0 下载自动重试次数配置的硬上限（防止配置导致长时间重试风暴）。 */
+    const val MAX_DOWNLOAD_AUTO_RETRIES = 5
+
+    /** 0.14.0 下载自动重试基础退避：30 秒。 */
+    const val DOWNLOAD_AUTO_RETRY_BASE_DELAY_MS = 30_000L
+
+    /** 0.14.0 下载自动重试单次退避上限：5 分钟。 */
+    const val DOWNLOAD_AUTO_RETRY_MAX_DELAY_MS = 300_000L
 
     /**
      * 默认下载镜像前缀（按顺序回退，全部为公共 GitHub 代理，前缀 + 完整 GitHub URL）。

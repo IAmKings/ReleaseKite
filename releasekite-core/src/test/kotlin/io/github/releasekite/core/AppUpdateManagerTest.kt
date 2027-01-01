@@ -100,6 +100,11 @@ class AppUpdateManagerTest {
         override fun savePausedDownload(paused: PausedDownload?) {
             if (persistPause) this.paused = paused
         }
+        var retry: DownloadRetryState? = null
+        override fun downloadRetryState(): DownloadRetryState? = retry
+        override fun saveDownloadRetryState(retry: DownloadRetryState?) {
+            this.retry = retry
+        }
         private var outcome: InstallOutcome? = null
         override fun pendingInstallOutcome(): InstallOutcome? = outcome
         override fun savePendingInstallOutcome(outcome: InstallOutcome?) {
@@ -325,6 +330,20 @@ class AppUpdateManagerTest {
 
     private fun testScope(scope: kotlinx.coroutines.test.TestScope): CoroutineScope =
         CoroutineScope(SupervisorJob() + StandardTestDispatcher(scope.testScheduler))
+
+    private fun retryState(
+        target: UpdateInfo = info("0.1.7"),
+        channel: UpdateChannel = UpdateChannel.STABLE,
+        retryNumber: Int = 1,
+        nextRetryAtMillis: Long = 1_700_000_030_000L,
+        updatedAtMillis: Long = 1_700_000_000_000L,
+    ) = DownloadRetryState(
+        info = target,
+        channel = channel,
+        autoRetryNumber = retryNumber,
+        nextRetryAtMillis = nextRetryAtMillis,
+        updatedAtMillis = updatedAtMillis,
+    )
 
     // ── 检查节流/展示 ────────────────────────────────────────────
 
@@ -3006,6 +3025,531 @@ class AppUpdateManagerTest {
         runCurrent()
 
         assertTrue("进入下载后应清理更新可用通知", notifier.cancelAvailableCalls >= 1)
+    }
+
+    // ── 0.14.0 download_retry 清理规则（R-CLEAN / TC-CLEAN） ─────────
+
+    @Test
+    fun expiredDownloadRetryIsClearedOnInitWithoutFailure() = runTest {
+        val now = 1_700_000_000_000L
+        val ttl = 24L * 60 * 60 * 1_000L
+        val maxFuture = 5L * 60 * 1_000L + 5L * 60 * 1_000L
+        val invalidStates = mapOf(
+            "updatedAt=0" to retryState(updatedAtMillis = 0L, nextRetryAtMillis = now + 30_000L),
+            "updatedAt<0" to retryState(updatedAtMillis = -1L, nextRetryAtMillis = now + 30_000L),
+            "updatedAt 超过 TTL" to retryState(updatedAtMillis = now - ttl - 1L),
+            "nextRetryAt<0" to retryState(nextRetryAtMillis = -1L, updatedAtMillis = now),
+            "nextRetryAt 超过时钟容差" to retryState(
+                nextRetryAtMillis = now + maxFuture + 1L,
+                updatedAtMillis = now,
+            ),
+        )
+        invalidStates.forEach { (label, state) ->
+            val store = FakeStore().apply { retry = state }
+            val scheduler = FakeScheduler()
+            val manager = manager(
+                scope = testScope(this),
+                store = store,
+                scheduler = scheduler,
+                now = now,
+            )
+            advanceUntilIdle()
+            assertNull("$label 应在 Init 清理", store.retry)
+            assertTrue("$label 清理不得进入失败态", manager.state.value.phase is UpdatePhase.Idle)
+            assertTrue(
+                "$label 清理应取消冷启动时无 id 的唯一重试 Work",
+                scheduler.cancelledWorkIds.contains(null),
+            )
+        }
+
+        val validPast = retryState(nextRetryAtMillis = now - 1L, updatedAtMillis = now)
+        val validStore = FakeStore().apply { retry = validPast }
+        val validScheduler = FakeScheduler()
+        val validManager = manager(
+            scope = testScope(this),
+            store = validStore,
+            scheduler = validScheduler,
+            now = now,
+        )
+        advanceUntilIdle()
+        assertEquals("TTL 内已到期的重试计划应保留等待后续调度", validPast, validStore.retry)
+        assertTrue(validManager.state.value.phase is UpdatePhase.Idle)
+        assertTrue("有效计划不得在 Init 被取消", validScheduler.cancelledWorkIds.isEmpty())
+    }
+
+    @Test
+    fun downloadRetryWithMismatchedChannelVersionOrConfigIsCleared() = runTest {
+        val now = 1_700_000_000_000L
+
+        val channelStore = FakeStore().apply {
+            retry = retryState(channel = UpdateChannel.BETA, updatedAtMillis = now)
+        }
+        val channelManager = manager(scope = testScope(this), store = channelStore, now = now)
+        advanceUntilIdle()
+        assertNull("通道不一致的 download_retry 应在 Init 清理", channelStore.retry)
+        assertTrue(channelManager.state.value.phase is UpdatePhase.Idle)
+
+        val versionStore = FakeStore().apply {
+            retry = retryState(target = info("0.1.6"), updatedAtMillis = now)
+        }
+        val versionManager = manager(scope = testScope(this), store = versionStore, now = now)
+        advanceUntilIdle()
+        assertNull("目标版本不再更新的 download_retry 应在 Init 清理", versionStore.retry)
+        assertTrue(versionManager.state.value.phase is UpdatePhase.Idle)
+
+        val disabledStore = FakeStore().apply {
+            retry = retryState(updatedAtMillis = now)
+        }
+        val disabledManager = manager(
+            scope = testScope(this),
+            store = disabledStore,
+            now = now,
+            config = testConfig.copy(downloadAutoRetryMaxRetries = 0),
+        )
+        advanceUntilIdle()
+        assertNull("maxRetries=0 时应清理旧 download_retry", disabledStore.retry)
+        assertTrue(disabledManager.state.value.phase is UpdatePhase.Idle)
+
+        listOf(0, 3, -1).forEach { retryNumber ->
+            val store = FakeStore().apply {
+                retry = retryState(retryNumber = retryNumber, updatedAtMillis = now)
+            }
+            val manager = manager(scope = testScope(this), store = store, now = now)
+            advanceUntilIdle()
+            assertNull("autoRetryNumber=$retryNumber 越界时应在 Init 清理", store.retry)
+            assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+        }
+    }
+
+    @Test
+    fun pausedDownloadWinsOverStaleRetryStateOnInit() = runTest {
+        val now = 1_700_000_000_000L
+        val target = info("0.1.7")
+        val paused = PausedDownload(
+            info = target,
+            downloadedBytes = 4L,
+            totalBytes = 16L,
+            pausedAtMillis = now - 1_000L,
+        )
+        val store = FakeStore().apply {
+            this.paused = paused
+            retry = retryState(target = target, updatedAtMillis = now)
+        }
+        val source = FakeSource()
+        val manager = manager(scope = testScope(this), store = store, source = source, now = now)
+        advanceUntilIdle()
+
+        assertNull("暂停快照优先，冲突的 download_retry 应被清理", store.retry)
+        assertEquals("暂停快照必须保留", paused, store.paused)
+        val phase = manager.state.value.phase as UpdatePhase.Downloading
+        assertTrue(phase.paused)
+        assertEquals("0.1.7", phase.info.versionName)
+        assertEquals("Init 不得自动重新下载", 0, source.calls)
+    }
+
+    @Test
+    fun downloadRetryIsClearedWhenTargetAlreadyDownloadedOrInstalled() = runTest {
+        val now = 1_700_000_000_000L
+        val target = info("0.1.7")
+        val workDir = tempFolder.newFolder()
+        val apk = writeApk(workDir, "pending-retry-0.1.7.apk")
+        val source = FakeSource()
+        val installer = FakeInstaller()
+        val pendingStore = FakeStore().apply {
+            downloadedVersion = target.versionName
+            downloadedApkPath = apk.absolutePath
+            retry = retryState(target = target, updatedAtMillis = now)
+        }
+        val pendingManager = manager(
+            scope = testScope(this),
+            store = pendingStore,
+            source = source,
+            installer = installer,
+            workDir = workDir,
+            now = now,
+        )
+        advanceUntilIdle()
+        assertNull("已有待安装 APK 时应清理 download_retry", pendingStore.retry)
+        assertEquals("0.1.7", pendingStore.downloadedVersion)
+        assertEquals(apk.absolutePath, pendingStore.downloadedApkPath)
+
+        pendingManager.onAppEntered()
+        advanceUntilIdle()
+        assertTrue("待安装 APK 应走原续装路径", installer.installed != null)
+        assertEquals("续装不得重新发起更新检查", 0, source.calls)
+
+        val installedStore = FakeStore().apply {
+            retry = retryState(target = target, updatedAtMillis = now)
+        }
+        val installedManager = manager(
+            scope = testScope(this),
+            store = installedStore,
+            now = now,
+            currentVersionName = "0.1.7",
+        )
+        advanceUntilIdle()
+        assertNull("目标版本已安装时应清理 download_retry", installedStore.retry)
+        assertTrue(installedManager.state.value.phase is UpdatePhase.Idle)
+
+        val launchedStore = FakeStore().apply {
+            installerLaunchedVersion = "0.1.7"
+            retry = retryState(target = target, updatedAtMillis = now)
+        }
+        val launchedManager = manager(scope = testScope(this), store = launchedStore, now = now)
+        advanceUntilIdle()
+        assertNull("安装器已对目标拉起时应清理 download_retry", launchedStore.retry)
+        assertTrue(launchedManager.state.value.phase is UpdatePhase.Idle)
+    }
+
+    @Test
+    fun successfulCheckPreservesSameTargetRetryButClearsChangedTarget() = runTest {
+        val now = 1_700_000_000_000L
+        val target = info("0.1.7")
+        val retry = retryState(target = target, updatedAtMillis = now)
+
+        val sameStore = FakeStore().apply { this.retry = retry }
+        val sameManager = manager(
+            scope = testScope(this),
+            store = sameStore,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            now = now,
+        )
+        sameManager.checkNow()
+        advanceUntilIdle()
+        assertEquals("同目标检查成功应保留 download_retry", retry, sameStore.retry)
+        assertTrue(sameManager.state.value.phase is UpdatePhase.Available)
+
+        val changedStore = FakeStore().apply { this.retry = retry }
+        val changedManager = manager(
+            scope = testScope(this),
+            store = changedStore,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.8")))),
+            now = now,
+        )
+        changedManager.checkNow()
+        advanceUntilIdle()
+        assertNull("目标版本变化后应清理旧 download_retry", changedStore.retry)
+
+        val noUpdateStore = FakeStore().apply { this.retry = retry }
+        val noUpdateManager = manager(
+            scope = testScope(this),
+            store = noUpdateStore,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.6")))),
+            now = now,
+        )
+        noUpdateManager.checkNow()
+        advanceUntilIdle()
+        assertNull("检查结果不再有更新时应清理 download_retry", noUpdateStore.retry)
+        assertTrue(noUpdateManager.state.value.phase is UpdatePhase.UpToDate)
+
+        val noReleaseStore = FakeStore().apply { this.retry = retry }
+        val noReleaseManager = manager(
+            scope = testScope(this),
+            store = noReleaseStore,
+            source = FakeSource(
+                mutableListOf(Result.failure(UpdateException(UpdateFailure.NoRelease))),
+            ),
+            now = now,
+        )
+        noReleaseManager.checkNow()
+        advanceUntilIdle()
+        assertNull("NoRelease 应清理 download_retry", noReleaseStore.retry)
+    }
+
+    @Test
+    fun backgroundCheckAppliesSameRetryTargetRule() = runTest {
+        val now = 1_700_000_000_000L
+        val target = info("0.1.7")
+        val retry = retryState(target = target, updatedAtMillis = now)
+
+        val sameStore = FakeStore().apply { this.retry = retry }
+        val sameManager = manager(
+            scope = testScope(this),
+            store = sameStore,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            now = now,
+            foreground = false,
+        )
+        advanceUntilIdle()
+        assertTrue(sameManager.checkForUpdateInBackground() is BackgroundCheckResult.UpdateAvailable)
+        assertEquals("后台检查同目标成功应保留 download_retry", retry, sameStore.retry)
+
+        val changedStore = FakeStore().apply { this.retry = retry }
+        val changedManager = manager(
+            scope = testScope(this),
+            store = changedStore,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.8")))),
+            now = now,
+            foreground = false,
+        )
+        advanceUntilIdle()
+        val changedResult = changedManager.checkForUpdateInBackground()
+        advanceUntilIdle()
+        assertTrue(changedResult is BackgroundCheckResult.UpdateAvailable)
+        assertNull("后台检查目标变化后应清理 download_retry", changedStore.retry)
+
+        val failedStore = FakeStore().apply { this.retry = retry }
+        val failedManager = manager(
+            scope = testScope(this),
+            store = failedStore,
+            source = FakeSource(
+                mutableListOf(Result.failure(UpdateException(UpdateFailure.Network))),
+            ),
+            now = now,
+            foreground = false,
+        )
+        advanceUntilIdle()
+        val failedResult = failedManager.checkForUpdateInBackground()
+        advanceUntilIdle()
+        assertEquals(BackgroundCheckResult.Failed(UpdateFailure.Network), failedResult)
+        assertEquals("后台普通检查失败不得清理 download_retry", retry, failedStore.retry)
+
+        val noReleaseStore = FakeStore().apply { this.retry = retry }
+        val noReleaseManager = manager(
+            scope = testScope(this),
+            store = noReleaseStore,
+            source = FakeSource(
+                mutableListOf(Result.failure(UpdateException(UpdateFailure.NoRelease))),
+            ),
+            now = now,
+            foreground = false,
+        )
+        advanceUntilIdle()
+        val noReleaseResult = noReleaseManager.checkForUpdateInBackground()
+        advanceUntilIdle()
+        assertEquals(BackgroundCheckResult.Failed(UpdateFailure.NoRelease), noReleaseResult)
+        assertNull("后台 NoRelease 应清理 download_retry", noReleaseStore.retry)
+    }
+
+    @Test
+    fun failedCheckDoesNotClearDownloadRetry() = runTest {
+        val now = 1_700_000_000_000L
+        listOf(UpdateFailure.Network, UpdateFailure.Timeout).forEach { failure ->
+            val retry = retryState(updatedAtMillis = now)
+            val store = FakeStore().apply { this.retry = retry }
+            val manager = manager(
+                scope = testScope(this),
+                store = store,
+                source = FakeSource(
+                    mutableListOf(Result.failure(UpdateException(failure))),
+                ),
+                now = now,
+            )
+            manager.checkNow()
+            advanceUntilIdle()
+            assertEquals("检查失败 $failure 不应清理 download_retry", retry, store.retry)
+            assertTrue(manager.state.value.phase is UpdatePhase.CheckFailed)
+        }
+    }
+
+    @Test
+    fun newDownloadChannelDismissAndManualRetryClearRetryState() = runTest {
+        val now = 1_700_000_000_000L
+        val target = info("0.1.7")
+        val retry = retryState(target = target, updatedAtMillis = now)
+
+        val downloadStore = FakeStore().apply { this.retry = retry }
+        val downloadManager = manager(
+            scope = testScope(this),
+            store = downloadStore,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            now = now,
+        )
+        downloadManager.checkNow()
+        advanceUntilIdle()
+        assertEquals(retry, downloadStore.retry)
+        downloadManager.startDownload()
+        runCurrent()
+        assertNull("开始新下载应清理 download_retry", downloadStore.retry)
+        assertTrue(downloadManager.state.value.phase is UpdatePhase.Downloading)
+
+        val channelStore = FakeStore().apply { this.retry = retry }
+        val channelManager = manager(
+            scope = testScope(this),
+            store = channelStore,
+            now = now,
+            config = testConfig.copy(betaChannelEnabled = true),
+        )
+        advanceUntilIdle()
+        channelManager.setChannel(UpdateChannel.BETA)
+        advanceUntilIdle()
+        assertNull("切换通道应清理 download_retry", channelStore.retry)
+        assertEquals(UpdateChannel.BETA, channelManager.state.value.channel)
+
+        val dismissStore = FakeStore().apply { this.retry = retry }
+        val dismissManager = manager(scope = testScope(this), store = dismissStore, now = now)
+        advanceUntilIdle()
+        dismissManager.dismiss()
+        advanceUntilIdle()
+        assertNull("dismiss 应清理 download_retry", dismissStore.retry)
+
+        val retryStore = FakeStore()
+        val retryScheduler = FakeScheduler()
+        val retryManager = manager(
+            scope = testScope(this),
+            store = retryStore,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            scheduler = retryScheduler,
+            now = now,
+        )
+        retryManager.checkNow()
+        advanceUntilIdle()
+        retryManager.startDownload()
+        runCurrent()
+        retryScheduler.emit(
+            DownloadWorkState(
+                workId = retryScheduler.lastWorkId,
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.ChecksumMismatch,
+                info = target,
+            ),
+        )
+        advanceUntilIdle()
+        assertTrue(retryManager.state.value.phase is UpdatePhase.DownloadFailed)
+        // 模拟持久化 key 在失败终态后仍残留：手动 retry 必须把它一并清除。
+        retryStore.retry = retry
+        retryManager.retry()
+        runCurrent()
+        assertNull("手动 retry 应清理 download_retry", retryStore.retry)
+        assertTrue(retryManager.state.value.phase is UpdatePhase.Downloading)
+    }
+
+    @Test
+    fun retryStateClearsOnSuccessVerificationFailureAndFinalFailure() = runTest {
+        val now = 1_700_000_000_000L
+        val target = info("0.1.7")
+        val retry = retryState(target = target, updatedAtMillis = now)
+
+        // 成功：历史/重试 Work 直接 SUCCEEDED，进入校验/安装前即清理。
+        val successDir = tempFolder.newFolder()
+        val successApk = writeApk(successDir, "retry-success-0.1.7.apk")
+        val successStore = FakeStore().apply { this.retry = retry }
+        val successScheduler = FakeScheduler()
+        val successInstaller = FakeInstaller()
+        val successManager = manager(
+            scope = testScope(this),
+            store = successStore,
+            scheduler = successScheduler,
+            installer = successInstaller,
+            workDir = successDir,
+            now = now,
+        )
+        advanceUntilIdle()
+        assertEquals(retry, successStore.retry)
+        successScheduler.emit(
+            DownloadWorkState(
+                workId = "retry-success",
+                status = DownloadWorkState.Status.RUNNING,
+                downloadedBytes = 8L,
+                totalBytes = 16L,
+                info = target,
+            ),
+        )
+        runCurrent()
+        successScheduler.emit(
+            DownloadWorkState(
+                workId = "retry-success",
+                status = DownloadWorkState.Status.SUCCEEDED,
+                apkPath = successApk.absolutePath,
+                info = target,
+            ),
+        )
+        advanceUntilIdle()
+        assertNull("下载成功应清理 download_retry", successStore.retry)
+        assertTrue(successManager.state.value.phase is UpdatePhase.Idle)
+        assertTrue(successInstaller.installed != null)
+
+        // 校验失败：清理 retry 并进入终态失败。
+        val invalidDir = tempFolder.newFolder()
+        val invalidApk = writeApk(invalidDir, "retry-invalid-0.1.7.apk")
+        val invalidStore = FakeStore().apply { this.retry = retry }
+        val invalidScheduler = FakeScheduler()
+        val invalidManager = manager(
+            scope = testScope(this),
+            store = invalidStore,
+            scheduler = invalidScheduler,
+            validator = FakeValidator(UpdateFailure.ApkInvalid),
+            workDir = invalidDir,
+            now = now,
+        )
+        advanceUntilIdle()
+        assertEquals(retry, invalidStore.retry)
+        invalidScheduler.emit(
+            DownloadWorkState(
+                workId = "retry-invalid",
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        invalidScheduler.emit(
+            DownloadWorkState(
+                workId = "retry-invalid",
+                status = DownloadWorkState.Status.SUCCEEDED,
+                apkPath = invalidApk.absolutePath,
+                info = target,
+            ),
+        )
+        advanceUntilIdle()
+        val invalidPhase = invalidManager.state.value.phase as UpdatePhase.DownloadFailed
+        assertEquals(UpdateFailure.ApkInvalid, invalidPhase.failure)
+        assertNull("校验失败应清理 download_retry", invalidStore.retry)
+
+        // 终态失败：不可重试失败直接进入 DownloadFailed 并清理。
+        val failedStore = FakeStore().apply { this.retry = retry }
+        val failedScheduler = FakeScheduler()
+        val failedManager = manager(
+            scope = testScope(this),
+            store = failedStore,
+            scheduler = failedScheduler,
+            now = now,
+        )
+        advanceUntilIdle()
+        assertEquals(retry, failedStore.retry)
+        failedScheduler.emit(
+            DownloadWorkState(
+                workId = "retry-failed",
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        failedScheduler.emit(
+            DownloadWorkState(
+                workId = "retry-failed",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.ChecksumMismatch,
+                info = target,
+            ),
+        )
+        advanceUntilIdle()
+        assertTrue(failedManager.state.value.phase is UpdatePhase.DownloadFailed)
+        assertNull("终态失败应清理 download_retry", failedStore.retry)
+
+        // 冷启动历史失败回放：静默清理，不弹失败态，同时清掉残留 retry 计划。
+        val historicalStore = FakeStore().apply { this.retry = retry }
+        val historicalScheduler = FakeScheduler()
+        val historicalManager = manager(
+            scope = testScope(this),
+            store = historicalStore,
+            scheduler = historicalScheduler,
+            now = now,
+        )
+        advanceUntilIdle()
+        assertEquals(retry, historicalStore.retry)
+        historicalScheduler.emit(
+            DownloadWorkState(
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        advanceUntilIdle()
+        assertNull("历史失败回放应清理 download_retry", historicalStore.retry)
+        assertTrue(
+            "历史失败回放不得重新进入失败 UI",
+            historicalManager.state.value.phase is UpdatePhase.Idle,
+        )
     }
 
 }

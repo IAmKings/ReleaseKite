@@ -121,6 +121,12 @@ class UpdateManager(
     @Volatile
     private var pausedDownload: PausedDownload? = null
     private val pausedPersistLock = Any()
+    /** 0.14.0：下载自动重试计划（与 PausedDownload 互斥；== null 时不得残留 Store key）。 */
+    @Volatile
+    private var downloadRetryState: DownloadRetryState? = null
+    /** 尚未落地的重试 Work id（后续重试调度阶段绑定；清理时同步取消）。 */
+    private var retryWorkId: String? = null
+    private val retryPersistLock = Any()
     /** Init 异步完成信号：冷启动通知栏动作必须等暂停快照恢复后再 dispatch。 */
     private val initCompleted = CompletableDeferred<Unit>()
 
@@ -271,6 +277,7 @@ class UpdateManager(
         val consumedWorkId: String?,
         val pendingInstallOutcome: InstallOutcome?,
         val pausedDownload: PausedDownload?,
+        val downloadRetryState: DownloadRetryState?,
     )
 
     private sealed interface InstallPendingPlan {
@@ -338,6 +345,11 @@ class UpdateManager(
             } else {
                 null
             },
+            downloadRetryState = if (event is Event.Init) {
+                runCatching { store.downloadRetryState() }.getOrNull()
+            } else {
+                null
+            },
         )
     }
 
@@ -355,6 +367,7 @@ class UpdateManager(
     private fun reduce(event: Event, effects: Effects, snapshot: StoreSnapshot): Any? {
         when (event) {
         Event.Init -> {
+            restoreDownloadRetryOnInit(snapshot, effects)
             val restored = snapshot.pausedDownload
             if (restored != null && isNewerVersion(restored.info.versionName, environment.currentVersionName)) {
                 pausedDownload = restored
@@ -423,6 +436,7 @@ class UpdateManager(
             deliveryGuard.revokeDelivery()
             val wasDownloading = _state.value.phase is UpdatePhase.Downloading
             clearPausedSnapshot(effects)
+            clearDownloadRetry(effects)
             if (wasDownloading) abortActiveDownload(effects)
             _state.update { it.copy(channel = channel, phase = UpdatePhase.Idle) }
         }
@@ -482,6 +496,7 @@ class UpdateManager(
             if (event.id != taskId) return null
             event.result.fold(
                 onSuccess = { info ->
+                    invalidateRetryIfTargetChanged(info, effects)
                     val nowSuccess = clock()
                     val nowAttempt = clock()
                     effects.add {
@@ -523,6 +538,9 @@ class UpdateManager(
                 },
                 onFailure = { error ->
                     val failure = (error as? UpdateException)?.failure ?: UpdateFailure.Network
+                    if (failure == UpdateFailure.NoRelease) {
+                        clearDownloadRetry(effects, hadPersistedState = true)
+                    }
                     val attemptNow = clock()
                     effects.add {
                         store.lastAttemptAtMillis = attemptNow
@@ -587,6 +605,7 @@ class UpdateManager(
             if (event.id != taskId) return null
             if (_state.value.phase !is UpdatePhase.Available) return null
             event.result.onSuccess { latest ->
+                invalidateRetryIfTargetChanged(latest, effects)
                 val nowSuccess = clock()
                 val nowAttempt = clock()
                 effects.add {
@@ -619,6 +638,9 @@ class UpdateManager(
                 }
                 _state.update { it.copy(phase = phase, lastCheckAtMillis = clock()) }
             }.onFailure { error ->
+                if ((error as? UpdateException)?.failure == UpdateFailure.NoRelease) {
+                    clearDownloadRetry(effects, hadPersistedState = true)
+                }
                 // 先取失败尝试时间：clock 是宿主回调，必须在 phase 守卫之前求值（与 0.4.0 一致，
                 // 也覆盖“clock 期间用户切到下载态”的真实竞态窗口）。
                 val attemptNow = clock()
@@ -923,6 +945,7 @@ class UpdateManager(
         if (environment.isAppForeground) return BackgroundCheckResult.Skipped
         return event.result.fold(
             onSuccess = { info ->
+                invalidateRetryIfTargetChanged(info, effects)
                 val nowSuccess = clock()
                 val nowAttempt = clock()
                 effects.add {
@@ -952,6 +975,9 @@ class UpdateManager(
             },
             onFailure = { error ->
                 val failure = (error as? UpdateException)?.failure ?: UpdateFailure.Network
+                if (failure == UpdateFailure.NoRelease) {
+                    clearDownloadRetry(effects, hadPersistedState = true)
+                }
                 val attemptNow = clock()
                 effects.add {
                     store.lastAttemptAtMillis = attemptNow
@@ -1080,6 +1106,7 @@ class UpdateManager(
         effects.add { notifier.cancelUpdateAvailable() }
         effects.add { store.savePendingInstallOutcome(null) }
         clearPausedSnapshot(effects)
+        clearDownloadRetry(effects)
         clearPendingInstall(effects)
         effects.add {
             store.installerLaunchedVersion = null
@@ -1181,6 +1208,7 @@ class UpdateManager(
     private fun pauseDownloadInternal(effects: Effects) {
         val phase = _state.value.phase as? UpdatePhase.Downloading ?: return
         if (phase.paused) return
+        clearDownloadRetry(effects)
         val snapshot = snapshotFromDownloading(phase)
         pausedDownload = snapshot
         abortActiveDownload(effects)
@@ -1208,6 +1236,7 @@ class UpdateManager(
     private fun resumeDownloadInternal(effects: Effects) {
         val phase = _state.value.phase as? UpdatePhase.Downloading ?: return
         if (!phase.paused) return
+        clearDownloadRetry(effects)
         val snapshot = pausedDownload ?: snapshotFromDownloading(phase).also { pausedDownload = it }
         if (!isNewerVersion(snapshot.info.versionName, environment.currentVersionName)) {
             pausedDownload = null
@@ -1250,6 +1279,75 @@ class UpdateManager(
         pausedDownload = null
         persistPausedSnapshot(effects)
         effects.add { notifier.cancelDownloadPaused() }
+    }
+
+    /** Init 恢复/清理持久化重试计划；无效/过期状态不产生失败 UI，仅清理并记录日志。 */
+    private fun restoreDownloadRetryOnInit(snapshot: StoreSnapshot, effects: Effects) {
+        val stored = snapshot.downloadRetryState ?: return
+        val hasPendingInstalledDownload =
+            snapshot.downloadedVersion != null ||
+                snapshot.downloadedApkPath != null ||
+                snapshot.installerLaunchedVersion == stored.info.versionName
+        val valid = snapshot.pausedDownload == null &&
+            !hasPendingInstalledDownload &&
+            DownloadRetryPolicy.isRetryStateValid(
+                state = stored,
+                config = config,
+                now = clock(),
+                channel = snapshot.channel,
+                currentVersionName = environment.currentVersionName,
+            )
+        if (valid) {
+            downloadRetryState = stored
+            return
+        }
+        environment.log("清理过期或无效的下载自动重试状态")
+        clearDownloadRetry(effects, hadPersistedState = true, cancelUniqueWork = true)
+    }
+
+    /** 清理重试计划：先失效内存/待执行 Work，再异步落盘删除 download_retry（不阻塞主线程）。 */
+    private fun clearDownloadRetry(
+        effects: Effects,
+        hadPersistedState: Boolean = true,
+        cancelUniqueWork: Boolean = false,
+    ) {
+        downloadRetryState = null
+        cancelPendingRetryWork(effects, cancelUniqueWork)
+        if (!hadPersistedState) return
+        effects.add {
+            scope.launch {
+                synchronized(retryPersistLock) {
+                    runCatching { store.saveDownloadRetryState(null) }
+                        .onFailure { environment.log("清理下载自动重试状态失败", it) }
+                }
+            }
+        }
+    }
+
+    private fun cancelPendingRetryWork(effects: Effects, cancelUniqueWork: Boolean) {
+        val workId = retryWorkId
+        retryWorkId = null
+        if (workId != null) {
+            effects.add { scheduler.cancel(workId) }
+        } else if (cancelUniqueWork) {
+            // 冷启动没有 retryWorkId；取消唯一工作名，避免待执行的重试任务在后台继续。
+            effects.add { scheduler.cancel(null) }
+        }
+    }
+
+    /** 检查成功时保留同目标有效计划；目标变化/不再更新/过期时清理。 */
+    private fun invalidateRetryIfTargetChanged(info: UpdateInfo, effects: Effects) {
+        val state = downloadRetryState ?: return
+        val stillValid = DownloadRetryPolicy.isRetryStateValid(
+            state = state,
+            config = config,
+            now = clock(),
+            channel = state.channel,
+            currentVersionName = environment.currentVersionName,
+        )
+        if (!stillValid || !DownloadRetryPolicy.sameRetryTarget(state, info)) {
+            clearDownloadRetry(effects, hadPersistedState = true)
+        }
     }
 
     private suspend fun onWorkState(work: DownloadWorkState) {
@@ -1317,6 +1415,7 @@ class UpdateManager(
             DownloadWorkState.Status.SUCCEEDED -> {
                 cancelDownloadWatchdog()
                 clearPausedSnapshot(effects)
+                clearDownloadRetry(effects)
                 downloadGeneration++
                 downloadActiveInProcess = false
                 activeDownloadWorkId = null
@@ -1337,6 +1436,7 @@ class UpdateManager(
                     // 静默清理，不再用缓存信息弹「更新失败」。
                     effects.add { scheduler.cancel(work.workId) }
                     clearPendingInstall(effects)
+                    clearDownloadRetry(effects)
                     _state.update { current ->
                         if (current.phase is UpdatePhase.Downloading ||
                             current.phase is UpdatePhase.Verifying
@@ -1365,6 +1465,7 @@ class UpdateManager(
                         networkPolicyBlocked = work.networkPolicyBlocked,
                     )
                 } else {
+                    clearDownloadRetry(effects)
                     _state.update { it.copy(phase = UpdatePhase.Idle) }
                 }
                 null
@@ -1534,6 +1635,7 @@ class UpdateManager(
     private fun finishConsumedSuccess(workId: String?, effects: Effects) {
         effects.add { if (workId != null) store.consumedWorkId = workId }
         clearPendingInstall(effects)
+        clearDownloadRetry(effects)
         effects.add { scheduler.cancel(workId) }
         _state.update { if (it.phase is UpdatePhase.Idle) it else it.copy(phase = UpdatePhase.Idle) }
     }
@@ -1545,6 +1647,7 @@ class UpdateManager(
             runCatching { environment.workDir.listFiles()?.forEach { it.delete() } }
         }
         clearPendingInstall(effects)
+        clearDownloadRetry(effects)
         effects.add { scheduler.cancel(workId) }
         _state.update { if (it.phase is UpdatePhase.Idle) it else it.copy(phase = UpdatePhase.Idle) }
     }
@@ -1753,6 +1856,7 @@ class UpdateManager(
     ) {
         deliveryGuard.revokeDelivery()
         clearPausedSnapshot(effects)
+        clearDownloadRetry(effects)
         if (failure == UpdateFailure.ReleaseUnavailable) {
             // Release/资产已下架（0ea927d + 5f598bb 重置节流）：清缓存与强制状态，弹可关闭的一次性失败提示，
             // 避免用同一缓存 URL 无限重试/重启后再次强制。
@@ -1821,6 +1925,7 @@ class UpdateManager(
     }
 
     private fun reduceDismiss(effects: Effects) {
+        clearDownloadRetry(effects)
         when (val phase = _state.value.phase) {
             is UpdatePhase.Available -> {
                 if (phase.forced) return
@@ -1868,6 +1973,7 @@ class UpdateManager(
         when (val phase = _state.value.phase) {
             is UpdatePhase.CheckFailed -> checkNowInternal(snapshot, effects)
             is UpdatePhase.DownloadFailed -> {
+                clearDownloadRetry(effects)
                 if (phase.failure == UpdateFailure.ReleaseUnavailable) {
                     checkNowInternal(snapshot, effects)
                     return

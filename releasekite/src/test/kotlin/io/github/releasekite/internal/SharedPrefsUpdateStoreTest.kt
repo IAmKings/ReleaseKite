@@ -230,6 +230,7 @@ class SharedPrefsUpdateStoreTest {
         invalidPayloads.forEach { raw ->
             prefs.edit().putString("download_retry", raw).commit()
             assertNull("非法 download_retry 必须忽略：$raw", SharedPrefsUpdateStore(context).downloadRetryState())
+            assertNull("非法 download_retry 应被清除：$raw", prefs.getString("download_retry", null))
         }
     }
 

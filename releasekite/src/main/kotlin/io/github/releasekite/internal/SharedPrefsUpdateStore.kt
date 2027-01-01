@@ -240,26 +240,33 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
 
     override fun downloadRetryState(): DownloadRetryState? {
         val raw = prefs.getString(KEY_DOWNLOAD_RETRY, null) ?: return null
-        return runCatching {
-            val obj = json.parseToJsonElement(raw).jsonObject
-            if (obj["schema"]?.jsonPrimitive?.intOrNull != DOWNLOAD_RETRY_SCHEMA) return null
-            val infoJson = obj["info"] as? JsonObject ?: return null
-            val info = UpdateInfoJsonCodec.decode(infoJson) ?: return null
-            val channel = obj["channel"]?.jsonPrimitive?.contentOrNull
-                ?.let { runCatching { UpdateChannel.valueOf(it) }.getOrNull() }
-                ?: return null
-            val autoRetryNumber = obj["autoRetryNumber"]?.jsonPrimitive?.intOrNull ?: return null
-            val nextRetryAtMillis = obj["nextRetryAtMillis"]?.jsonPrimitive?.longOrNull ?: return null
-            val updatedAtMillis = obj["updatedAtMillis"]?.jsonPrimitive?.longOrNull ?: return null
-            if (autoRetryNumber <= 0 || nextRetryAtMillis < 0L || updatedAtMillis < 0L) return null
-            DownloadRetryState(
-                info = info,
-                channel = channel,
-                autoRetryNumber = autoRetryNumber,
-                nextRetryAtMillis = nextRetryAtMillis,
-                updatedAtMillis = updatedAtMillis,
-            )
-        }.getOrNull()
+        val parsed = runCatching { decodeDownloadRetry(raw) }.getOrNull()
+        if (parsed == null) {
+            // 损坏/不兼容的状态不保留，避免反复解析失败或旧计划在下一次读取时复活。
+            prefs.edit().remove(KEY_DOWNLOAD_RETRY).apply()
+        }
+        return parsed
+    }
+
+    private fun decodeDownloadRetry(raw: String): DownloadRetryState? {
+        val obj = json.parseToJsonElement(raw).jsonObject
+        if (obj["schema"]?.jsonPrimitive?.intOrNull != DOWNLOAD_RETRY_SCHEMA) return null
+        val infoJson = obj["info"] as? JsonObject ?: return null
+        val info = UpdateInfoJsonCodec.decode(infoJson) ?: return null
+        val channel = obj["channel"]?.jsonPrimitive?.contentOrNull
+            ?.let { runCatching { UpdateChannel.valueOf(it) }.getOrNull() }
+            ?: return null
+        val autoRetryNumber = obj["autoRetryNumber"]?.jsonPrimitive?.intOrNull ?: return null
+        val nextRetryAtMillis = obj["nextRetryAtMillis"]?.jsonPrimitive?.longOrNull ?: return null
+        val updatedAtMillis = obj["updatedAtMillis"]?.jsonPrimitive?.longOrNull ?: return null
+        if (autoRetryNumber <= 0 || nextRetryAtMillis < 0L || updatedAtMillis < 0L) return null
+        return DownloadRetryState(
+            info = info,
+            channel = channel,
+            autoRetryNumber = autoRetryNumber,
+            nextRetryAtMillis = nextRetryAtMillis,
+            updatedAtMillis = updatedAtMillis,
+        )
     }
 
     override fun saveDownloadRetryState(retry: DownloadRetryState?) {
