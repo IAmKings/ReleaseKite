@@ -73,7 +73,7 @@
 - 下载自动重试与持久化：瞬时传输/限流失败按指数退避（±20% 抖动、限流 4×、可配次数与上限）自动重试；SharedPrefs `download_retry` 恢复预算与剩余延迟；先持久化后调度，旧代际不重复推进。
 - Android WorkManager 延迟重试使用 `setInitialDelay` 与唯一工作 `REPLACE`；Compose 展示等待重试文案与无障碍进度描述。
 - 冷启动立即暂停：Manager 缓冲首个 `RUNNING` 前的通知栏暂停，到达后按真实进度暂停、取消 Work、保存快照并通知。
-- 测试 501 例（core 265 / Android 92 / Compose 102 / Gitea 21 / Gitee 21）；0.14.0 版本号/文档坐标已切换，发布验证见 ROADMAP。
+- 测试 502 例（core 266 / Android 92 / Compose 102 / Gitea 21 / Gitee 21）；0.14.0 版本号/文档坐标已切换，发布验证见 ROADMAP。
 
 ## 0.13.0 亮点
 

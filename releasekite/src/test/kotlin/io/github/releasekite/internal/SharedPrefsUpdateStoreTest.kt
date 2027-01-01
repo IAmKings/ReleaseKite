@@ -174,6 +174,7 @@ class SharedPrefsUpdateStoreTest {
             autoRetryNumber = 2,
             nextRetryAtMillis = 1_700_000_060_000L,
             updatedAtMillis = 1_700_000_030_000L,
+            workId = "work-42",
         )
         val store = SharedPrefsUpdateStore(context)
         store.savePausedDownload(paused)

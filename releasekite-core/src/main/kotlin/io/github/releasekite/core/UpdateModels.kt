@@ -233,4 +233,6 @@ data class DownloadRetryState(
     val autoRetryNumber: Int,
     val nextRetryAtMillis: Long,
     val updatedAtMillis: Long = 0L,
+    /** 0.14.0：当前重试槽位已绑定的 Work id；null=尚未绑定/等待首次入队。 */
+    val workId: String? = null,
 )

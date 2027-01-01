@@ -1,6 +1,7 @@
 package io.github.releasekite.compose
 
 import io.github.releasekite.core.UpdateFormat
+import io.github.releasekite.core.UpdatePhase
 import java.util.Locale
 
 /**
@@ -40,6 +41,10 @@ internal fun formatSpeed(bytesPerSecond: Long): String =
 
 /** 预计剩余时间（秒）；委托共享的 [UpdateFormat.formatEta]（45s / 2m 5s / 1h 2m）。 */
 internal fun formatEta(etaSeconds: Long): String? = UpdateFormat.formatEta(etaSeconds)
+
+/** 0.14.0：当前 Downloading 是否处于自动重试等待（有重试序号且尚未到计时结束）。 */
+internal fun UpdatePhase.Downloading.isWaitingForRetry(): Boolean =
+    autoRetryNumber > 0 && nextRetryAtMillis > 0L
 
 /** 下载进度百分比（0–100）；总大小未知时返回 0。 */
 internal fun progressPercent(downloadedBytes: Long, totalBytes: Long): Int {

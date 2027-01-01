@@ -340,7 +340,7 @@ private fun DownloadingContent(phase: UpdatePhase.Downloading) {
     } else {
         null
     }
-    val retrying = phase.autoRetryNumber > 0 && phase.nextRetryAtMillis > 0L
+    val retrying = phase.isWaitingForRetry()
     val progressDesc = if (retrying) {
         stringResource(R.string.releasekite_dialog_retrying, phase.autoRetryNumber)
     } else {

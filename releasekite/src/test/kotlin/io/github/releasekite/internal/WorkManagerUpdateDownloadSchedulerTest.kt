@@ -148,6 +148,9 @@ class WorkManagerUpdateDownloadSchedulerTest {
             }
             assertEquals(DownloadWorkState.Status.WAITING, state.status)
             assertEquals("observer 应映射延迟任务的绑定目标", replacement.info, state.info)
+            val queried = WorkManagerUpdateDownloadScheduler(context).currentWorkState()
+            assertEquals(DownloadWorkState.Status.WAITING, queried?.status)
+            assertEquals(replacement.info, queried?.info)
 
             scheduler.cancel(secondId)
             assertEquals(WorkInfo.State.CANCELLED, workManager.workInfoOf(secondId).state)

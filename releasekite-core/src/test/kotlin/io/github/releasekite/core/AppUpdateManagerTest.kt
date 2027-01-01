@@ -142,6 +142,9 @@ class AppUpdateManagerTest {
         val submittedWorkIds = mutableListOf<String>()
         val delayedRequests = mutableListOf<Pair<DownloadRequest, Long>>()
         var onEnqueueDelayed: ((DownloadRequest, Long) -> Unit)? = null
+        var existingWorkState: DownloadWorkState? = null
+        var onAfterRequestId: ((String) -> Unit)? = null
+        override suspend fun currentWorkState(): DownloadWorkState? = existingWorkState
         override suspend fun enqueue(request: DownloadRequest, onRequestId: (String) -> Unit) {
             val id = nextWorkId
             val gate = beforeBindingGate
@@ -151,6 +154,7 @@ class AppUpdateManagerTest {
             this.request = request
             lastWorkId = id
             onRequestId(id)
+            onAfterRequestId?.invoke(id)
             submittedWorkIds.add(id)
             runStateAfterId?.let { states.tryEmit(it) }
             enqueueGates.removeFirstOrNull()?.await()
@@ -359,6 +363,8 @@ class AppUpdateManagerTest {
         nextRetryAtMillis = nextRetryAtMillis,
         updatedAtMillis = updatedAtMillis,
     )
+
+    private fun DownloadRetryState.withoutWorkId(): DownloadRetryState = copy(workId = null)
 
     // ── 检查节流/展示 ────────────────────────────────────────────
 
@@ -3120,7 +3126,7 @@ class AppUpdateManagerTest {
             now = now,
         )
         advanceUntilIdle()
-        assertEquals("TTL 内已到期的重试计划应保留等待后续调度", validPast, validStore.retry)
+        assertEquals("TTL 内已到期的重试计划应保留等待后续调度", validPast, validStore.retry?.withoutWorkId())
         assertTrue(validManager.state.value.phase is UpdatePhase.Idle)
         assertTrue("有效计划不得在 Init 被取消", validScheduler.cancelledWorkIds.isEmpty())
     }
@@ -3264,7 +3270,7 @@ class AppUpdateManagerTest {
         )
         sameManager.checkNow()
         advanceUntilIdle()
-        assertEquals("同目标检查成功应保留 download_retry", retry, sameStore.retry)
+        assertEquals("同目标检查成功应保留 download_retry", retry, sameStore.retry?.withoutWorkId())
         assertTrue(sameManager.state.value.phase is UpdatePhase.Available)
 
         val changedStore = FakeStore().apply { this.retry = retry }
@@ -3320,7 +3326,7 @@ class AppUpdateManagerTest {
         )
         advanceUntilIdle()
         assertTrue(sameManager.checkForUpdateInBackground() is BackgroundCheckResult.UpdateAvailable)
-        assertEquals("后台检查同目标成功应保留 download_retry", retry, sameStore.retry)
+        assertEquals("后台检查同目标成功应保留 download_retry", retry, sameStore.retry?.withoutWorkId())
 
         val changedStore = FakeStore().apply { this.retry = retry }
         val changedManager = manager(
@@ -3350,7 +3356,7 @@ class AppUpdateManagerTest {
         val failedResult = failedManager.checkForUpdateInBackground()
         advanceUntilIdle()
         assertEquals(BackgroundCheckResult.Failed(UpdateFailure.Network), failedResult)
-        assertEquals("后台普通检查失败不得清理 download_retry", retry, failedStore.retry)
+        assertEquals("后台普通检查失败不得清理 download_retry", retry, failedStore.retry?.withoutWorkId())
 
         val noReleaseStore = FakeStore().apply { this.retry = retry }
         val noReleaseManager = manager(
@@ -3385,7 +3391,7 @@ class AppUpdateManagerTest {
             )
             manager.checkNow()
             advanceUntilIdle()
-            assertEquals("检查失败 $failure 不应清理 download_retry", retry, store.retry)
+            assertEquals("检查失败 $failure 不应清理 download_retry", retry, store.retry?.withoutWorkId())
             assertTrue(manager.state.value.phase is UpdatePhase.CheckFailed)
         }
     }
@@ -3405,7 +3411,7 @@ class AppUpdateManagerTest {
         )
         downloadManager.checkNow()
         advanceUntilIdle()
-        assertEquals(retry, downloadStore.retry)
+        assertEquals(retry, downloadStore.retry?.withoutWorkId())
         downloadManager.startDownload()
         runCurrent()
         assertNull("开始新下载应清理 download_retry", downloadStore.retry)
@@ -3483,7 +3489,7 @@ class AppUpdateManagerTest {
             now = now,
         )
         advanceUntilIdle()
-        assertEquals(retry, successStore.retry)
+        assertEquals(retry, successStore.retry?.withoutWorkId())
         val successWorkId = requireNotNull(successScheduler.lastWorkId)
         successScheduler.emit(
             DownloadWorkState(
@@ -3522,7 +3528,7 @@ class AppUpdateManagerTest {
             now = now,
         )
         advanceUntilIdle()
-        assertEquals(retry, invalidStore.retry)
+        assertEquals(retry, invalidStore.retry?.withoutWorkId())
         val invalidWorkId = requireNotNull(invalidScheduler.lastWorkId)
         invalidScheduler.emit(
             DownloadWorkState(
@@ -3555,7 +3561,7 @@ class AppUpdateManagerTest {
             now = now,
         )
         advanceUntilIdle()
-        assertEquals(retry, failedStore.retry)
+        assertEquals(retry, failedStore.retry?.withoutWorkId())
         val failedWorkId = requireNotNull(failedScheduler.lastWorkId)
         failedScheduler.emit(
             DownloadWorkState(
@@ -3608,6 +3614,8 @@ class AppUpdateManagerTest {
         manager.startDownload()
         runCurrent()
         assertEquals("initial", scheduler.lastWorkId)
+        val workIdsDurableAtCallback = mutableListOf<String?>()
+        scheduler.onAfterRequestId = { workIdsDurableAtCallback += store.retry?.workId }
 
         scheduler.nextWorkId = "retry-1"
         scheduler.emit(
@@ -3620,6 +3628,11 @@ class AppUpdateManagerTest {
         )
         runCurrent()
         assertEquals("首次失败后应先持久化第 1 次重试再调度", listOf(1), observedPersistedNumbers)
+        assertEquals(
+            "workId 必须在调度器回调返回前同步持久化，避免 Work 先失败导致槽位误判",
+            listOf("retry-1"),
+            workIdsDurableAtCallback,
+        )
         assertEquals(1, store.retry?.autoRetryNumber)
         assertEquals(1, scheduler.delayedRequests.size)
         assertEquals(0L, scheduler.delayedRequests.single().second)
@@ -3650,6 +3663,7 @@ class AppUpdateManagerTest {
         )
         runCurrent()
         assertEquals("第 1 次自动重试失败应推进到第 2 次", listOf(1, 2), observedPersistedNumbers)
+        assertEquals(listOf("retry-1", "retry-2"), workIdsDurableAtCallback)
         assertEquals(2, store.retry?.autoRetryNumber)
         assertEquals(2, scheduler.delayedRequests.size)
         val retry2 = requireNotNull(scheduler.lastWorkId)
@@ -3963,7 +3977,7 @@ class AppUpdateManagerTest {
             now = now,
         )
         runCurrent()
-        assertEquals(restoredState, store.retry)
+        assertEquals(restoredState, store.retry?.withoutWorkId())
         assertEquals(1, scheduler.delayedRequests.size)
         assertEquals("恢复应使用持久化绝对截止时间计算剩余等待", 2_000L, scheduler.delayedRequests.single().second)
 
@@ -4571,6 +4585,202 @@ class AppUpdateManagerTest {
         assertEquals(40L, store.paused?.downloadedBytes)
         assertEquals(1, notifier.pausedNotifications.size)
         assertEquals(40L, notifier.pausedNotifications.single().second)
+    }
+
+    @Test
+    fun restoredRetryReconcilesExistingWorkInfo() = runTest {
+        val now = 1_700_000_000_000L
+        val target = info("0.1.7")
+
+        // WAITING：接管已有延迟任务，不重新入队。
+        val waitingState = retryState(
+            target = target,
+            retryNumber = 1,
+            nextRetryAtMillis = now + 2_000L,
+            updatedAtMillis = now,
+        ).copy(workId = "existing-retry")
+        val waitingStore = FakeStore().apply { retry = waitingState }
+        val waitingScheduler = FakeScheduler().apply {
+            existingWorkState = DownloadWorkState(
+                workId = "existing-retry",
+                status = DownloadWorkState.Status.WAITING,
+                info = target,
+            )
+        }
+        val waitingManager = manager(
+            scope = testScope(this),
+            store = waitingStore,
+            scheduler = waitingScheduler,
+            now = now,
+        )
+        runCurrent()
+        assertTrue("已有 WAITING 时应接管而非 REPLACE 重排", waitingScheduler.delayedRequests.isEmpty())
+        assertTrue(waitingScheduler.submittedWorkIds.isEmpty())
+        assertEquals(waitingState, waitingStore.retry)
+        waitingScheduler.emit(
+            DownloadWorkState(
+                workId = "existing-retry",
+                status = DownloadWorkState.Status.RUNNING,
+                downloadedBytes = 30L,
+                totalBytes = 100L,
+                info = target,
+            ),
+        )
+        runCurrent()
+        val waitingPhase = waitingManager.state.value.phase as UpdatePhase.Downloading
+        assertEquals(30L, waitingPhase.downloadedBytes)
+        assertEquals(1, waitingPhase.autoRetryNumber)
+
+        // RUNNING：接管已有重试为当前下载并保留进度/重试序号。
+        val runningStore = FakeStore().apply {
+            retry = retryState(
+                target = target,
+                retryNumber = 2,
+                nextRetryAtMillis = now + 2_000L,
+                updatedAtMillis = now,
+            ).copy(workId = "existing-running")
+        }
+        val runningScheduler = FakeScheduler().apply {
+            nextWorkId = "next-retry"
+            existingWorkState = DownloadWorkState(
+                workId = "existing-running",
+                status = DownloadWorkState.Status.RUNNING,
+                downloadedBytes = 40L,
+                totalBytes = 100L,
+                bytesPerSecond = 12L,
+                etaSeconds = 5L,
+                info = target,
+            )
+        }
+        val runningManager = manager(
+            scope = testScope(this),
+            store = runningStore,
+            scheduler = runningScheduler,
+            now = now,
+            config = testConfig.copy(
+                downloadAutoRetryMaxRetries = 2,
+                downloadAutoRetryBaseDelayMs = 0L,
+                downloadAutoRetryMaxDelayMs = 0L,
+            ),
+        )
+        runCurrent()
+        assertTrue("已有 RUNNING 时应接管而非重排/取消", runningScheduler.delayedRequests.isEmpty())
+        val runningPhase = runningManager.state.value.phase as UpdatePhase.Downloading
+        assertEquals(40L, runningPhase.downloadedBytes)
+        assertEquals(2, runningPhase.autoRetryNumber)
+        assertEquals(12L, runningPhase.bytesPerSecond)
+        assertEquals(2, runningStore.retry?.autoRetryNumber)
+
+        // 接管后的 RUNNING 失败应按当前重试槽位结算；预算已满则进入终态。
+        runningScheduler.emit(
+            DownloadWorkState(
+                workId = "existing-running",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        advanceUntilIdle()
+        assertTrue(runningManager.state.value.phase is UpdatePhase.DownloadFailed)
+        assertNull("已有 RUNNING 失败后不应重置预算", runningStore.retry)
+        assertTrue("预算已满时不得再调度重试", runningScheduler.delayedRequests.isEmpty())
+
+        // FAILED：按当前 retryNumber 推进到下一次（而不是重排同一槽位）。
+        val failedStore = FakeStore().apply {
+            retry = retryState(
+                target = target,
+                retryNumber = 1,
+                nextRetryAtMillis = now + 2_000L,
+                updatedAtMillis = now,
+            ).copy(workId = "failed-retry")
+        }
+        val failedScheduler = FakeScheduler().apply {
+            existingWorkState = DownloadWorkState(
+                workId = "failed-retry",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            )
+        }
+        val failedManager = manager(
+            scope = testScope(this),
+            store = failedStore,
+            scheduler = failedScheduler,
+            config = testConfig.copy(
+                downloadAutoRetryMaxRetries = 2,
+                downloadAutoRetryBaseDelayMs = 0L,
+                downloadAutoRetryMaxDelayMs = 0L,
+            ),
+            now = now,
+        )
+        runCurrent()
+        assertEquals("已有 FAILED 应结算当前槽位并推进到第 2 次", 2, failedStore.retry?.autoRetryNumber)
+        assertEquals(1, failedScheduler.delayedRequests.size)
+        assertTrue(failedManager.state.value.phase !is UpdatePhase.DownloadFailed)
+
+        // FAILED 且预算耗尽：直接终态并清理。
+        val exhaustedStore = FakeStore().apply {
+            retry = retryState(
+                target = target,
+                retryNumber = 2,
+                nextRetryAtMillis = now + 2_000L,
+                updatedAtMillis = now,
+            ).copy(workId = "exhausted-retry")
+        }
+        val exhaustedScheduler = FakeScheduler().apply {
+            existingWorkState = DownloadWorkState(
+                workId = "exhausted-retry",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            )
+        }
+        val exhaustedManager = manager(
+            scope = testScope(this),
+            store = exhaustedStore,
+            scheduler = exhaustedScheduler,
+            now = now,
+        )
+        advanceUntilIdle()
+        assertTrue(exhaustedManager.state.value.phase is UpdatePhase.DownloadFailed)
+        assertNull(exhaustedStore.retry)
+        assertTrue("FAILED 结算耗尽后不得再入队", exhaustedScheduler.delayedRequests.isEmpty())
+
+        // 新槽位已持久化但尚未绑定 workId：旧 Work 的 FAILED 不得被结算到新槽位。
+        val unboundStore = FakeStore().apply {
+            retry = retryState(
+                target = target,
+                retryNumber = 2,
+                nextRetryAtMillis = now + 2_000L,
+                updatedAtMillis = now,
+            ) // workId = null（新槽位尚未入队绑定）
+        }
+        val unboundScheduler = FakeScheduler().apply {
+            nextWorkId = "new-slot-work"
+            existingWorkState = DownloadWorkState(
+                workId = "old-failed",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            )
+        }
+        val unboundManager = manager(
+            scope = testScope(this),
+            store = unboundStore,
+            scheduler = unboundScheduler,
+            config = testConfig.copy(
+                downloadAutoRetryMaxRetries = 2,
+                downloadAutoRetryBaseDelayMs = 0L,
+                downloadAutoRetryMaxDelayMs = 0L,
+            ),
+            now = now,
+        )
+        advanceUntilIdle()
+        assertTrue("旧 FAILED 不得让未绑定新槽位直接终态", unboundManager.state.value.phase !is UpdatePhase.DownloadFailed)
+        assertEquals("应重排当前槽位而不是推进预算", 2, unboundStore.retry?.autoRetryNumber)
+        assertEquals(1, unboundScheduler.delayedRequests.size)
+        assertTrue(unboundScheduler.cancelledWorkIds.contains("old-failed"))
+        assertEquals("new-slot-work", unboundStore.retry?.workId)
     }
 
 }

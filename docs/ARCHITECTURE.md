@@ -49,22 +49,23 @@ UI 模块不持有业务状态（只消费 `StateFlow` 并回调 manager 方法�
 |---|---|
 | `Version.kt` | `SemanticVersion` / `parseVersion` / `isNewerVersion`（含预发布排序） |
 | `ReleaseKiteConfig.kt` | `ReleaseKiteConfig`（含派生属性 `sanitizedDownloadFilePrefix`）与 `UpdateDefaults` 常量 |
-| `UpdateModels.kt` | `UpdateInfo`、`UpdateFailure`、`UpdateException`、`UpdatePhase`、`UpdateUiState`、`UpdateChannel`、`UpdateTrigger`、`UpdateEvent`（0.7.0 宿主事件） |
+| `UpdateModels.kt` | `UpdateInfo`、`UpdateFailure`、`UpdateException`、`UpdatePhase`、`UpdateUiState`、`UpdateChannel`、`UpdateTrigger`、`UpdateEvent`（0.7.0 宿主事件）、`DownloadRetryState`（0.14.0） |
 | `UpdateMeta.kt` | `UpdateMeta` / `UpdateMetaParser`（`-update.json` schema 1：灰度比例、强制下限） |
 | `GitHubReleaseParser.kt` | GitHub Release JSON → `UpdateInfo`；`plainTextFromMarkdown`；`.sha256` 文本解析 |
 | `UpdateSource.kt` | `UpdateSource` 接口 + `GitHubUpdateSource`（stable/beta 查询、元数据拉取与镜像回退） |
 | `UpdateDownloader.kt` | `UpdateDownloader` 接口 + `HttpUpdateDownloader`（白名单/重定向/镜像/续传/可选单链接多分片/SHA-256） |
 | `AdaptiveSegmentPolicy.kt` | 0.6.0 自适应分片策略：非计量网络 · 文件大小分档 · 下行带宽估计 · 显式配置优先 |
 | `DownloadRateLimiter.kt` | 0.8.0 令牌桶限速器（`TransferThrottle`）：单调时钟、1 秒容量突发、等待可取消、可注入时钟 |
-| `UpdateStore.kt` | `UpdateStore` 接口 + `InMemoryUpdateStore`（节流、缓存、dismiss、通道、安装记录、安装结果持久化） |
+| `UpdateStore.kt` | `UpdateStore` 接口 + `InMemoryUpdateStore`（节流、缓存、dismiss、通道、安装记录、安装结果、`download_retry` 持久化） |
+| `DownloadRetryPolicy.kt` | 0.14.0 自动重试策略：失败分类、指数退避/限流 4×/±20% 抖动、TTL/状态有效性/目标一致性 |
 | `UpdatePolicy.kt` | 冷启动决策纯函数（节流、缓存、强制优先、自动检查开关） |
 | `UpdateRollout.kt` | 灰度分桶 `cohort` / `isEligible`、强制判定 `isForced` |
 | `UpdateRoutes.kt` | `RouteHealth` + `UpdateRouteSelector`（直连/镜像线路排序、冷却、记录） |
-| `UpdateSchedule.kt` | `DownloadRequest`、`DownloadWorkState`、`UpdateDownloadScheduler` 接口 |
+| `UpdateSchedule.kt` | `DownloadRequest`、`DownloadWorkState`、`UpdateDownloadScheduler` 接口（含 0.14.0 `enqueueDelayed`/`currentWorkState` 默认实现） |
 | `UpdateInstaller.kt` | `InstallResult`、`UpdateInstallMode`、`InstallOutcome`/`Kind`、`UpdateInstaller`、`ApkValidator` 接口 |
 | `UpdateNotifier.kt` | 通知接口（渠道准备、完成通知、取消完成通知、0.13.0 暂停/取消暂停通知回调） |
 | `UpdateEnvironment.kt` | 平台环境抽象（工作目录、当前版本、前后台、日志） |
-| `UpdateManager.kt` | 状态机与编排：检查、下载、校验、安装结果消费、宿主事件流、缓存策略、代际/看门狗 |
+| `UpdateManager.kt` | 状态机与编排：检查、下载、校验、安装结果消费、宿主事件流、缓存策略、代际/看门狗、0.14.0 自动重试状态机与冷启动暂停缓冲 |
 | `UpdateFormat.kt` | 0.7.2 共享 ETA 格式化（Android 通知栏与 Compose 复用） |
 | `UpdateDeliveryGuard.kt` | 下载结果交付守卫：有界退休 `workId`、强类型 `DeliveryToken` 窗口、`markDelivered`/`confirmDelivery`/`revokeDelivery`（0.5.1） |
 
@@ -200,7 +201,7 @@ Worker 在应用不在前台时自行落盘并发出「更新已下载」通知�
 ### 5.8 下载自动重试与冷启动暂停（0.14.0）
 
 - `DownloadRetryPolicy`（core）统一失败分类：`Network`/`Timeout`/HTTP 5xx/408/425/429/`rateLimited` 可重试；指数退避 `min(maxDelay, baseDelay×2^(n-1)×(rateLimited?4:1))` 叠加 ±20% 抖动并夹紧；负责 TTL、状态有效性与目标一致性判断。
-- `DownloadRetryState`（`info`、`channel`、`autoRetryNumber`、`nextRetryAtMillis`、`updatedAtMillis`）通过 `UpdateStore.downloadRetryState()/saveDownloadRetryState()` 持久化；Android `SharedPrefsUpdateStore` 写入 `download_retry` 单 key JSON（schema=1），非法 key 读取时清除。Manager 先写状态再调用 `enqueueDelayed`，并用 generation/epoch 丢弃旧写回与旧回调；Init 按持久化序号与剩余延迟恢复，TTL 失效或目标/暂停/待安装冲突时清理。
+- `DownloadRetryState`（`info`、`channel`、`autoRetryNumber`、`nextRetryAtMillis`、`updatedAtMillis`）通过 `UpdateStore.downloadRetryState()/saveDownloadRetryState()` 持久化；Android `SharedPrefsUpdateStore` 写入 `download_retry` 单 key JSON（schema=1），非法 key 读取时清除。Manager 先写状态再调用 `enqueueDelayed`，并用 generation/epoch 丢弃旧写回与旧回调；Init 按持久化序号与剩余延迟恢复，并通过 `UpdateDownloadScheduler.currentWorkState()` 对齐已有 WorkInfo（WAITING/RUNNING 接管、FAILED 仅在持久化 `workId` 与 WorkInfo 匹配时按当前槽位结算、未绑定/不匹配或按剩余延迟重排；`workId` 在入队回调返回前同步 commit），TTL 失效或目标/暂停/待安装冲突时清理。
 - `UpdateManager` 将可重试失败转为有限重试：中间失败不发 `UpdateEvent.DownloadFailed`、不增强制失败计数；超预算/不可重试才进入终态并计一次。恢复/新下载/切通道/dismiss/暂停/网络策略/手动 retry 按 M0 规则清理或重置预算。
 - Android `WorkManagerUpdateDownloadScheduler.enqueueDelayed` 使用 `setInitialDelay` 持久化延迟、唯一工作 `REPLACE`、target 绑定与按 workId/唯一工作取消；延迟任务的 `WAITING` 不被当作启动看门狗。`UpdatePhase.Downloading` 末尾追加可选 `autoRetryNumber`/`nextRetryAtMillis`，Compose 展示等待重试状态并同步无障碍描述。
 - `UpdateManager.pendingPause` 缓冲冷启动首个 `RUNNING` 前的通知栏暂停；`RUNNING` 到达后以真实进度暂停、取消 Work、保存 `PausedDownload` 并通知。新下载/恢复/dismiss/切通道/终态清理缓冲，不改变 `DownloadControlReceiver` 的安全边界。
@@ -287,12 +288,12 @@ Verifying ──校验失败──▶ DownloadFailed(info, ApkInvalid/...)
    用例**（core：fake store/installer/source + Mock HTTPS，无 Robolectric/真机，秒级跑完），
    其余 12 个是 Android/UI 专属用例（`:releasekite` 的 SharedPrefs 2 个、`:releasekite-compose`
    的弹窗 10 个，均用 Robolectric）。更新逻辑（版本/策略/灰度/状态机）由纯 JVM 用例守住，
-   这是它能被持续回归的前提。多轮深审后又补充了 407 个用例（并发/安全 URL 负向/
+   这是它能被持续回归的前提。多轮深审后又补充了 408 个用例（并发/安全 URL 负向/
    verify 竞态/状态管道恢复/FGS 降级/target 绑定与恢复/前后台引用计数/取消规则/
    Host 生命周期/多分片下载/取消断连（含建连、响应头与源 body）/并发 Mock 服务端/单入口
    reducer/ETag 条件请求与 304 元数据刷新/ETag 仅首跳与缓存接受后提交/交付守卫与迟到 workId
    隔离/待安装恢复与安装器挂起窗口 token 复验/下载速度与 ETA 采样/自适应分片策略等），当前总计
-   **501**（core 265 / Android 92 / Compose 102 / Gitea 21 / Gitee 21）。
+   **502**（core 266 / Android 92 / Compose 102 / Gitea 21 / Gitee 21）。
 2. **边界由编译器强制**：`core` 不引入 Android 依赖，任何误用 `Context`/`PackageManager`
    的代码在编译期就失败，避免平台细节渗透进领域层。
 3. **可移植性**：版本比较、Release JSON 解析、灰度分桶、线路选择、下载协议（含 SHA/重定向/

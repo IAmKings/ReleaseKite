@@ -14,11 +14,13 @@ import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.UpdateInfo
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * WorkManager 实现的 [UpdateDownloadScheduler]（契约 §2）。
@@ -96,30 +98,38 @@ class WorkManagerUpdateDownloadScheduler(context: Context) : UpdateDownloadSched
 
     override fun observe(): Flow<DownloadWorkState> =
         workManager.getWorkInfosForUniqueWorkFlow(UpdateDownloadContract.UNIQUE_WORK)
-            .map { infos ->
-                // REPLACE 后旧的 WorkInfo 仍可能留在列表里；只映射当前绑定的 workId，
-                // 没有绑定（首次/旧数据）时才退回列表首项，避免旧 CANCELLED 覆盖新任务。
-                val boundId = runCatching { targets.boundWorkId() }.getOrNull()
-                val work = if (boundId != null) {
-                    infos.firstOrNull { it.id.toString() == boundId } ?: return@map DownloadWorkState()
-                } else {
-                    infos.firstOrNull() ?: return@map DownloadWorkState()
-                }
-                // target 读取失败（prefs 异常/损坏）不能终止状态流：降级为「无目标任务」。
-                val target = runCatching { targets.downloadTarget(work.id.toString()) }.getOrNull()
-                if (target == null) {
-                    // 旧任务没有可靠目标，保留半包供重试，不能把最新缓存误当作它的身份。
-                    // 取消必须 fire-and-forget：在 map 里 await() 一旦抛异常会终止整个
-                    // observe collector（Manager 永久收不到后续下载状态）。
-                    if (!work.state.isFinished) {
-                        runCatching { workManager.cancelWorkById(work.id) }
-                    }
-                    DownloadWorkState()
-                } else {
-                    work.toDownloadState(target)
-                }
-            }
+            .map { mapWorkInfos(it) ?: DownloadWorkState() }
             .distinctUntilChanged()
+
+    override suspend fun currentWorkState(): DownloadWorkState? = withContext(Dispatchers.IO) {
+        mapWorkInfos(
+            workManager.getWorkInfosForUniqueWork(UpdateDownloadContract.UNIQUE_WORK)
+                .get(5, TimeUnit.SECONDS),
+        )
+    }
+
+    private fun mapWorkInfos(infos: List<WorkInfo>): DownloadWorkState? {
+        // REPLACE 后旧的 WorkInfo 仍可能留在列表里；只映射当前绑定的 workId，
+        // 没有绑定（首次/旧数据）时才退回列表首项，避免旧 CANCELLED 覆盖新任务。
+        val boundId = runCatching { targets.boundWorkId() }.getOrNull()
+        val work = if (boundId != null) {
+            infos.firstOrNull { it.id.toString() == boundId } ?: return null
+        } else {
+            infos.firstOrNull() ?: return null
+        }
+        // target 读取失败（prefs 异常/损坏）不能终止状态流：降级为「无目标任务」。
+        val target = runCatching { targets.downloadTarget(work.id.toString()) }.getOrNull()
+        if (target == null) {
+            // 旧任务没有可靠目标，保留半包供重试，不能把最新缓存误当作它的身份。
+            // 取消必须 fire-and-forget：在 map 里 await() 一旦抛异常会终止整个
+            // observe collector（Manager 永久收不到后续下载状态）。
+            if (!work.state.isFinished) {
+                runCatching { workManager.cancelWorkById(work.id) }
+            }
+            return null
+        }
+        return work.toDownloadState(target)
+    }
 
     private fun buildWorkRequest(
         request: DownloadRequest,

@@ -173,6 +173,11 @@ class UpdateManager(
         data object StartDownload : Event
         data class BindWork(val generation: Long, val workId: String) : Event
         data class BindRetryWork(val generation: Long, val workId: String) : Event
+        data class ReconcileRetryWork(
+            val generation: Long,
+            val state: DownloadRetryState,
+            val existing: DownloadWorkState?,
+        ) : Event
         data class AfterEnqueue(val generation: Long, val workId: String?) : Event
         data class IsCurrentGeneration(val generation: Long) : Event
         data class EnqueueFailed(
@@ -508,7 +513,7 @@ class UpdateManager(
             if (event.id != taskId) return null
             event.result.fold(
                 onSuccess = { info ->
-                    invalidateRetryIfTargetChanged(info, effects)
+                    revalidateRetryAfterCheck(info, effects)
                     val nowSuccess = clock()
                     val nowAttempt = clock()
                     effects.add {
@@ -550,9 +555,7 @@ class UpdateManager(
                 },
                 onFailure = { error ->
                     val failure = (error as? UpdateException)?.failure ?: UpdateFailure.Network
-                    if (failure == UpdateFailure.NoRelease) {
-                        clearDownloadRetry(effects, hadPersistedState = true)
-                    }
+                    clearRetryOnNoRelease(failure, effects)
                     val attemptNow = clock()
                     effects.add {
                         store.lastAttemptAtMillis = attemptNow
@@ -617,7 +620,7 @@ class UpdateManager(
             if (event.id != taskId) return null
             if (_state.value.phase !is UpdatePhase.Available) return null
             event.result.onSuccess { latest ->
-                invalidateRetryIfTargetChanged(latest, effects)
+                revalidateRetryAfterCheck(latest, effects)
                 val nowSuccess = clock()
                 val nowAttempt = clock()
                 effects.add {
@@ -650,16 +653,15 @@ class UpdateManager(
                 }
                 _state.update { it.copy(phase = phase, lastCheckAtMillis = clock()) }
             }.onFailure { error ->
-                if ((error as? UpdateException)?.failure == UpdateFailure.NoRelease) {
-                    clearDownloadRetry(effects, hadPersistedState = true)
-                }
+                val failure = (error as? UpdateException)?.failure ?: UpdateFailure.Network
+                clearRetryOnNoRelease(failure, effects)
                 // 先取失败尝试时间：clock 是宿主回调，必须在 phase 守卫之前求值（与 0.4.0 一致，
                 // 也覆盖“clock 期间用户切到下载态”的真实竞态窗口）。
                 val attemptNow = clock()
                 // 深审 P1：NoRelease（Release 已删除/回滚）应撤销缓存强制提示；
                 // 但 verify 在途期间用户可能已开始下载/进入待安装/校验，此时清缓存或置 Idle 会
                 // 覆盖真实下载态——只有仍停留在 Available（强制提示本身）才允许关闭。
-                val releaseUnavailable = (error as? UpdateException)?.failure == UpdateFailure.NoRelease
+                val releaseUnavailable = failure == UpdateFailure.NoRelease
                 val shouldClear = releaseUnavailable && _state.value.phase is UpdatePhase.Available
                 effects.add {
                     // 先持久化失败尝试时间（节流；与源 `store.lastAttemptAtMillis = clock()` 一致）。
@@ -684,14 +686,19 @@ class UpdateManager(
             false
         }
 
-        is Event.BindRetryWork -> return if (
-            event.generation == downloadGeneration && isRetryWaiting()
-        ) {
+        is Event.BindRetryWork -> {
+            if (event.generation != downloadGeneration || !isRetryWaiting()) return false
             retryWorkId = event.workId
-            true
-        } else {
-            false
+            val state = downloadRetryState
+            if (state != null && state.workId != event.workId) {
+                val updated = state.copy(workId = event.workId)
+                downloadRetryState = updated
+                persistRetryStateOnly(updated, effects)
+            }
+            return true
         }
+
+        is Event.ReconcileRetryWork -> reconcileRetryWork(event, effects)
 
         is Event.AfterEnqueue -> {
             if (event.generation != downloadGeneration) {
@@ -982,7 +989,7 @@ class UpdateManager(
         if (environment.isAppForeground) return BackgroundCheckResult.Skipped
         return event.result.fold(
             onSuccess = { info ->
-                invalidateRetryIfTargetChanged(info, effects)
+                revalidateRetryAfterCheck(info, effects)
                 val nowSuccess = clock()
                 val nowAttempt = clock()
                 effects.add {
@@ -1012,9 +1019,7 @@ class UpdateManager(
             },
             onFailure = { error ->
                 val failure = (error as? UpdateException)?.failure ?: UpdateFailure.Network
-                if (failure == UpdateFailure.NoRelease) {
-                    clearDownloadRetry(effects, hadPersistedState = true)
-                }
+                clearRetryOnNoRelease(failure, effects)
                 val attemptNow = clock()
                 effects.add {
                     store.lastAttemptAtMillis = attemptNow
@@ -1496,28 +1501,29 @@ class UpdateManager(
             downloadActiveInProcess = false
             activeDownloadWorkId = null
             activeForced = UpdateRollout.isForced(stored.info, environment.currentVersionName)
-            val remainingDelayMs = DownloadRetryPolicy.remainingDelayMs(
-                stored.nextRetryAtMillis,
-                clock(),
-            )
             val generation = ++downloadGeneration
-            persistAndScheduleRetry(stored, remainingDelayMs, generation, effects)
+            effects.add {
+                scope.launch {
+                    val existing = runCatching { scheduler.currentWorkState() }
+                        .onFailure { environment.log("查询已有重试任务状态失败", it) }
+                        .getOrNull()
+                    dispatch(Event.ReconcileRetryWork(generation, stored, existing))
+                }
+            }
             return
         }
         environment.log("清理过期或无效的下载自动重试状态")
-        clearDownloadRetry(effects, hadPersistedState = true, cancelUniqueWork = true)
+        clearDownloadRetry(effects, cancelUniqueWork = true)
     }
 
     /** 清理重试计划：先失效内存/待执行 Work，再异步落盘删除 download_retry（不阻塞主线程）。 */
     private fun clearDownloadRetry(
         effects: Effects,
-        hadPersistedState: Boolean = true,
         cancelUniqueWork: Boolean = false,
     ) {
         downloadRetryState = null
         cancelPendingRetryWork(effects, cancelUniqueWork)
         val epoch = ++retryPersistEpoch
-        if (!hadPersistedState) return
         effects.add {
             scope.launch {
                 synchronized(retryPersistLock) {
@@ -1528,6 +1534,170 @@ class UpdateManager(
                 }
             }
         }
+    }
+
+    /**
+     * Init 恢复后对齐已有 WorkInfo：
+     * WAITING 接管绑定 workId；RUNNING 接管为当前下载；FAILED 结算当前重试槽位；
+     * 无已有 WorkInfo（或旧自定义调度器返回 null）才按剩余延迟重新入队。
+     */
+    private fun reconcileRetryWork(event: Event.ReconcileRetryWork, effects: Effects) {
+        if (event.generation != downloadGeneration) return
+        val state = downloadRetryState
+        if (state != event.state) return
+        if (downloadActiveInProcess) return
+        val existing = event.existing
+        if (existing == null || existing.status == DownloadWorkState.Status.IDLE) {
+            scheduleRestoredRetry(state, event.generation, effects)
+            return
+        }
+        val sameTarget = existing.info == null ||
+            DownloadRetryPolicy.sameRetryTarget(state, existing.info)
+        if (!sameTarget) {
+            existing.workId?.let { id ->
+                deliveryGuard.retireWorkId(id)
+                effects.add { scheduler.cancel(id) }
+            }
+            scheduleRestoredRetry(state, event.generation, effects)
+            return
+        }
+        val matchesScheduledWork = state.workId != null && existing.workId == state.workId
+        when (existing.status) {
+            DownloadWorkState.Status.WAITING -> {
+                if (state.workId != null && !matchesScheduledWork) {
+                    discardExistingRetryWorkAndReschedule(existing, state, event.generation, effects)
+                    return
+                }
+                existing.workId?.let { id ->
+                    retryWorkId = id
+                    if (state.workId != id) {
+                        val updated = state.copy(workId = id)
+                        downloadRetryState = updated
+                        persistRetryStateOnly(updated, effects)
+                    }
+                }
+            }
+
+            DownloadWorkState.Status.RUNNING -> {
+                if (state.workId != null && !matchesScheduledWork) {
+                    discardExistingRetryWorkAndReschedule(existing, state, event.generation, effects)
+                    return
+                }
+                val bindingState = if (existing.workId != null && state.workId != existing.workId) {
+                    val updated = state.copy(workId = existing.workId)
+                    downloadRetryState = updated
+                    persistRetryStateOnly(updated, effects)
+                    updated
+                } else {
+                    state
+                }
+                if (existing.workId != null) {
+                    activeDownloadWorkId = existing.workId
+                    downloadActiveInProcess = true
+                    retryWorkId = null
+                }
+                val info = existing.info ?: state.info
+                activeForced = activeForced ||
+                    UpdateRollout.isForced(info, environment.currentVersionName)
+                _state.update { current ->
+                    current.copy(
+                        phase = UpdatePhase.Downloading(
+                            info = info,
+                            downloadedBytes = existing.downloadedBytes,
+                            totalBytes = existing.totalBytes,
+                            bytesPerSecond = existing.bytesPerSecond,
+                            etaSeconds = existing.etaSeconds,
+                            autoRetryNumber = bindingState.autoRetryNumber,
+                            nextRetryAtMillis = 0L,
+                        ),
+                    )
+                }
+            }
+
+            DownloadWorkState.Status.FAILED -> {
+                if (!matchesScheduledWork) {
+                    discardExistingRetryWorkAndReschedule(existing, state, event.generation, effects)
+                    return
+                }
+                existing.workId?.let { deliveryGuard.retireWorkId(it) }
+                downloadActiveInProcess = false
+                activeDownloadWorkId = null
+                retryWorkId = null
+                handleDownloadFailure(
+                    info = state.info,
+                    failure = existing.failure ?: UpdateFailure.Network,
+                    effects = effects,
+                    channel = state.channel,
+                    networkPolicyBlocked = existing.networkPolicyBlocked,
+                )
+            }
+
+            DownloadWorkState.Status.CANCELLED -> {
+                if (!matchesScheduledWork) {
+                    discardExistingRetryWorkAndReschedule(existing, state, event.generation, effects)
+                    return
+                }
+                existing.workId?.let { deliveryGuard.retireWorkId(it) }
+                clearDownloadRetry(effects)
+                _state.update { it.copy(phase = UpdatePhase.Idle) }
+            }
+
+            DownloadWorkState.Status.SUCCEEDED -> {
+                if (!matchesScheduledWork) {
+                    discardExistingRetryWorkAndReschedule(existing, state, event.generation, effects)
+                    return
+                }
+                effects.add { scope.launch { onWorkState(existing) } }
+            }
+
+            DownloadWorkState.Status.IDLE -> Unit
+        }
+    }
+
+    private fun discardExistingRetryWorkAndReschedule(
+        existing: DownloadWorkState,
+        state: DownloadRetryState,
+        generation: Long,
+        effects: Effects,
+    ) {
+        existing.workId?.let { id ->
+            deliveryGuard.retireWorkId(id)
+            effects.add { scheduler.cancel(id) }
+        }
+        scheduleRestoredRetry(state, generation, effects)
+    }
+
+    private fun scheduleRestoredRetry(
+        state: DownloadRetryState,
+        generation: Long,
+        effects: Effects,
+    ) {
+        val cleared = if (state.workId == null) state else state.copy(workId = null)
+        downloadRetryState = cleared
+        val remainingDelayMs = DownloadRetryPolicy.remainingDelayMs(
+            cleared.nextRetryAtMillis,
+            clock(),
+        )
+        persistAndScheduleRetry(cleared, remainingDelayMs, generation, effects)
+    }
+
+    private fun persistRetryStateOnly(state: DownloadRetryState, effects: Effects) {
+        val epoch = ++retryPersistEpoch
+        effects.add {
+            // 该 effect 在 BindRetryWork/Init 对账的 dispatch 内同步执行（Manager scope 为 IO），
+            // 必须在调度器继续 bindTarget/enqueueUniqueWork 前落盘 workId，否则 Work 失败后
+            // 重启会因 workId 未提交而把失败槽位误判为未绑定并重跑。
+            synchronized(retryPersistLock) {
+                if (retryPersistEpoch == epoch) {
+                    runCatching { store.saveDownloadRetryState(state) }
+                        .onFailure { environment.log("保存下载自动重试状态失败", it) }
+                }
+            }
+        }
+    }
+
+    private fun clearRetryOnNoRelease(failure: UpdateFailure, effects: Effects) {
+        if (failure == UpdateFailure.NoRelease) clearDownloadRetry(effects)
     }
 
     private fun cancelPendingRetryWork(effects: Effects, cancelUniqueWork: Boolean) {
@@ -1557,7 +1727,7 @@ class UpdateManager(
     }
 
     /** 检查成功时保留同目标有效计划；目标变化/不再更新/过期时清理。 */
-    private fun invalidateRetryIfTargetChanged(info: UpdateInfo, effects: Effects) {
+    private fun revalidateRetryAfterCheck(info: UpdateInfo, effects: Effects) {
         val state = downloadRetryState ?: return
         val stillValid = DownloadRetryPolicy.isRetryStateValid(
             state = state,
@@ -1568,7 +1738,7 @@ class UpdateManager(
         )
         if (!stillValid || !DownloadRetryPolicy.sameRetryTarget(state, info)) {
             val wasWaiting = isRetryWaiting()
-            clearDownloadRetry(effects, hadPersistedState = true)
+            clearDownloadRetry(effects)
             if (wasWaiting) {
                 abortRetryWait(effects, alreadyCleared = true)
                 _state.update { it.copy(phase = UpdatePhase.Idle) }

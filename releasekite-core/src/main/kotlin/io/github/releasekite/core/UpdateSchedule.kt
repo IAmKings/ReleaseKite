@@ -88,6 +88,14 @@ interface UpdateDownloadScheduler {
         enqueue(request, onRequestId)
     }
 
+    /**
+     * 0.14.0：查询当前唯一/绑定下载工作的状态，供 Manager 在进程重启后对齐已有 WorkInfo。
+     *
+     * 旧自定义调度器默认返回 null，Manager 按“无已有任务”处理并按剩余延迟重排；
+     * WorkManager 默认实现返回绑定 target 的当前 WorkInfo 映射，缺失或 legacy 无目标返回 null。
+     */
+    suspend fun currentWorkState(): DownloadWorkState? = null
+
     fun observe(): Flow<DownloadWorkState>
 
     /** 终止并清理下载任务；传入 workId 时只取消该任务，避免旧回调取消新重试。 */

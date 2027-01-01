@@ -242,8 +242,8 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
         val raw = prefs.getString(KEY_DOWNLOAD_RETRY, null) ?: return null
         val parsed = runCatching { decodeDownloadRetry(raw) }.getOrNull()
         if (parsed == null) {
-            // 损坏/不兼容的状态不保留，避免反复解析失败或旧计划在下一次读取时复活。
-            prefs.edit().remove(KEY_DOWNLOAD_RETRY).apply()
+            // 损坏/不兼容的状态不保留；同步清除与写入/普通清除的 commit 口径一致。
+            prefs.edit().remove(KEY_DOWNLOAD_RETRY).commit()
         }
         return parsed
     }
@@ -259,6 +259,10 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
         val autoRetryNumber = obj["autoRetryNumber"]?.jsonPrimitive?.intOrNull ?: return null
         val nextRetryAtMillis = obj["nextRetryAtMillis"]?.jsonPrimitive?.longOrNull ?: return null
         val updatedAtMillis = obj["updatedAtMillis"]?.jsonPrimitive?.longOrNull ?: return null
+        val workId = obj["workId"]?.let { element ->
+            if (element is JsonNull) return@let null
+            element.jsonPrimitive.contentOrNull?.takeIf { it.isNotBlank() }
+        }
         if (autoRetryNumber <= 0 || nextRetryAtMillis < 0L || updatedAtMillis < 0L) return null
         return DownloadRetryState(
             info = info,
@@ -266,6 +270,7 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
             autoRetryNumber = autoRetryNumber,
             nextRetryAtMillis = nextRetryAtMillis,
             updatedAtMillis = updatedAtMillis,
+            workId = workId,
         )
     }
 
@@ -281,6 +286,7 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
             put("autoRetryNumber", retry.autoRetryNumber)
             put("nextRetryAtMillis", retry.nextRetryAtMillis)
             put("updatedAtMillis", retry.updatedAtMillis)
+            retry.workId?.takeIf { it.isNotBlank() }?.let { put("workId", it) }
         }
         commitOrThrow(prefs.edit().putString(KEY_DOWNLOAD_RETRY, payload.toString()), "download_retry")
     }

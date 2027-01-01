@@ -625,7 +625,7 @@ ReleaseKite.schedulePeriodicCheck(this, intervalMinutes = 360)
 
 - 自动重试：仅对 `Network`、`Timeout`、HTTP 5xx/408/425/429 或 `rateLimited=true` 的 Http 失败自动重试；解析、校验、安装、下架等错误不重试。默认最多自动重试 2 次，基础退避 30 秒、单次上限 5 分钟；指数倍率 2、±20% 抖动、限流 4×。可通过 `ReleaseKiteConfig` 末尾的 `downloadAutoRetryMaxRetries`、`downloadAutoRetryBaseDelayMs`、`downloadAutoRetryMaxDelayMs` 调整，`maxRetries=0` 关闭跨任务自动重试。
 - 重试等待期间不显示失败弹窗、不发送 `DownloadEvent.DownloadFailed`、不增强制失败计数；自动预算耗尽或遇到不可重试错误才进入最终 `DownloadFailed` 并只计一次。`UpdatePhase.Downloading` 末尾新增可选 `autoRetryNumber`/`nextRetryAtMillis`（默认 0），Compose 弹窗/设置行展示等待重试文案，进度条无障碍描述同步。
-- 计划持久化：`UpdateStore.downloadRetryState()/saveDownloadRetryState()` 默认实现兼容旧自定义 Store；SharedPrefs 使用 `releasekite_update` 的 `download_retry` 单 key（schema=1）。重启后按持久化序号和剩余延迟恢复，不重置预算；先写状态再入队，取消/新下载/切通道/dismiss/手动 retry/成功/终态失败会清理。`UNMETERED_ONLY` 拦截不创建/续跑重试，暂停/恢复按既有暂停快照语义并清理重试状态。
+- 计划持久化：`UpdateStore.downloadRetryState()/saveDownloadRetryState()` 默认实现兼容旧自定义 Store；SharedPrefs 使用 `releasekite_update` 的 `download_retry` 单 key（schema=1）。重启后先通过 `UpdateDownloadScheduler.currentWorkState()`（WorkManager 查询唯一/绑定 WorkInfo；旧自定义调度器默认 null）对齐已有任务：WAITING 接管绑定、RUNNING 接管为当前下载、FAILED 仅在持久化 `workId` 与 WorkInfo id 匹配时按当前重试槽位结算（`workId` 在入队回调返回前同步 commit；未绑定/不匹配则重排当前槽位，不误耗预算）、无已有任务才按持久化序号和剩余延迟重排，不重置预算；先写状态再入队，取消/新下载/切通道/dismiss/手动 retry/成功/终态失败会清理。`UNMETERED_ONLY` 拦截不创建/续跑重试，暂停/恢复按既有暂停快照语义并清理重试状态。
 - WorkManager：`UpdateDownloadScheduler.enqueueDelayed` 默认在当前进程延迟后调用 `enqueue`，`WorkManagerUpdateDownloadScheduler` 覆盖为 `setInitialDelay`、唯一工作 `REPLACE`、绑定目标与按 workId/唯一工作取消；旧自定义调度器无需改动即可编译。
 - 冷启动立即暂停：Manager 在首个 `RUNNING` 前缓冲通知栏暂停动作，到达后按真实进度暂停、取消 Work、持久化 `PausedDownload` 并发出暂停通知；新下载/恢复/dismiss/切通道/终态清除缓冲，不影响 0.13.0 冷启动「继续」。
 

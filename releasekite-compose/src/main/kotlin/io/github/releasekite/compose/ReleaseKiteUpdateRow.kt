@@ -152,7 +152,7 @@ private fun rowStatusText(phase: UpdatePhase, currentVersionName: String): Strin
                 formatBytes(phase.downloadedBytes),
                 totalText,
             )
-        } else if (phase.autoRetryNumber > 0 && phase.nextRetryAtMillis > 0L) {
+        } else if (phase.isWaitingForRetry()) {
             stringResource(
                 R.string.releasekite_row_retrying,
                 phase.autoRetryNumber,
