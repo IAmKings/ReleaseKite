@@ -15,7 +15,7 @@
 | Compose UI | `releasekite-compose/src/test` | Robolectric + `createComposeRule` | 弹窗各 phase/按钮/取消规则/testTag、设置行、设置区、中英文案、格式化 |
 | 真机 | 宿主应用（或接入发布链路的 sample） | 人工 | 系统安装器、未知来源权限、通知、弱网/镜像、跨进程续传、OEM 差异 |
 
-## 2. 自动化矩阵（当前 495 个用例 = 94 个迁移 + 401 个新增）
+## 2. 自动化矩阵（当前 499 个用例 = 94 个迁移 + 405 个新增）
 
 ### 2.1 迁移用例（94，逐条对应 ZhiBox 行为，详见 [`MIGRATION_ZHIBOX.md`](MIGRATION_ZHIBOX.md)）
 
@@ -54,17 +54,17 @@
 | `:releasekite` `SharedPrefsUpdateStoreTest` | 11 | `cache_meta_schema`/`cached_at` 持久化清理、`cached_meta_url`、target prefs 绑定与不串版本、安装器标记原子持久化与清理、按通道 ETag 持久化与 `clearCache` 清除、0.8.0 `PausedDownload` 跨实例往返/清理、0.8.0 扁平与 0.8.1 嵌套暂停快照迁移回归 2；0.14.0 `download_retry` 单 key JSON 往返/清除不影响暂停快照、坏 JSON/schema/字段容错并清除 2 |
 | `:releasekite` `ReleaseKiteDownloadWorkerCustomSourceTest` | 3 | Worker 计量网络策略拦截、自定义 host 白名单接线到下载器（真实 Worker 路径）；0.11.1 缺少 `ACCESS_NETWORK_STATE` 安全降级并输出警告日志 |
 | `:releasekite` `UpdateDownloadContractTest` | 10 | Worker input/output 键、失败固定字符串编解码（逐类型 wire code）、缺 version 快速失败、常量对齐契约、0.6.0 adaptive segments=0 与非计量开关往返、非法段数安全回退 1/16、0.8.0 `max_bytes_per_second` 往返/缺省 0/负值回退 0 |
-| `:releasekite` `WorkManagerUpdateDownloadSchedulerTest` | 13 | 入队前同步 workId、无约束、精确取消、legacy 无目标取消、target 跨调度器/缓存刷新恢复、WAITING/RUNNING/SUCCEEDED target 映射、flow 异常不终止、并发 enqueue、REPLACE 后按绑定任务映射 |
+| `:releasekite` `WorkManagerUpdateDownloadSchedulerTest` | 14 | 入队前同步 workId、无约束、精确取消、legacy 无目标取消、target 跨调度器/缓存刷新恢复、WAITING/RUNNING/SUCCEEDED target 映射、flow 异常不终止、并发 enqueue、REPLACE 后按绑定任务映射；0.14.0 `enqueueDelayed` 持久化 `initialDelayMillis`、REPLACE 旧延迟任务、新实例恢复 target、按 workId 取消、负延迟归零 1 |
 | `:releasekite` `ReleaseKiteFacadeTest` | 6 | `initialize` 幂等、读取宿主版本名/版本号；0.5.0 新增自定义 `UpdateSource` 注入、HTTPS `releasesApiBase` 生效（连接失败归类 Network）；0.7.2 自定义 `UpdateInstaller` 注入与默认 `installMode` 装配 |
 | `:releasekite` `AndroidApkValidatorSignatureTest` | 3 | API 28+ `signingInfo` 优先、缺失时回退 deprecated `signatures`、无签名信息返回空 |
 | `:releasekite` `AndroidUpdateInstallerTest` | 5 | 安装权限 API 守卫、FileProvider/Intent 路径、0.7.0 PackageInstaller 模式权限前置守卫、0.7.2 PackageInstaller 会话提交；0.11.1 缺少 `REQUEST_INSTALL_PACKAGES` 返回 `PermissionRequired` 并输出警告日志 |
 | `:releasekite` `InstallOutcomeReceiverTest` | 5 | 0.7.0 PackageInstaller 状态映射、结果跨 Store 实例持久化、pending user action 不落终态、`MY_PACKAGE_REPLACED` 记录成功；0.7.2 接收器后台落盘与无安装标记外部更新忽略 |
 | `:releasekite` `ReleaseKiteDownloadWorkerForegroundTest` | 3 | Android 12+ FGS 启动异常降级、不把通知失败误报成 Network、取消语义 |
 | `:releasekite` `ReleaseKiteForegroundTrackerTest` | 3 | 多 Activity 引用计数：A/B 重叠保持前台、全部 stop 后后台、clamp 不为负 |
-| `:releasekite-compose` `ReleaseKiteUpdateDialogTest` 新增部分 | 19 | testTag、空 notes 占位、无 publishedAt、按钮回调、失败文案全覆盖、安装未完成引导、下载速度/ETA 与仅速度分支、0.7.0 安装拦截细分原因与系统 detail、0.8.0 M3 暂停/继续按钮回调 |
-| `:releasekite-compose` `ReleaseKiteUpdateRowTest` | 18 | 行内 phase 文案、下载速度/ETA 与仅速度分支、0.8.0 M3 暂停态行文案与不可点、0.7.0 安装取消/拦截/失败/未知行文案、下载/校验/待安装权限不可点、点击触发检查 |
+| `:releasekite-compose` `ReleaseKiteUpdateDialogTest` 新增部分 | 20 | testTag、空 notes 占位、无 publishedAt、按钮回调、失败文案全覆盖、安装未完成引导、下载速度/ETA 与仅速度分支、0.7.0 安装拦截细分原因与系统 detail、0.8.0 M3 暂停/继续按钮回调；0.14.0 重试等待文案/无障碍进度描述 1 |
+| `:releasekite-compose` `ReleaseKiteUpdateRowTest` | 19 | 行内 phase 文案、下载速度/ETA 与仅速度分支、0.8.0 M3 暂停态行文案与不可点、0.7.0 安装取消/拦截/失败/未知行文案、下载/校验/待安装权限不可点、点击触发检查；0.14.0 重试等待行文案与不可点 1 |
 | `:releasekite-compose` `ReleaseKiteSettingsSectionTest` | 8 | 两个开关回调、Beta 隐藏、重置线路、线路健康文案 |
-| `:releasekite-compose` `ReleaseKiteUpdateDialogZhTest` | 19 | 中文资源：弹窗/强制/失败/权限/安装未完成/行/设置区、下载速度与「剩余」ETA、校验详情、准备提示、设置行速度/ETA、0.7.0 安装取消中文提示/detail 与取消/拦截/失败行文案、0.8.0 M3 中文暂停标题/提示/继续按钮与暂停行文案 |
+| `:releasekite-compose` `ReleaseKiteUpdateDialogZhTest` | 20 | 中文资源：弹窗/强制/失败/权限/安装未完成/行/设置区、下载速度与「剩余」ETA、校验详情、准备提示、设置行速度/ETA、0.7.0 安装取消中文提示/detail 与取消/拦截/失败行文案、0.8.0 M3 中文暂停标题/提示/继续按钮与暂停行文案；0.14.0 中文重试等待文案 1 |
 | `:releasekite-compose` `ReleaseKiteFormattingTest` | 6 | 字节/日期/速度/ETA 格式化、进度百分比边界 |
 | `:releasekite-compose` `ReleaseKiteUpdateDialogCancellationTest` | 17 | 取消规则闭环：DialogProperties 语义、不可取消负向交互、可取消正相对照（返回键/点外部真实事件）、0.8.0 M3 暂停态返回键/点外部不可关闭 |
 | `:releasekite-compose` `ReleaseKiteHostLifecycleTest` | 2 | Host 移除/重挂与 STOP 后销毁的前台引用平衡 |
@@ -268,14 +268,14 @@ Maven Central 的真实上传由独立的 `publish-maven-central.yml` 在 GitHub
 ## 6. 当前自动化基线（0.14.0 实现中）
 
 - `:releasekite-core:test`：264 例（纯 JVM，秒级；0.5.x 基线 177 + 0.6.0 新增 8 + 0.7.0 新增 5 + 0.7.1 修复回归 1 + 0.7.2 复审修复 1 + 0.8.0 M1 暂停/恢复 8 + 0.8.0 M2 限速 8 + 0.8.1 复审修复 2 + 0.9.0 下载源/网络策略 5 + 0.9.0 审查修复 2 + 0.11.0 后台周期检查 16 + 0.13.0 冷启动暂停恢复回调 1 + 0.14.0 `DownloadRetryState` 1 + 0.14.0 清理/恢复/配置校验 10 + 0.14.0 M1 重试策略/状态机 19）
-- `:releasekite:testDebugUnitTest`：90 例（Robolectric/WorkManager；0.5.x 基线 41 + 0.6.0 新增 7 + 0.6.1 新增 5 + 0.7.0 新增 5 + 0.7.2 新增 4 + 0.8.0 M1 暂停快照持久化 1 + 0.8.0 M2 契约 1 + 0.8.2 复审迁移回归 2 + 0.9.0 契约/facade 2 + 0.9.0 审查修复 Worker 2 + 0.11.0 周期检查/通知 9 + 0.11.1 权限日志 3 + 0.13.0 通知栏暂停/继续 6 + 0.14.0 `download_retry` 持久化 2）
-- `:releasekite-compose:testDebugUnitTest`：99 例（Robolectric Compose，中英双语；0.5.x 基线 77 + 0.6.0 新增 4 + 0.6.1 新增 3 + 0.7.0 新增 4 + 0.8.0 M3 新增 7：弹窗暂停/继续 2、取消保护 2、行 1、中文 2 + 0.9.0 网络策略文案 4）；
+- `:releasekite:testDebugUnitTest`：91 例（Robolectric/WorkManager；0.5.x 基线 41 + 0.6.0 新增 7 + 0.6.1 新增 5 + 0.7.0 新增 5 + 0.7.2 新增 4 + 0.8.0 M1 暂停快照持久化 1 + 0.8.0 M2 契约 1 + 0.8.2 复审迁移回归 2 + 0.9.0 契约/facade 2 + 0.9.0 审查修复 Worker 2 + 0.11.0 周期检查/通知 9 + 0.11.1 权限日志 3 + 0.13.0 通知栏暂停/继续 6 + 0.14.0 `download_retry` 持久化 2 + 0.14.0 M2 延迟调度 1）
+- `:releasekite-compose:testDebugUnitTest`：102 例（Robolectric Compose，中英双语；0.5.x 基线 77 + 0.6.0 新增 4 + 0.6.1 新增 3 + 0.7.0 新增 4 + 0.8.0 M3 新增 7：弹窗暂停/继续 2、取消保护 2、行 1、中文 2 + 0.9.0 网络策略文案 4 + 0.14.0 M2 重试等待 UI 3）；
 - `:releasekite-source-gitea:test`：21 例（纯 JVM + Mock HTTPS；0.10.0 Gitea 可选源 + 0.10.1 审查修复：API/Beta/SemVer/token/metadata/错误映射/取消断连）；
 - `:releasekite-source-gitee:test`：21 例（纯 JVM + Mock HTTPS；0.12.0 Gitee 可选源：latest prerelease 回退、Beta desc 最高 SemVer、attach_files、`.sha256`、access_token query、metadata、限流/Parse/取消断连）；
-- 合计 495 例，0 失败为门禁。
+- 合计 499 例，0 失败为门禁。
 
 > 用例数随实现演进可能增加；以测试源码中的 `@Test` 计数与 CI 报告为准。
-> 0.14.0 的测试用例见 [0.14.0 M0 设计](0.14.0_M0_DESIGN.md) §10；`TC-CLASS-01..03`、`TC-POLICY-01/02`、`TC-RETRY-01`、`TC-STORE-01/02/03`、`TC-RESTORE-01..05`、`TC-CLEAN-01..04`、`TC-GEN-01..04`、`TC-PAUSE-01..03`、`TC-NET-01/02`、`TC-FORCE-01/02` 已实现；`TC-SCHED-01`、`TC-WORKER-01` 与 M3 用例仍为计划。
+> 0.14.0 的测试用例见 [0.14.0 M0 设计](0.14.0_M0_DESIGN.md) §10；`TC-CLASS-01..03`、`TC-POLICY-01/02`、`TC-RETRY-01`、`TC-STORE-01/02/03`、`TC-RESTORE-01..05`、`TC-CLEAN-01..04`、`TC-GEN-01..04`、`TC-PAUSE-01..03`、`TC-NET-01/02`、`TC-FORCE-01/02`、`TC-SCHED-01`、`TC-WORKER-01`、`TC-UI-01` 已实现；仅 M3 用例仍为计划。
 
 ## 复审回归（2026-10-30）
 

@@ -94,6 +94,10 @@ sealed interface UpdatePhase {
         val etaSeconds: Long = -1L,
         /** 0.8.0：用户暂停态；进度/字节保留，速度/ETA 归零，不触发失败弹窗。 */
         val paused: Boolean = false,
+        /** 0.14.0：当前/下一次自动重试序号；0 表示首次尝试或未处于重试计划。 */
+        val autoRetryNumber: Int = 0,
+        /** 0.14.0：下一次自动重试的绝对墙上时钟时间；0 表示不在退避等待（或重试已开始运行）。 */
+        val nextRetryAtMillis: Long = 0L,
     ) : UpdatePhase
 
     data class Verifying(val info: UpdateInfo) : UpdatePhase

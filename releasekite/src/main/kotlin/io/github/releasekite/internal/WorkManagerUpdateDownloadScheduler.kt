@@ -13,6 +13,7 @@ import io.github.releasekite.core.UpdateDownloadScheduler
 import io.github.releasekite.core.UpdateFailure
 import io.github.releasekite.core.UpdateInfo
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -54,9 +55,22 @@ class WorkManagerUpdateDownloadScheduler(context: Context) : UpdateDownloadSched
     /** 单槽 target 的并发保护：回调校验 + 绑定 + 入队必须原子完成。 */
     private val enqueueMutex = Mutex()
 
-    override suspend fun enqueue(request: DownloadRequest, onRequestId: (String) -> Unit) {
+    override suspend fun enqueue(request: DownloadRequest, onRequestId: (String) -> Unit) =
+        enqueueWithDelay(request, 0L, onRequestId)
+
+    override suspend fun enqueueDelayed(
+        request: DownloadRequest,
+        delayMillis: Long,
+        onRequestId: (String) -> Unit,
+    ) = enqueueWithDelay(request, delayMillis.coerceAtLeast(0L), onRequestId)
+
+    private suspend fun enqueueWithDelay(
+        request: DownloadRequest,
+        delayMillis: Long,
+        onRequestId: (String) -> Unit,
+    ) {
         enqueueMutex.withLock {
-            val workRequest = buildWorkRequest(request)
+            val workRequest = buildWorkRequest(request, delayMillis)
             val workId = workRequest.id.toString()
             // 回调可抛异常拒绝过期任务；拒绝前不能覆盖正在运行任务的目标。
             onRequestId(workId)
@@ -107,11 +121,19 @@ class WorkManagerUpdateDownloadScheduler(context: Context) : UpdateDownloadSched
             }
             .distinctUntilChanged()
 
-    private fun buildWorkRequest(request: DownloadRequest): OneTimeWorkRequest =
+    private fun buildWorkRequest(
+        request: DownloadRequest,
+        initialDelayMillis: Long = 0L,
+    ): OneTimeWorkRequest =
         OneTimeWorkRequestBuilder<ReleaseKiteDownloadWorker>()
             // 不加 Network/Storage 约束（回归 4c2a56c，见类注释）。
             // Worker 只返回 success/failure（不返回 retry），因此不配置不会生效的 backoff。
             .setInputData(UpdateDownloadContract.inputData(request))
+            .apply {
+                if (initialDelayMillis > 0L) {
+                    setInitialDelay(initialDelayMillis, TimeUnit.MILLISECONDS)
+                }
+            }
             .addTag(UpdateDownloadContract.TAG)
             .build()
 

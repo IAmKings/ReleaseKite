@@ -14,7 +14,7 @@
 
 ## 0.14.0 下载可靠性收口（范围已定，开发中）
 
-**状态：范围与 M0 设计草案已建立；持久化/清理层与 M1 Core 重试状态机已落地（`DownloadRetryPolicy` 失败分类/退避/抖动、`DownloadRetryState`/SharedPrefs 持久化、先持久化后延迟调度、恢复剩余延迟/预算、代际隔离与暂停/网络/强制交互；当前分支单测 495 例通过）。Android WorkManager 持久延迟调度/Worker/UI（M2）与 M3 冷启动暂停待实现；发布基线：0.13.0（463 例）。**
+**状态：范围与 M0 设计草案已建立；持久化/清理层、M1 Core 与 M2 Android 调度/UI 已落地（WorkManager `enqueueDelayed` 使用 `setInitialDelay` 持久化延迟、唯一工作 REPLACE、跨实例恢复 target、Worker 计量网络预检；`Downloading` 可选重试字段与 Compose 等待重试文案/无障碍描述；当前分支单测 499 例通过）。M3 冷启动暂停与 M4 发布验收待实现；发布基线：0.13.0（463 例）。**
 
 ### 目标
 
@@ -71,7 +71,7 @@
 
 - [ ] **M0 设计评审**：确认失败分类 allowlist、配置项名称/默认值/合法范围、状态与事件模型、重试持久化/代际规则、与暂停/强制/网络策略交互；[M0 设计草案](0.14.0_M0_DESIGN.md)已建立（清理/暂停/网络策略规则与计划测试映射已登记），待评审确认。
 - [x] **M1 Core 重试策略与状态**：失败分类、退避策略、次数/时间持久化、Manager 状态机与 manual retry 兼容；core 确定性测试（含 0.14.0 配置/持久化及 `TC-CLASS/TC-POLICY/TC-RETRY/TC-GEN/TC-RESTORE-05/TC-PAUSE/TC-NET/TC-FORCE` 覆盖；当前 core 264 例）。
-- [ ] **M2 Android 调度/Worker/UI**：Worker/Scheduler 重调度、跨进程恢复、事件/文案/可访问性；Android/Compose 测试；consumer R8 smoke。
+- [x] **M2 Android 调度/Worker/UI**：WorkManager `enqueueDelayed` 使用 `setInitialDelay` 持久化延迟、唯一工作 REPLACE、绑定目标/按 workId 取消；Worker 计量网络预检保持；`Downloading` 增加 `autoRetryNumber`/`nextRetryAtMillis` 可选字段，Compose 弹窗/行支持等待重试文案与进度无障碍描述；新增 Android 1 + Compose 3 例测试（`TC-SCHED-01`、`TC-UI-01`，`TC-WORKER-01` 既有回归），完整门禁含 R8 consumer smoke 通过。
 - [ ] **M3 冷启动立即暂停**：Manager/Receiver 等待或缓冲首个 WorkState 的暂停动作，减少误丢；core/Android 回归。
 - [ ] **M4 文档、门禁、审查与发布**：API_CONTRACT/ARCHITECTURE/INTEGRATION/SECURITY/TESTING/README/CHANGELOG/ROADMAP/skills 同步；完整门禁、双轴审查、tag `v0.14.0`、GitHub Release 与三渠道制品验证。
 
@@ -82,6 +82,7 @@
 - **2027-01-01**：实现持久化第一层：新增 `DownloadRetryState`、`UpdateStore.downloadRetryState()/saveDownloadRetryState()` 默认接口、`InMemoryUpdateStore` 内存实现、`SharedPrefsUpdateStore` `download_retry`（schema=1，单 key JSON、commit、损坏容错）；新增 core 1 + Android 2 例测试，当前分支单测 466 例通过（core 235 / Android 90 / Compose 99 / Gitea 21 / Gitee 21）；待剩余 M0 规则评审与实现。
 - **2027-01-01**：实现下载自动重试配置与过期 `download_retry` 清理层：`ReleaseKiteConfig` 新增重试次数/基础退避/最大退避校验，`DownloadRetryPolicy` 提供 TTL/有效性/目标一致性判定，`UpdateManager` 在 Init、检查、下载/校验终态、暂停/恢复、切通道、dismiss、手动 retry 与历史失败回放等路径清理，SharedPrefs 清除损坏 key；新增 core 10 例（`TC-POLICY-01`、`TC-RESTORE-01..04`、`TC-CLEAN-01..04` 及后台检查用例），当前分支单测 476 例通过（core 245 / Android 90 / Compose 99 / Gitea 21 / Gitee 21）；自动重试调度、退避/代际与剩余交互测试待实现。
 - **2027-01-01**：完成 M1 Core 重试策略与状态机：`DownloadRetryPolicy` 失败分类（Network/Timeout/5xx/408/425/429 等）、指数退避、±20% 抖动、限流 4×；`UpdateDownloadScheduler.enqueueDelayed` 兼容默认实现；`UpdateManager` 先持久化 `DownloadRetryState` 再延迟调度，按预算递增/耗尽、按剩余延迟与序号恢复、旧代际/重复 FAILED 隔离、延迟 WAITING 不启动看门狗、暂停/dismiss/继续/网络策略/强制计数交互；新增 core 19 例（`DownloadRetryPolicyTest` 5 + `AppUpdateManagerTest` 14），当前分支单测 495 例通过（core 264 / Android 90 / Compose 99 / Gitea 21 / Gitee 21）；Android WorkManager 持久化延迟调度与 UI 仍待 M2，M3 冷启动暂停待实现。
+- **2027-01-01**：完成 M2 Android 调度/Worker/UI：`WorkManagerUpdateDownloadScheduler.enqueueDelayed` 使用 `setInitialDelay` 持久化延迟（负延迟归零），沿用唯一工作 `REPLACE`、target 绑定与按 workId/唯一工作取消；新 scheduler 实例可从绑定 prefs 恢复延迟任务目标；Worker 计量网络预检与固定失败码保持；`UpdatePhase.Downloading` 末尾新增可选 `autoRetryNumber`/`nextRetryAtMillis`（默认 0，不新增 sealed 子类），Compose 弹窗/设置行展示等待重试文案并更新进度条 `contentDescription`；新增 Android 1 + Compose 3 例测试（`TC-SCHED-01`、`TC-UI-01`，`TC-WORKER-01` 既有回归），当前分支单测 499 例通过（core 264 / Android 91 / Compose 102 / Gitea 21 / Gitee 21）；M3 冷启动暂停与 M4 发布验收待实现。
 
 ## 0.13.0 通知栏控制与 Maven Central 发布接入（已发布）
 

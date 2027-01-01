@@ -340,7 +340,12 @@ private fun DownloadingContent(phase: UpdatePhase.Downloading) {
     } else {
         null
     }
-    val progressDesc = stringResource(R.string.releasekite_dialog_progress_desc)
+    val retrying = phase.autoRetryNumber > 0 && phase.nextRetryAtMillis > 0L
+    val progressDesc = if (retrying) {
+        stringResource(R.string.releasekite_dialog_retrying, phase.autoRetryNumber)
+    } else {
+        stringResource(R.string.releasekite_dialog_progress_desc)
+    }
     if (fraction != null) {
         LinearProgressIndicator(
             progress = { fraction },
@@ -349,7 +354,11 @@ private fun DownloadingContent(phase: UpdatePhase.Downloading) {
                 .semantics { contentDescription = progressDesc },
         )
     } else {
-        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        LinearProgressIndicator(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = progressDesc },
+        )
     }
     val totalText = if (total > 0L) {
         formatBytes(total)
@@ -369,6 +378,12 @@ private fun DownloadingContent(phase: UpdatePhase.Downloading) {
     if (phase.paused) {
         Text(
             stringResource(R.string.releasekite_dialog_paused_message),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else if (retrying) {
+        Text(
+            stringResource(R.string.releasekite_dialog_retrying, phase.autoRetryNumber),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

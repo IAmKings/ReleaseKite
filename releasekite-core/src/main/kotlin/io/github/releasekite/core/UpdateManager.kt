@@ -1258,6 +1258,21 @@ class UpdateManager(
         activeDownloadWorkId = null
         cancelDownloadWatchdog()
         activeForced = activeForced || UpdateRollout.isForced(info, environment.currentVersionName)
+        _state.update { current ->
+            val downloading = current.phase as? UpdatePhase.Downloading
+            if (downloading != null && downloading.info == info) {
+                current.copy(
+                    phase = downloading.copy(
+                        bytesPerSecond = 0L,
+                        etaSeconds = -1L,
+                        autoRetryNumber = retryNumber,
+                        nextRetryAtMillis = nextRetryAtMillis,
+                    ),
+                )
+            } else {
+                current
+            }
+        }
         val generation = ++downloadGeneration
         persistAndScheduleRetry(state, delayMs, generation, effects)
     }
@@ -1578,6 +1593,7 @@ class UpdateManager(
                 val info = target ?: return null
                 downloadActiveInProcess = true
                 clearPausedSnapshot(effects)
+                val retryNumber = downloadRetryState?.autoRetryNumber ?: 0
                 _state.update { current ->
                     // 下载任务已在运行：即使冷启动检查尚在 Checking，也以真实下载态为准。
                     current.copy(
@@ -1587,6 +1603,8 @@ class UpdateManager(
                             totalBytes = work.totalBytes,
                             bytesPerSecond = work.bytesPerSecond,
                             etaSeconds = work.etaSeconds,
+                            autoRetryNumber = retryNumber,
+                            nextRetryAtMillis = 0L,
                         ),
                     )
                 }

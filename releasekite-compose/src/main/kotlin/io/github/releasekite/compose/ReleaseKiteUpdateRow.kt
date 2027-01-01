@@ -152,6 +152,11 @@ private fun rowStatusText(phase: UpdatePhase, currentVersionName: String): Strin
                 formatBytes(phase.downloadedBytes),
                 totalText,
             )
+        } else if (phase.autoRetryNumber > 0 && phase.nextRetryAtMillis > 0L) {
+            stringResource(
+                R.string.releasekite_row_retrying,
+                phase.autoRetryNumber,
+            )
         } else {
             val speed = if (phase.bytesPerSecond > 0L) formatSpeed(phase.bytesPerSecond) else null
             val eta = formatEta(phase.etaSeconds)

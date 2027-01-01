@@ -109,6 +109,58 @@ class WorkManagerUpdateDownloadSchedulerTest {
     }
 
     @Test
+    fun delayedRetryUsesInitialDelayAndUniqueReplacement() = runBlocking {
+        withContext(Dispatchers.IO) {
+            val workManager = WorkManager.getInstance(context)
+            val scheduler = WorkManagerUpdateDownloadScheduler(context)
+            val targets = SharedPrefsUpdateStore(context, SharedPrefsUpdateStore.TARGET_PREFS_NAME)
+
+            var firstId = ""
+            scheduler.enqueueDelayed(sampleRequest(), 60_000L) { firstId = it }
+            val firstInfo = workManager.workInfoOf(firstId)
+            assertEquals(WorkInfo.State.ENQUEUED, firstInfo.state)
+            assertEquals("延迟应持久化 WorkManager initialDelay", 60_000L, firstInfo.initialDelayMillis)
+            assertTrue(firstInfo.tags.contains(UpdateDownloadContract.TAG))
+            assertEquals(sampleRequest().info, targets.downloadTarget(firstId))
+
+            val replacement = sampleRequest().copy(
+                info = sampleRequest().info.copy(versionName = "2.1.0"),
+            )
+            var secondId = ""
+            scheduler.enqueueDelayed(replacement, 120_000L) { secondId = it }
+            val secondInfo = workManager.workInfoOf(secondId)
+            assertEquals(WorkInfo.State.ENQUEUED, secondInfo.state)
+            assertEquals(120_000L, secondInfo.initialDelayMillis)
+            val currentWorkInfos = workManager
+                .getWorkInfosForUniqueWork(UpdateDownloadContract.UNIQUE_WORK)
+                .get(5, TimeUnit.SECONDS)
+            assertTrue(
+                "REPLACE 后旧延迟任务不得仍为待执行/运行中",
+                currentWorkInfos.none { it.id.toString() == firstId && !it.state.isFinished },
+            )
+            assertEquals("目标应绑定到最新延迟任务", replacement.info, targets.downloadTarget(secondId))
+            assertNull("旧任务目标不得残留", targets.downloadTarget(firstId))
+            assertEquals(secondId, targets.boundWorkId())
+
+            val state = withTimeout(5_000L) {
+                // 新调度器实例验证跨进程/跨实例恢复：WorkInfo 无 inputData，目标从绑定 prefs 读取。
+                WorkManagerUpdateDownloadScheduler(context).observe().first { it.workId == secondId }
+            }
+            assertEquals(DownloadWorkState.Status.WAITING, state.status)
+            assertEquals("observer 应映射延迟任务的绑定目标", replacement.info, state.info)
+
+            scheduler.cancel(secondId)
+            assertEquals(WorkInfo.State.CANCELLED, workManager.workInfoOf(secondId).state)
+
+            // 负延迟按 0 处理，不向 WorkManager 传非法 initialDelay。
+            var zeroId = ""
+            scheduler.enqueueDelayed(sampleRequest(), -5_000L) { zeroId = it }
+            assertEquals(0L, workManager.workInfoOf(zeroId).initialDelayMillis)
+            scheduler.cancel(zeroId)
+        }
+    }
+
+    @Test
     fun cancelByWorkIdCancelsOnlyThatWork() = runBlocking {
         withContext(Dispatchers.IO) {
             val workManager = WorkManager.getInstance(context)

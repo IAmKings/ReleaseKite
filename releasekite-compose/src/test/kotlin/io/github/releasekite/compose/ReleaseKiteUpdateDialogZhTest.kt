@@ -363,4 +363,20 @@ class ReleaseKiteUpdateDialogZhTest {
         composeRule.onNodeWithText("2.0 MB/s · 剩余 2m 5s").assertExists()
     }
 
+    @Test
+    fun retryingDownloadShowsChineseAttemptText() {
+        render(
+            UpdatePhase.Downloading(
+                ReleaseKiteTestData.info(),
+                35L * 1024 * 1024,
+                70L * 1024 * 1024,
+                autoRetryNumber = 2,
+                nextRetryAtMillis = 1_700_000_030_000L,
+            ),
+        )
+        composeRule.onNodeWithText("下载中断，正在等待第 2 次自动重试…").assertExists()
+        composeRule.onNodeWithText("下载完成后将自动打开系统安装界面").assertDoesNotExist()
+        composeRule.onNodeWithTag(ReleaseKiteTestTags.PAUSE).assertExists()
+    }
+
 }

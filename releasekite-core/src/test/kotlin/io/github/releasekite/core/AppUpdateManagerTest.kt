@@ -3624,7 +3624,9 @@ class AppUpdateManagerTest {
         assertEquals(1, scheduler.delayedRequests.size)
         assertEquals(0L, scheduler.delayedRequests.single().second)
         val retry1 = requireNotNull(scheduler.lastWorkId)
-        assertTrue(manager.state.value.phase is UpdatePhase.Downloading)
+        val waitingPhase = manager.state.value.phase as UpdatePhase.Downloading
+        assertEquals(1, waitingPhase.autoRetryNumber)
+        assertEquals(now, waitingPhase.nextRetryAtMillis)
 
         scheduler.nextWorkId = "retry-2"
         scheduler.emit(
@@ -3635,6 +3637,9 @@ class AppUpdateManagerTest {
             ),
         )
         runCurrent()
+        val runningPhase = manager.state.value.phase as UpdatePhase.Downloading
+        assertEquals(1, runningPhase.autoRetryNumber)
+        assertEquals(0L, runningPhase.nextRetryAtMillis)
         scheduler.emit(
             DownloadWorkState(
                 workId = retry1,
@@ -3908,7 +3913,9 @@ class AppUpdateManagerTest {
             now + 30_000L,
             store.retry?.nextRetryAtMillis,
         )
-        assertTrue(manager.state.value.phase is UpdatePhase.Downloading)
+        val waitingPhase = manager.state.value.phase as UpdatePhase.Downloading
+        assertEquals(1, waitingPhase.autoRetryNumber)
+        assertEquals(now + 30_000L, waitingPhase.nextRetryAtMillis)
 
         // 退避等待 20s 不应触发下载启动看门狗。
         advanceTimeBy(20_001L)

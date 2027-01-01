@@ -89,6 +89,21 @@ class ReleaseKiteUpdateRowTest {
     }
 
     @Test
+    fun retryingDownloadShowsAttemptTextAndRemainsDisabled() {
+        render(
+            UpdatePhase.Downloading(
+                ReleaseKiteTestData.info(),
+                35L * 1024 * 1024,
+                70L * 1024 * 1024,
+                autoRetryNumber = 2,
+                nextRetryAtMillis = 1_700_000_030_000L,
+            ),
+        )
+        composeRule.onNodeWithText("Waiting to retry (attempt 2)").assertExists()
+        composeRule.onNodeWithTag(ReleaseKiteTestTags.ROW).assertIsNotEnabled()
+    }
+
+    @Test
     fun downloadingShowsSpeedAndEtaInRow() {
         render(
             UpdatePhase.Downloading(
