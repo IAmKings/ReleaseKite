@@ -47,6 +47,7 @@ nav:
   - 安全: SECURITY.md
   - 测试与验收: TESTING.md
   - 路线图与发布计划: ROADMAP.md
+  - 0.14.0 M0 设计（草案）: 0.14.0_M0_DESIGN.md
   - 从 ZhiBox 迁移: MIGRATION_ZHIBOX.md
   - 验收记录: ACCEPTANCE_2026-10-30.md
   - 品牌资源: brand/README.md
