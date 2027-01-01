@@ -43,6 +43,7 @@ class InMemoryUpdateStoreTest {
         assertNull(store.installerLaunchedVersion)
         assertNull(store.installerLaunchedVersionCode)
         assertNull(store.consumedWorkId)
+        assertNull(store.downloadRetryState())
     }
 
     @Test
@@ -155,5 +156,22 @@ class InMemoryUpdateStoreTest {
         store.updateRouteHealth(second)
         assertEquals(second, store.routeHealth())
         assertTrue(store.routeHealth()["direct"] == null)
+    }
+
+    @Test
+    fun downloadRetryStateRoundTripsAndClears() {
+        val store = InMemoryUpdateStore()
+        val retry = DownloadRetryState(
+            info = info(),
+            channel = UpdateChannel.BETA,
+            autoRetryNumber = 2,
+            nextRetryAtMillis = 1_800_000_000_000L,
+            updatedAtMillis = 1_700_000_000_000L,
+        )
+        store.saveDownloadRetryState(retry)
+        assertEquals(retry, store.downloadRetryState())
+
+        store.saveDownloadRetryState(null)
+        assertNull(store.downloadRetryState())
     }
 }

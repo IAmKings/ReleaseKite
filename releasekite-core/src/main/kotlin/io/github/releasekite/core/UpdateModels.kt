@@ -215,3 +215,18 @@ data class PausedDownload(
     val totalBytes: Long = info.apkSizeBytes,
     val pausedAtMillis: Long = 0L,
 )
+
+/**
+ * 0.14.0：下载自动重试的跨进程持久化状态。
+ *
+ * [autoRetryNumber] 是已安排/正在执行的第几次自动重试（1..maxRetries）；
+ * [nextRetryAtMillis] 是下一次自动重试的绝对墙上时钟时间；[updatedAtMillis]
+ * 用于 TTL 清理与诊断。只保存公开 Release 元数据与重试计数，不包含鉴权信息。
+ */
+data class DownloadRetryState(
+    val info: UpdateInfo,
+    val channel: UpdateChannel,
+    val autoRetryNumber: Int,
+    val nextRetryAtMillis: Long,
+    val updatedAtMillis: Long = 0L,
+)

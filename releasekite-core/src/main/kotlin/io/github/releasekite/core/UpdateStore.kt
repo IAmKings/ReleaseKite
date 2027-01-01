@@ -96,6 +96,16 @@ interface UpdateStore {
 
     /** 保存/清除暂停快照；`null` 表示清除。 */
     fun savePausedDownload(paused: PausedDownload?) {}
+
+    /**
+     * 0.14.0：下载自动重试计划（目标、通道、当前自动重试序号与下次重试时间）。
+     *
+     * 默认实现不持久化，旧自定义 [UpdateStore] 无需改动；未实现时 Manager 只保留进程内状态。
+     */
+    fun downloadRetryState(): DownloadRetryState? = null
+
+    /** 保存/清除自动重试计划；`null` 表示清除。 */
+    fun saveDownloadRetryState(retry: DownloadRetryState?) {}
 }
 
 /**
@@ -163,6 +173,12 @@ class InMemoryUpdateStore(
     override fun pausedDownload(): PausedDownload? = paused
     override fun savePausedDownload(paused: PausedDownload?) {
         this.paused = paused
+    }
+
+    private var downloadRetry: DownloadRetryState? = null
+    override fun downloadRetryState(): DownloadRetryState? = downloadRetry
+    override fun saveDownloadRetryState(retry: DownloadRetryState?) {
+        downloadRetry = retry
     }
 
     override fun cachedInfo(): UpdateInfo? = cached

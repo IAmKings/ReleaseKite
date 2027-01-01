@@ -2,6 +2,7 @@ package io.github.releasekite.internal
 
 import android.content.Context
 import android.content.SharedPreferences
+import io.github.releasekite.core.DownloadRetryState
 import io.github.releasekite.core.InstallOutcome
 import io.github.releasekite.core.PausedDownload
 import io.github.releasekite.core.InstallOutcomeKind
@@ -237,6 +238,46 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
         commitOrThrow(prefs.edit().putString(KEY_PAUSED_DOWNLOAD, payload.toString()), "paused_download")
     }
 
+    override fun downloadRetryState(): DownloadRetryState? {
+        val raw = prefs.getString(KEY_DOWNLOAD_RETRY, null) ?: return null
+        return runCatching {
+            val obj = json.parseToJsonElement(raw).jsonObject
+            if (obj["schema"]?.jsonPrimitive?.intOrNull != DOWNLOAD_RETRY_SCHEMA) return null
+            val infoJson = obj["info"] as? JsonObject ?: return null
+            val info = UpdateInfoJsonCodec.decode(infoJson) ?: return null
+            val channel = obj["channel"]?.jsonPrimitive?.contentOrNull
+                ?.let { runCatching { UpdateChannel.valueOf(it) }.getOrNull() }
+                ?: return null
+            val autoRetryNumber = obj["autoRetryNumber"]?.jsonPrimitive?.intOrNull ?: return null
+            val nextRetryAtMillis = obj["nextRetryAtMillis"]?.jsonPrimitive?.longOrNull ?: return null
+            val updatedAtMillis = obj["updatedAtMillis"]?.jsonPrimitive?.longOrNull ?: return null
+            if (autoRetryNumber <= 0 || nextRetryAtMillis < 0L || updatedAtMillis < 0L) return null
+            DownloadRetryState(
+                info = info,
+                channel = channel,
+                autoRetryNumber = autoRetryNumber,
+                nextRetryAtMillis = nextRetryAtMillis,
+                updatedAtMillis = updatedAtMillis,
+            )
+        }.getOrNull()
+    }
+
+    override fun saveDownloadRetryState(retry: DownloadRetryState?) {
+        if (retry == null) {
+            commitOrThrow(prefs.edit().remove(KEY_DOWNLOAD_RETRY), "download_retry")
+            return
+        }
+        val payload = buildJsonObject {
+            put("schema", DOWNLOAD_RETRY_SCHEMA)
+            put("info", UpdateInfoJsonCodec.encode(retry.info))
+            put("channel", retry.channel.name)
+            put("autoRetryNumber", retry.autoRetryNumber)
+            put("nextRetryAtMillis", retry.nextRetryAtMillis)
+            put("updatedAtMillis", retry.updatedAtMillis)
+        }
+        commitOrThrow(prefs.edit().putString(KEY_DOWNLOAD_RETRY, payload.toString()), "download_retry")
+    }
+
     override fun savePendingInstallOutcome(outcome: InstallOutcome?) {
         if (outcome == null) {
             prefs.edit()
@@ -373,6 +414,9 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
         /** 缓存元数据 schema：2 = v0.1.15+（含 rollout/minSupported/channel/cachedAt）。 */
         const val CACHE_META_SCHEMA = 2
 
+        /** 0.14.0：下载自动重试计划 JSON schema。 */
+        const val DOWNLOAD_RETRY_SCHEMA = 1
+
         const val KEY_LAST_SUCCESS = "last_success_at"
         const val KEY_LAST_ATTEMPT = "last_attempt_at"
         const val KEY_DISMISSED = "dismissed_version"
@@ -386,6 +430,7 @@ class SharedPrefsUpdateStore internal constructor(context: Context, prefsName: S
         const val KEY_INSTALLER_LAUNCHED_VERSION_CODE = "installer_launched_version_code"
         const val KEY_CONSUMED_WORK_ID = "consumed_work_id"
         const val KEY_PAUSED_DOWNLOAD = "paused_download"
+        const val KEY_DOWNLOAD_RETRY = "download_retry"
         const val KEY_INSTALL_OUTCOME_VERSION = "install_outcome_version"
         const val KEY_INSTALL_OUTCOME_KIND = "install_outcome_kind"
         const val KEY_INSTALL_OUTCOME_MESSAGE = "install_outcome_message"

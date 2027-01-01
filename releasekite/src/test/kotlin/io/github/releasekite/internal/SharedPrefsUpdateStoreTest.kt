@@ -2,6 +2,7 @@ package io.github.releasekite.internal
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import io.github.releasekite.core.DownloadRetryState
 import io.github.releasekite.core.PausedDownload
 import io.github.releasekite.core.UpdateChannel
 import io.github.releasekite.core.UpdateInfo
@@ -141,6 +142,95 @@ class SharedPrefsUpdateStoreTest {
 
         reopened.savePausedDownload(null)
         assertNull(SharedPrefsUpdateStore(context).pausedDownload())
+    }
+
+    @Test
+    fun downloadRetryStateRoundTripsAndClearsWithoutTouchingPausedSnapshot() {
+        val info = UpdateInfo(
+            versionName = "0.14.0",
+            tagName = "v0.14.0",
+            title = "Retry update",
+            notes = "notes",
+            publishedAt = "2027-01-01T00:00:00Z",
+            htmlUrl = "https://github.com/releasekite/ReleaseKite/releases/tag/v0.14.0",
+            apkUrl = "https://github.com/releasekite/ReleaseKite/releases/download/v0.14.0/app.apk",
+            apkSizeBytes = 2_000L,
+            sha256 = "f".repeat(64),
+            sha256Url = "https://github.com/releasekite/ReleaseKite/releases/download/v0.14.0/app.apk.sha256",
+            channel = UpdateChannel.BETA,
+            rolloutPercent = 60,
+            minSupportedVersion = "0.13.0",
+            metaUrl = "https://example.invalid/meta.json",
+        )
+        val paused = PausedDownload(
+            info = info,
+            downloadedBytes = 750L,
+            totalBytes = 2_000L,
+            pausedAtMillis = 1_700_000_000_000L,
+        )
+        val retry = DownloadRetryState(
+            info = info,
+            channel = UpdateChannel.BETA,
+            autoRetryNumber = 2,
+            nextRetryAtMillis = 1_700_000_060_000L,
+            updatedAtMillis = 1_700_000_030_000L,
+        )
+        val store = SharedPrefsUpdateStore(context)
+        store.savePausedDownload(paused)
+        store.saveDownloadRetryState(retry)
+
+        assertTrue(prefs.contains("download_retry"))
+        assertFalse(prefs.contains("autoRetryNumber"))
+        val reopened = SharedPrefsUpdateStore(context)
+        assertEquals(retry, reopened.downloadRetryState())
+        assertEquals(paused, reopened.pausedDownload())
+        val raw = prefs.getString("download_retry", null)
+        assertNotNull(raw)
+        assertTrue(raw!!.contains("\"schema\":1"))
+
+        reopened.saveDownloadRetryState(null)
+        assertFalse(prefs.contains("download_retry"))
+        assertNull(SharedPrefsUpdateStore(context).downloadRetryState())
+        assertEquals("清除重试状态不得影响暂停快照", paused, SharedPrefsUpdateStore(context).pausedDownload())
+    }
+
+    @Test
+    fun corruptOrUnknownDownloadRetryStateIsIgnored() {
+        val info = UpdateInfo(
+            versionName = "0.14.0",
+            tagName = "v0.14.0",
+            title = "Retry update",
+            notes = "",
+            publishedAt = null,
+            htmlUrl = "https://github.com/releasekite/ReleaseKite/releases/tag/v0.14.0",
+            apkUrl = "https://github.com/releasekite/ReleaseKite/releases/download/v0.14.0/app.apk",
+            apkSizeBytes = 1,
+            sha256 = "a".repeat(64),
+            sha256Url = null,
+        )
+        SharedPrefsUpdateStore(context).saveDownloadRetryState(
+            DownloadRetryState(
+                info = info,
+                channel = UpdateChannel.STABLE,
+                autoRetryNumber = 1,
+                nextRetryAtMillis = 1000L,
+                updatedAtMillis = 50L,
+            ),
+        )
+        val validRaw = prefs.getString("download_retry", null)!!
+        val invalidPayloads = listOf(
+            "{",
+            validRaw.replace("\"schema\":1", "\"schema\":2"),
+            validRaw.replace("\"channel\":\"STABLE\"", "\"channel\":\"UNKNOWN\""),
+            validRaw.replace("\"autoRetryNumber\":1", "\"autoRetryNumber\":0"),
+            validRaw.replace("\"nextRetryAtMillis\":1000", "\"nextRetryAtMillis\":-1"),
+            validRaw.replace(",\"updatedAtMillis\":50", ""),
+        )
+        assertTrue(invalidPayloads.drop(1).all { it != validRaw })
+        invalidPayloads.forEach { raw ->
+            prefs.edit().putString("download_retry", raw).commit()
+            assertNull("非法 download_retry 必须忽略：$raw", SharedPrefsUpdateStore(context).downloadRetryState())
+        }
     }
 
     @Test

@@ -14,7 +14,7 @@
 
 ## 0.14.0 下载可靠性收口（范围已定，开发中）
 
-**状态：范围文档已建立，分支 `feat/0.14.0-download-reliability`；尚未开始实现。基线：0.13.0（单测 463 例，完整门禁通过）。**
+**状态：范围与 M0 设计草案已建立；持久化第一层已落地（`DownloadRetryState`/`UpdateStore`/InMemory/SharedPrefs，当前分支单测 466 例通过）。其余重试策略/Manager/Scheduler 规则待评审实现；发布基线：0.13.0（463 例）。**
 
 ### 目标
 
@@ -79,6 +79,7 @@
 
 - **2027-01-01**：范围文档建立；创建开发分支 `feat/0.14.0-download-reliability`（基线 `main`/0.13.0，463 例）；目标“下载可靠性收口”，主线为跨任务自动重试/退避与通知栏冷启动立即暂停边界，限速上限展示列为 Should；Play/多 APK/运行时限速/增量更新等明确不在本版。待 M0 设计评审。
 - **2027-01-01**：M0 设计草案 [0.14.0_M0_DESIGN.md](0.14.0_M0_DESIGN.md) 建立：登记失败分类/默认配置/UpdateStore 持久化、多代际规则、过期 download_retry 清理、暂停/网络策略/强制计数交互及 `TC-*` 计划测试索引（均标注未实现）；待 M0 评审确认。
+- **2027-01-01**：实现持久化第一层：新增 `DownloadRetryState`、`UpdateStore.downloadRetryState()/saveDownloadRetryState()` 默认接口、`InMemoryUpdateStore` 内存实现、`SharedPrefsUpdateStore` `download_retry`（schema=1，单 key JSON、commit、损坏容错）；新增 core 1 + Android 2 例测试，当前分支单测 466 例通过（core 235 / Android 90 / Compose 99 / Gitea 21 / Gitee 21）；待剩余 M0 规则评审与实现。
 
 ## 0.13.0 通知栏控制与 Maven Central 发布接入（已发布）
 

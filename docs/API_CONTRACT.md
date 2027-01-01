@@ -223,6 +223,7 @@ data class UpdateUiState(
   冷启动只恢复暂停态、不自动续传；暂停态对应版本的 `.part`/分片不被 7 天缓存清理删除；旧自定义
   Store 默认不持久化但仍可进程内暂停/恢复。暂停会递增下载代际并忽略迟到的旧 Work 状态；
   `startDownload()`/切通道/`dismiss()` 清理暂停快照，暂停态不产生 `DownloadFailed` 事件。
+- **0.14.0 自动重试持久化（实现中）**：新增 `DownloadRetryState(info, channel, autoRetryNumber, nextRetryAtMillis, updatedAtMillis = 0L)`；`UpdateStore` 通过默认实现方法 `downloadRetryState()`/`saveDownloadRetryState()` 读写，SharedPrefs 使用单 key `download_retry`（schema=1，嵌套 `info`）同步 commit，旧自定义 Store 无需改动。完整清理/代际/暂停/网络策略规则见 [0.14.0 M0 设计](0.14.0_M0_DESIGN.md)。
 - **0.9.0 网络策略**：`ReleaseKiteConfig.downloadNetworkPolicy = UNMETERED_ONLY` 时，Worker 在网络预检后
   若当前为计量网络，直接返回 `DownloadFailed(info, UpdateFailure.Network, networkPolicyBlocked=true)`
   （不启动 FGS、不写下载字节、不计入强制更新失败逃生次数）；默认 `ANY` 保持既有行为。自定义
@@ -391,6 +392,9 @@ interface UpdateStore {
     // 0.8.0 暂停快照（默认实现不持久化，旧自定义 Store 无需改动）：
     fun pausedDownload(): PausedDownload? = null
     fun savePausedDownload(paused: PausedDownload?) {}
+    // 0.14.0 下载自动重试计划（默认实现不持久化，旧自定义 Store 无需改动）：
+    fun downloadRetryState(): DownloadRetryState? = null
+    fun saveDownloadRetryState(retry: DownloadRetryState?) {}
 }
 
 class InMemoryUpdateStore : UpdateStore   // 测试/preview 用，全部字段可初始化
@@ -720,7 +724,7 @@ object ReleaseKite {
 
 内部契约：
 - 工作目录：`File(context.cacheDir, "releasekite/updates")`。
-- prefs：`releasekite_update`（key 与 ZhiBox `SharedPrefsUpdateStore` 一致；`CACHE_META_SCHEMA=2`；ETag key `etag_stable` / `etag_beta`，`clearCache()` 一并清除）。
+- prefs：`releasekite_update`（key 与 ZhiBox `SharedPrefsUpdateStore` 一致；`CACHE_META_SCHEMA=2`；ETag key `etag_stable` / `etag_beta`，`clearCache()` 一并清除；0.14.0 新增 `download_retry` 单 key，schema=1）。
 - 下载目标 prefs：`releasekite_download_target`（独立文件；按 `workId` 保存本次下载的完整
   `UpdateInfo`，在 WorkRequest 提交前用 `commit()` 写入，供跨进程恢复使用）。
 - 通知：channel `releasekite_update`，进度 ID 4201，完成 ID 4202，更新可用 ID 4204，暂停 ID 4206；PendingIntent requestCode 4203/4205/4207/4208/4209；小图标 `R.drawable.releasekite_ic_notification`。更新可用通知（0.11.0）只打开宿主、不带 `EXTRA_INSTALL_UPDATE`；下载完成通知会取消更新可用通知。
