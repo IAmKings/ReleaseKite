@@ -35,7 +35,7 @@ ReleaseKite 把「检查更新 → 更新弹窗 → 下载 → 校验 → 安装
 - **重试计划持久化与恢复**：新增 `DownloadRetryState` 与 `UpdateStore.downloadRetryState()/saveDownloadRetryState()` 兼容接口；SharedPrefs 单 key `download_retry`（schema=1，损坏/过期清理）。Init 按持久化序号、绝对截止时间与 TTL 恢复，并对齐已有 WorkInfo（WAITING/RUNNING 接管、FAILED 仅在 workId 匹配当前槽位时结算、未绑定/无 WorkInfo 才按剩余延迟重排）；先持久化再调度，旧代际/旧 workId 不重复推进。
 - **Android 延迟调度与 UI**：WorkManager `enqueueDelayed` 使用 `setInitialDelay` 持久化延迟、唯一工作 `REPLACE`；Compose 弹窗/设置行新增中英文“等待自动重试（第 n 次）”文案与无障碍描述。
 - **冷启动立即暂停**：通知栏暂停早于首个 `RUNNING` 到达时由 Manager 缓冲，到达后按真实进度暂停、取消 Work、保存快照并发出暂停通知；不影响 0.13.0 冷启动「继续」路径。
-- 测试：当前仓库 **502 例**（core 266 / Android 92 / Compose 102 / Gitea 21 / Gitee 21），0 失败；0.14.0 版本号与文档坐标已切换，双轴审查修复已纳入，tag 与各渠道发布验证待执行。
+- 测试：当前仓库 **502 例**（core 266 / Android 92 / Compose 102 / Gitea 21 / Gitee 21），0 失败；0.14.0 已通过双轴审查、tag `v0.14.0` 与 GitHub Release 发布，并完成 Maven Central、GitHub Packages 与 JitPack 制品验证。
 
 ## 5 分钟接入
 
@@ -56,7 +56,7 @@ implementation("io.github.iamkings:releasekite-compose:0.14.0")
 // 宿主自己的 Compose BOM/material3/activity-compose 照常声明
 ```
 
-> 0.14.0 版本号/文档坐标已切换，双轴审查与发布验证状态见 [ROADMAP](docs/ROADMAP.md)。
+> 0.14.0 已于 2027-01-01 发布；历史变更见 [CHANGELOG](CHANGELOG.md)，发布验收记录见 [ROADMAP](docs/ROADMAP.md)。
 
 `releasekite-compose` 通过 `api` 带入 `releasekite` 和 `releasekite-core`。不需要 Compose UI 时只依赖
 `releasekite`；纯 JVM 场景使用 `releasekite-core`。

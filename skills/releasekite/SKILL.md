@@ -86,7 +86,7 @@ ReleaseKiteHost()
 | `releasekite-source-gitea` | 可选纯 JVM 源，使用 Gitea API v1（0.10.0；公共/预签名资产配合 downloadHostAllowlist） |
 | `releasekite-source-gitee` | 可选纯 JVM 源，使用 Gitee API v5（0.12.0；公开仓库匿名/私有 query access_token；附件 CDN 需允许 gitee.com 与 foruda.gitee.com） |
 
-当前版本：`v0.14.0`（JitPack tag）/ `0.14.0`（GitHub Packages artifact）/ `io.github.iamkings:...:0.14.0`（Maven Central；发布验证状态见 maintainer.md 与 ROADMAP）。
+当前版本：`v0.14.0`（JitPack tag）/ `0.14.0`（GitHub Packages artifact）/ `io.github.iamkings:...:0.14.0`（Maven Central，已发布；见 maintainer.md 与 ROADMAP）。
 
 ```kotlin
 // JitPack
@@ -101,7 +101,7 @@ implementation("com.github.IAmKings.ReleaseKite:releasekite-compose:0.14.0")
 初始化顺序：`ReleaseKite.initialize(...)` **先于**任何 `ReleaseKite.manager` / `ReleaseKiteHost`。
 权限诊断（0.11.1）：库自身 manifest 权限为 `INTERNET`、`ACCESS_NETWORK_STATE`、`REQUEST_INSTALL_PACKAGES`、`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、`FOREGROUND_SERVICE_DATA_SYNC`（不申请存储权限）；缺失时安全降级不崩溃并输出 `ReleaseKite` 警告日志，详见 README「权限清单与诊断」与 INTEGRATION §5.6。
 Gitee 可选源（0.12.0）：独立模块 `releasekite-source-gitee` 的 `GiteeUpdateSource(baseUrl="https://gitee.com", config, tokenProvider)`；公开仓库匿名，私有可选 `access_token`（仅 API/同 host metadata query，异常/空白按无 token）；附件走 `attach_files`、无 digest 回退同名 `.sha256`；`downloadHostAllowlist` 需含 `gitee.com` 与 `foruda.gitee.com`，附件 CDN 不保证 Range。详见 [Gitee 示例](https://github.com/IAmKings/ReleaseKite/tree/main/samples/gitee-source) 与 INTEGRATION §2.3。
-通知栏暂停/继续（0.13.0）：下载进度通知带「暂停」Action，暂停态独立通知（4206）带「继续」Action，经 `exported=false` 的 `DownloadControlReceiver` 调用既有 pause/resume；Intent 不含配置/URL/token，未初始化安全忽略。Maven Central（0.13.0 起）：坐标为 `io.github.iamkings:<module>:<version>`；命名空间/token/GPG Secrets 已配置，USER_MANAGED 验证演练通过并已丢弃 deployment，0.13.0 已正式发布，0.14.0 发布状态见 ROADMAP；详见 [maintainer](references/maintainer.md)。
+通知栏暂停/继续（0.13.0）：下载进度通知带「暂停」Action，暂停态独立通知（4206）带「继续」Action，经 `exported=false` 的 `DownloadControlReceiver` 调用既有 pause/resume；Intent 不含配置/URL/token，未初始化安全忽略。Maven Central（0.13.0 起）：坐标为 `io.github.iamkings:<module>:<version>`；命名空间/token/GPG Secrets 已配置，USER_MANAGED 验证演练通过并已丢弃 deployment，0.13.0 与 0.14.0 均已正式发布并验证；详见 [maintainer](references/maintainer.md)。
 下载自动重试与冷启动暂停（0.14.0）：瞬时网络/超时/5xx/408/425/429/限流失败按指数退避（±20% 抖动、限流 4×、可配次数与上限）自动重试；`UpdateStore.downloadRetryState()/saveDownloadRetryState()` 兼容旧 Store，默认 SharedPrefs key `download_retry` 持久化预算与剩余延迟；`Downloading` 可选字段 `autoRetryNumber`/`nextRetryAtMillis` 供 UI 展示等待重试；冷启动首个 `RUNNING` 前的通知栏暂停由 `pendingPause` 缓冲并应用。详见 INTEGRATION §5.8 与 M0 设计。
 后台周期检查（0.11.0，可选）：在 `initialize` 后调用 `ReleaseKite.schedulePeriodicCheck(context, intervalMinutes, unmeteredOnly = true)`（最小 15 分钟，默认仅非计量网络+电量不低）；`cancelPeriodicCheck(context)` 取消。默认关闭，Worker 复用全局 manager 与当前 UpdateSource/config/store。
 

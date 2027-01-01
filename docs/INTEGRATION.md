@@ -111,11 +111,11 @@ GitHub Packages 不支持匿名访问。
 
 Maven Central 使用独立 groupId `io.github.iamkings`，五个模块与 JitPack/GitHub Packages 保持同一版本号；
 JitPack/GitHub Packages 既有坐标不变。`io.github.iamkings` 命名空间、GPG 公钥与维护者 Secrets 已配置，
-USER_MANAGED 验证演练已通过且 deployment 已丢弃，0.13.0 已正式发布；0.14.0 版本号/坐标已切换，发布验证后可直接使用 `io.github.iamkings` 坐标；
+USER_MANAGED 验证演练已通过且 deployment 已丢弃，0.13.0 已正式发布；0.14.0 已正式发布并验证，可直接使用 `io.github.iamkings` 坐标；
 JitPack/GitHub Packages 渠道同样保留。
 
 ```kotlin
-// 0.14.0 Maven Central 坐标（发布验证后可用）
+// 0.14.0 Maven Central 坐标（已发布）
 implementation("io.github.iamkings:releasekite-compose:0.14.0")
 // 可选模块同 group：io.github.iamkings:releasekite-source-gitea:0.14.0
 ```

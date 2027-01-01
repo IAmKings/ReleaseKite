@@ -1,20 +1,18 @@
 # ReleaseKite 路线图与发布计划
 
-> 本文件是最新已发布版本（0.13.0）与历史版本（0.12.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.13.0（通知栏控制与 Maven Central 发布接入，已发布）**；待发布：**0.14.0（下载可靠性收口，版本已就绪）**；最近更新：2027-01-01
+> 本文件是最新已发布版本（0.14.0）与历史版本（0.13.0 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
+> 最新发布：**0.14.0（下载可靠性收口，已发布）**；最近更新：2027-01-01
 >
-> **当前状态（2026-12-31）**：**0.13.0 已发布**（`VERSION_NAME=0.13.0`、tag `v0.13.0` → `675d222`，
-> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.13.0）；完整本地发布门禁通过（463 例），
-> 双轴审查通过（Standards 无硬性违规/无阻塞；Spec 复核通过，阻塞项已由 `327c33e` 修复）；
-> CI `52972753140` / Docs `52972753233` / Publish GitHub Packages `52973806916` / Maven Central `52973806901` 均 success（attempt 1）；
-> GitHub Packages 10 个 0.13.0 制品回读 200；Maven Central deployment `4a9ddc2a-ad70-448a-813d-8c0009873626`
-> 已 AUTOMATIC 发布，五模块 25 个制品回读 200；JitPack `ok`（commit `675d222`，五模块），15 个制品回读 200；
-> 文档站显示「当前版本 v0.13.0」。0.12.1 发布记录保留在下方。
-> **0.14.0 版本/文档已收口**：见下方「0.14.0 下载可靠性收口」；`VERSION_NAME=0.14.0`，当前分支 `feat/0.14.0-download-reliability`，基线为 0.13.0（463 例），单测 502 例；双轴审查通过（阻塞项已修复复核）、tag 与发布渠道验证待执行。
+> **当前状态（2027-01-01）**：**0.14.0 已发布**（`VERSION_NAME=0.14.0`、tag `v0.14.0` → `1834191`，
+> Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.14.0）；完整本地发布门禁通过（502 例），
+> 双轴审查通过（Standards 无阻塞；Spec 复核确认 R-GEN-05 阻塞项已由 `5698723` 修复并复核）；
+> CI `53121280049` / Docs `53121279998` / Publish GitHub Packages `53121303350` / Maven Central `53121303354` 均 success；
+> GitHub Packages 10 个 0.14.0 制品内部回读 200；Maven Central 五模块 25 个制品回读 200；
+> JitPack `ok`（commit `1834191`，五模块），15 个制品回读 200；文档站显示「当前版本 v0.14.0」。0.13.0 发布记录保留在下方。
 
-## 0.14.0 下载可靠性收口（版本已就绪，待审查与发布）
+## 0.14.0 下载可靠性收口（已发布）
 
-**状态：M1 Core、M2 Android 调度/UI、M3 冷启动立即暂停已全部落地，M4 版本号/文档坐标已切换（`VERSION_NAME=0.14.0`，当前单测 502 例通过、0 失败），双轴审查通过（Standards 无阻塞；Spec 复核确认 R-GEN-05 阻塞项已由 `5698723` 修复）；待完整门禁收尾、tag 与发布渠道验证。发布基线：0.13.0（463 例）。**
+**状态：0.14.0 已发布（2027-01-01）。M1 Core、M2 Android 调度/UI、M3 冷启动立即暂停、M4 文档/门禁/双轴审查与发布全部完成；双轴审查通过（Standards 无阻塞；Spec 复核确认 R-GEN-05 阻塞项已由 `5698723` 修复）；完整门禁 502 例通过；tag `v0.14.0`、GitHub Release、Maven Central/GitHub Packages/JitPack 与文档站验证全部通过。**
 
 ### 目标
 
@@ -70,10 +68,10 @@
 ### 里程碑
 
 - [x] **M0 设计评审**：确认失败分类 allowlist、配置项名称/默认值/合法范围、状态与事件模型、重试持久化/代际规则、与暂停/强制/网络策略交互；[M0 设计](0.14.0_M0_DESIGN.md)已实现并通过 M4 双轴审查确认（Spec 阻塞项 R-GEN-05 恢复对账已修复复核）。
-- [x] **M1 Core 重试策略与状态**：失败分类、退避策略、次数/时间持久化、Manager 状态机与 manual retry 兼容；core 确定性测试（含 0.14.0 配置/持久化及 `TC-CLASS/TC-POLICY/TC-RETRY/TC-GEN/TC-RESTORE-05/TC-PAUSE/TC-NET/TC-FORCE` 覆盖；当前 core 264 例）。
+- [x] **M1 Core 重试策略与状态**：失败分类、退避策略、次数/时间持久化、Manager 状态机与 manual retry 兼容；core 确定性测试（含 0.14.0 配置/持久化及 `TC-CLASS/TC-POLICY/TC-RETRY/TC-GEN/TC-RESTORE-05/TC-PAUSE/TC-NET/TC-FORCE` 覆盖；当前 core 266 例）。
 - [x] **M2 Android 调度/Worker/UI**：WorkManager `enqueueDelayed` 使用 `setInitialDelay` 持久化延迟、唯一工作 REPLACE、绑定目标/按 workId 取消；Worker 计量网络预检保持；`Downloading` 增加 `autoRetryNumber`/`nextRetryAtMillis` 可选字段，Compose 弹窗/行支持等待重试文案与进度无障碍描述；新增 Android 1 + Compose 3 例测试（`TC-SCHED-01`、`TC-UI-01`，`TC-WORKER-01` 既有回归），完整门禁含 R8 consumer smoke 通过。
 - [x] **M3 冷启动立即暂停**：`UpdateManager.pendingPause` 缓冲冷启动首个 RUNNING 前的暂停动作，RUNNING 到达后以真实进度暂停、取消 Work、保存快照并通知；新下载/恢复/dismiss/切通道/终态清除缓冲。core 1 + Android 1 例回归（`TC-PAUSE-NOTIFY-01/02`），0.13.0 冷启动「继续」路径保持通过。
-- [ ] **M4 文档、门禁、审查与发布**：API_CONTRACT/ARCHITECTURE/INTEGRATION/SECURITY/TESTING/README/CHANGELOG/ROADMAP/skills 同步；完整门禁、双轴审查、tag `v0.14.0`、GitHub Release 与三渠道制品验证。
+- [x] **M4 文档、门禁、审查与发布**：API_CONTRACT/ARCHITECTURE/INTEGRATION/SECURITY/TESTING/README/CHANGELOG/ROADMAP/skills 同步；完整门禁 502 例、双轴审查通过（阻塞项 `5698723` 修复）、tag `v0.14.0` 与 GitHub Release 发布；GitHub Packages 10 / Maven Central 25 / JitPack 15 个制品验证 200，文档站 v0.14.0。
 
 ### 0.14.0 进度记录
 
@@ -85,6 +83,7 @@
 - **2027-01-01**：完成 M2 Android 调度/Worker/UI：`WorkManagerUpdateDownloadScheduler.enqueueDelayed` 使用 `setInitialDelay` 持久化延迟（负延迟归零），沿用唯一工作 `REPLACE`、target 绑定与按 workId/唯一工作取消；新 scheduler 实例可从绑定 prefs 恢复延迟任务目标；Worker 计量网络预检与固定失败码保持；`UpdatePhase.Downloading` 末尾新增可选 `autoRetryNumber`/`nextRetryAtMillis`（默认 0，不新增 sealed 子类），Compose 弹窗/设置行展示等待重试文案并更新进度条 `contentDescription`；新增 Android 1 + Compose 3 例测试（`TC-SCHED-01`、`TC-UI-01`，`TC-WORKER-01` 既有回归），当前分支单测 499 例通过（core 264 / Android 91 / Compose 102 / Gitea 21 / Gitee 21）；M3 冷启动暂停与 M4 发布验收待实现。
 - **2027-01-01**：完成 M3 冷启动立即暂停：`UpdateManager` 增加 `pendingPause`，首个 `Downloading/RUNNING` 前收到通知栏暂停先缓冲；首个 `RUNNING` 到达后按真实进度执行暂停、取消 Work、持久化 `PausedDownload` 并发出暂停通知；新下载、恢复、dismiss、切通道、入队失败、看门狗/终态会清除缓冲，避免误暂停后续任务；`DownloadControlReceiver` 协议与 `exported=false` 不变。新增 core 1 + Android 1 例测试（`TC-PAUSE-NOTIFY-01/02`），当前分支单测 501 例通过（core 265 / Android 92 / Compose 102 / Gitea 21 / Gitee 21）；M4 文档、双轴审查与 0.14.0 发布验收待执行。
 - **2027-01-01**：完成 0.14.0 双轴审查与修复：Standards 无硬性违规/无阻塞（修复损坏 `download_retry` key 清理改为同步 commit、ARCHITECTURE 文件表补齐、移除未使用参数/重复判断）；Spec 发现并修复 R-GEN-05 恢复对账缺口（新增 `UpdateDownloadScheduler.currentWorkState`/WorkManager 查询、Init 对 WAITING/RUNNING 接管、FAILED 仅在持久化 `workId` 匹配时结算，`workId` 在入队回调返回前同步 commit，未绑定/不匹配重排当前槽位；新增/扩展回归测试），复核通过。当前单测 502 例（core 266 / Android 92 / Compose 102 / Gitea 21 / Gitee 21）；待完整门禁、tag 与发布渠道验收。
+- **2027-01-01**：发布 0.14.0：`VERSION_NAME=0.14.0`，合并 `main` 并打 tag `v0.14.0`（`1834191`）；创建 GitHub Release（非 draft/prerelease） https://github.com/IAmKings/ReleaseKite/releases/tag/v0.14.0；CI `53121280049` / Docs `53121279998` / Publish GitHub Packages `53121303350` / Maven Central `53121303354` 均 success；GitHub Packages 工作流内部回读 10 个制品 200（本机 gh token 无 read:packages，独立 HTTP 复读为 401）；Maven Central 五模块 25 个制品回读 200（deployment 已 PUBLISHED）；JitPack `ok`（commit `1834191`，五模块）15 个制品回读 200；文档站显示「当前版本 v0.14.0」。
 
 ## 0.13.0 通知栏控制与 Maven Central 发布接入（已发布）
 
