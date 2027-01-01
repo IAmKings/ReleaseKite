@@ -67,6 +67,8 @@ class UpdateManager(
     private val notifier: UpdateNotifier,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** 0.14.0：自动重试退避抖动注入（返回值按 ±0.2 夹紧）；生产默认 ±20% 随机。 */
+    private val retryJitter: () -> Double = { kotlin.random.Random.nextDouble(-0.2, 0.2) },
 ) {
 
     private val _state = MutableStateFlow(
@@ -124,9 +126,12 @@ class UpdateManager(
     /** 0.14.0：下载自动重试计划（与 PausedDownload 互斥；== null 时不得残留 Store key）。 */
     @Volatile
     private var downloadRetryState: DownloadRetryState? = null
-    /** 尚未落地的重试 Work id（后续重试调度阶段绑定；清理时同步取消）。 */
+    /** 当前待执行/已绑定但尚未进入 RUNNING 的重试 Work id；清理时同步取消。 */
     private var retryWorkId: String? = null
     private val retryPersistLock = Any()
+    /** 串行化 retry 状态写入/清除，防止异步旧写入覆盖新状态。 */
+    @Volatile
+    private var retryPersistEpoch = 0L
     /** Init 异步完成信号：冷启动通知栏动作必须等暂停快照恢复后再 dispatch。 */
     private val initCompleted = CompletableDeferred<Unit>()
 
@@ -162,6 +167,7 @@ class UpdateManager(
         ) : Event
         data object StartDownload : Event
         data class BindWork(val generation: Long, val workId: String) : Event
+        data class BindRetryWork(val generation: Long, val workId: String) : Event
         data class AfterEnqueue(val generation: Long, val workId: String?) : Event
         data class IsCurrentGeneration(val generation: Long) : Event
         data class EnqueueFailed(
@@ -672,11 +678,20 @@ class UpdateManager(
             false
         }
 
+        is Event.BindRetryWork -> return if (
+            event.generation == downloadGeneration && isRetryWaiting()
+        ) {
+            retryWorkId = event.workId
+            true
+        } else {
+            false
+        }
+
         is Event.AfterEnqueue -> {
             if (event.generation != downloadGeneration) {
                 deliveryGuard.retireWorkId(event.workId)
                 event.workId?.let { id -> effects.add { scheduler.cancel(id) } }
-            } else if (_state.value.phase !is UpdatePhase.Downloading) {
+            } else if (_state.value.phase !is UpdatePhase.Downloading && !isRetryWaiting()) {
                 deliveryGuard.retireWorkId(event.workId)
                 event.workId?.let { id -> effects.add { scheduler.cancel(id) } }
                 activeDownloadWorkId = null
@@ -687,13 +702,21 @@ class UpdateManager(
 
         is Event.EnqueueFailed -> {
             deliveryGuard.retireWorkId(event.workId)
+            event.workId?.let { id -> effects.add { scheduler.cancel(id) } }
             if (event.generation != downloadGeneration) return null
             effects.add { environment.log("更新下载入队失败", event.error) }
             cancelDownloadWatchdog()
+            retryWorkId = null
             activeDownloadWorkId = null
             downloadActiveInProcess = false
-            if (_state.value.phase is UpdatePhase.Downloading) {
-                failDownloadInternal(event.info, UpdateFailure.Network, effects)
+            if (_state.value.phase is UpdatePhase.Downloading || isRetryWaiting()) {
+                downloadGeneration++
+                handleDownloadFailure(
+                    info = event.info,
+                    failure = UpdateFailure.Network,
+                    effects = effects,
+                    channel = snapshot.channel,
+                )
             }
         }
 
@@ -710,8 +733,14 @@ class UpdateManager(
                 effects.add { scheduler.cancel(currentId) }
                 activeDownloadWorkId = null
                 downloadActiveInProcess = false
+                retryWorkId = null
                 effects.add { environment.log("更新下载启动看门狗超时：$currentId") }
-                failDownloadInternal(event.info, UpdateFailure.Timeout, effects)
+                handleDownloadFailure(
+                    info = event.info,
+                    failure = UpdateFailure.Timeout,
+                    effects = effects,
+                    channel = snapshot.channel,
+                )
             }
         }
 
@@ -1136,22 +1165,7 @@ class UpdateManager(
             scope.launch {
                 var boundWorkId: String? = null
                 try {
-                    scheduler.enqueue(
-                        DownloadRequest(
-                            info = info,
-                            repository = config.repository,
-                            filePrefix = config.sanitizedDownloadFilePrefix,
-                            userAgent = config.userAgent,
-                            mirrors = config.downloadMirrors,
-                            requireChecksum = config.requireChecksum,
-                            timeoutMs = config.downloadTimeoutMs,
-                            segments = config.downloadSegments,
-                            adaptiveSegmentsUnmeteredOnly = config.adaptiveSegmentsUnmeteredOnly,
-                            maxBytesPerSecond = config.downloadMaxBytesPerSecond,
-                            networkPolicy = config.downloadNetworkPolicy,
-                            downloadHostAllowlist = normalizeDownloadHosts(config.downloadHostAllowlist),
-                        ),
-                    ) { id ->
+                    scheduler.enqueue(buildDownloadRequest(info)) { id ->
                         boundWorkId = id
                         if (dispatch(Event.BindWork(generation, id)) as Boolean) {
                             // 已绑定当前代际；等待入队完成事件继续检查。
@@ -1170,6 +1184,135 @@ class UpdateManager(
                 }
             }
         }
+    }
+
+    private fun buildDownloadRequest(info: UpdateInfo): DownloadRequest = DownloadRequest(
+        info = info,
+        repository = config.repository,
+        filePrefix = config.sanitizedDownloadFilePrefix,
+        userAgent = config.userAgent,
+        mirrors = config.downloadMirrors,
+        requireChecksum = config.requireChecksum,
+        timeoutMs = config.downloadTimeoutMs,
+        segments = config.downloadSegments,
+        adaptiveSegmentsUnmeteredOnly = config.adaptiveSegmentsUnmeteredOnly,
+        maxBytesPerSecond = config.downloadMaxBytesPerSecond,
+        networkPolicy = config.downloadNetworkPolicy,
+        downloadHostAllowlist = normalizeDownloadHosts(config.downloadHostAllowlist),
+    )
+
+    /** 自动重试失败分类、预算推进与终态决策；中间失败不弹失败 UI、不增强制计数。 */
+    private fun handleDownloadFailure(
+        info: UpdateInfo,
+        failure: UpdateFailure,
+        effects: Effects,
+        channel: UpdateChannel,
+        networkPolicyBlocked: Boolean = false,
+    ) {
+        if (!networkPolicyBlocked && DownloadRetryPolicy.isRetryable(failure)) {
+            val currentRetry = downloadRetryState
+                ?.takeIf {
+                    it.channel == channel && DownloadRetryPolicy.sameRetryTarget(it, info)
+                }
+                ?.autoRetryNumber
+                ?: 0
+            val nextRetry = currentRetry + 1
+            if (DownloadRetryPolicy.canAutoRetry(nextRetry, config)) {
+                scheduleDownloadRetry(info, failure, nextRetry, channel, effects)
+                refreshRouteHealthFromStore(effects)
+                return
+            }
+        }
+        failDownloadInternal(info, failure, effects, networkPolicyBlocked)
+    }
+
+    /**
+     * 安排一次自动重试：先登记内存状态，再在 IO 协程里按 epoch 校验持久化，
+     * 只有写入完成后才调用延迟调度；任一步被取消/代际变化都不会复活旧计划。
+     */
+    private fun scheduleDownloadRetry(
+        info: UpdateInfo,
+        failure: UpdateFailure,
+        retryNumber: Int,
+        channel: UpdateChannel,
+        effects: Effects,
+    ) {
+        val delayMs = DownloadRetryPolicy.retryDelayMs(
+            retryNumber = retryNumber,
+            config = config,
+            failure = failure,
+            jitterFraction = retryJitter(),
+        )
+        val now = clock()
+        val nextRetryAtMillis = addMillisSaturated(now, delayMs)
+        val state = DownloadRetryState(
+            info = info,
+            channel = channel,
+            autoRetryNumber = retryNumber,
+            nextRetryAtMillis = nextRetryAtMillis,
+            updatedAtMillis = now,
+        )
+        downloadRetryState = state
+        retryWorkId = null
+        downloadActiveInProcess = false
+        activeDownloadWorkId = null
+        cancelDownloadWatchdog()
+        activeForced = activeForced || UpdateRollout.isForced(info, environment.currentVersionName)
+        val generation = ++downloadGeneration
+        persistAndScheduleRetry(state, delayMs, generation, effects)
+    }
+
+    private fun persistAndScheduleRetry(
+        state: DownloadRetryState,
+        delayMs: Long,
+        generation: Long,
+        effects: Effects,
+    ) {
+        val epoch = ++retryPersistEpoch
+        effects.add {
+            scope.launch {
+                val stillCurrent = synchronized(retryPersistLock) {
+                    if (retryPersistEpoch != epoch) {
+                        false
+                    } else {
+                        runCatching { store.saveDownloadRetryState(state) }
+                            .onFailure { environment.log("保存下载自动重试状态失败", it) }
+                        true
+                    }
+                }
+                if (!stillCurrent || retryPersistEpoch != epoch) return@launch
+                if (dispatch(Event.IsCurrentGeneration(generation)) != true) return@launch
+                enqueueRetryWork(state.info, generation, delayMs)
+            }
+        }
+    }
+
+    private suspend fun enqueueRetryWork(info: UpdateInfo, generation: Long, delayMs: Long) {
+        var boundWorkId: String? = null
+        try {
+            scheduler.enqueueDelayed(
+                request = buildDownloadRequest(info),
+                delayMillis = delayMs,
+            ) { id ->
+                boundWorkId = id
+                if (dispatch(Event.BindRetryWork(generation, id)) as Boolean) {
+                    // 延迟重试 work 已绑定；真正 RUNNING 前仍不启动 20s 启动看门狗。
+                } else {
+                    throw CancellationException("Superseded retry generation")
+                }
+            }
+            dispatch(Event.AfterEnqueue(generation, boundWorkId))
+        } catch (e: CancellationException) {
+            val current = dispatch(Event.IsCurrentGeneration(generation)) as Boolean
+            if (current) throw e
+        } catch (e: Exception) {
+            dispatch(Event.EnqueueFailed(generation, info, e, boundWorkId))
+        }
+    }
+
+    private fun addMillisSaturated(now: Long, delayMs: Long): Long {
+        if (delayMs <= 0L) return now
+        return if (now > Long.MAX_VALUE - delayMs) Long.MAX_VALUE else now + delayMs
     }
 
     private fun pausedTotalBytes(info: UpdateInfo, totalBytes: Long): Long =
@@ -1206,6 +1349,11 @@ class UpdateManager(
 
     /** 仅允许在 reducer 内调用（已持有 transitionLock）。 */
     private fun pauseDownloadInternal(effects: Effects) {
+        if (isRetryWaiting()) {
+            abortRetryWait(effects)
+            _state.update { it.copy(phase = UpdatePhase.Idle) }
+            return
+        }
         val phase = _state.value.phase as? UpdatePhase.Downloading ?: return
         if (phase.paused) return
         clearDownloadRetry(effects)
@@ -1299,6 +1447,16 @@ class UpdateManager(
             )
         if (valid) {
             downloadRetryState = stored
+            retryWorkId = null
+            downloadActiveInProcess = false
+            activeDownloadWorkId = null
+            activeForced = UpdateRollout.isForced(stored.info, environment.currentVersionName)
+            val remainingDelayMs = DownloadRetryPolicy.remainingDelayMs(
+                stored.nextRetryAtMillis,
+                clock(),
+            )
+            val generation = ++downloadGeneration
+            persistAndScheduleRetry(stored, remainingDelayMs, generation, effects)
             return
         }
         environment.log("清理过期或无效的下载自动重试状态")
@@ -1313,12 +1471,15 @@ class UpdateManager(
     ) {
         downloadRetryState = null
         cancelPendingRetryWork(effects, cancelUniqueWork)
+        val epoch = ++retryPersistEpoch
         if (!hadPersistedState) return
         effects.add {
             scope.launch {
                 synchronized(retryPersistLock) {
-                    runCatching { store.saveDownloadRetryState(null) }
-                        .onFailure { environment.log("清理下载自动重试状态失败", it) }
+                    if (retryPersistEpoch == epoch) {
+                        runCatching { store.saveDownloadRetryState(null) }
+                            .onFailure { environment.log("清理下载自动重试状态失败", it) }
+                    }
                 }
             }
         }
@@ -1328,11 +1489,26 @@ class UpdateManager(
         val workId = retryWorkId
         retryWorkId = null
         if (workId != null) {
+            deliveryGuard.retireWorkId(workId)
             effects.add { scheduler.cancel(workId) }
         } else if (cancelUniqueWork) {
             // 冷启动没有 retryWorkId；取消唯一工作名，避免待执行的重试任务在后台继续。
             effects.add { scheduler.cancel(null) }
         }
+    }
+
+    /** 重试计划已登记、但当前还没有下载任务在运行（等待自动重试开始或延迟入队）。 */
+    private fun isRetryWaiting(): Boolean =
+        downloadRetryState != null && !downloadActiveInProcess
+
+    /** 退出重试等待：清 retry、取消待重试 Work 并让当前异步代际失效；不创建暂停快照。 */
+    private fun abortRetryWait(effects: Effects, alreadyCleared: Boolean = false) {
+        if (!alreadyCleared) clearDownloadRetry(effects)
+        cancelDownloadWatchdog()
+        deliveryGuard.revokeDelivery()
+        downloadGeneration++
+        downloadActiveInProcess = false
+        activeDownloadWorkId = null
     }
 
     /** 检查成功时保留同目标有效计划；目标变化/不再更新/过期时清理。 */
@@ -1346,7 +1522,12 @@ class UpdateManager(
             currentVersionName = environment.currentVersionName,
         )
         if (!stillValid || !DownloadRetryPolicy.sameRetryTarget(state, info)) {
+            val wasWaiting = isRetryWaiting()
             clearDownloadRetry(effects, hadPersistedState = true)
+            if (wasWaiting) {
+                abortRetryWait(effects, alreadyCleared = true)
+                _state.update { it.copy(phase = UpdatePhase.Idle) }
+            }
         }
     }
 
@@ -1452,16 +1633,23 @@ class UpdateManager(
                 }
                 downloadActiveInProcess = false
                 activeDownloadWorkId = null
+                retryWorkId = null
                 clearPausedSnapshot(effects)
                 val info = target
                 clearPendingInstall(effects)
                 // 失败弹窗展示后同样取消该任务；重试会重新入队，不再回放旧 FAILED。
                 effects.add { scheduler.cancel(work.workId) }
                 if (info != null) {
-                    failDownloadInternal(
-                        info,
-                        work.failure ?: UpdateFailure.Network,
-                        effects,
+                    handleDownloadFailure(
+                        info = info,
+                        failure = work.failure
+                            ?: if (work.status == DownloadWorkState.Status.CANCELLED) {
+                                UpdateFailure.Cancelled
+                            } else {
+                                UpdateFailure.Network
+                            },
+                        effects = effects,
+                        channel = snapshot.channel,
                         networkPolicyBlocked = work.networkPolicyBlocked,
                     )
                 } else {
@@ -1481,6 +1669,41 @@ class UpdateManager(
      */
     private fun claimWorkEvent(work: DownloadWorkState): Boolean {
         if ((_state.value.phase as? UpdatePhase.Downloading)?.paused == true) return false
+        if (work.status == DownloadWorkState.Status.WAITING && downloadRetryState != null) {
+            // 重试计划存在时，延迟/重试 Work 的 WAITING 不是新的 0% 下载开始。
+            return false
+        }
+        if (isRetryWaiting()) {
+            if (work.status == DownloadWorkState.Status.WAITING ||
+                work.status == DownloadWorkState.Status.IDLE
+            ) {
+                // 延迟 Work 的 WAITING/ENQUEUED 只表示退避等待，不是开始下载；
+                // 不启动看门狗，也不把进度改成 0%。
+                return false
+            }
+            val id = work.workId
+            if (id != null && deliveryGuard.isRetired(id)) return false
+            val expected = retryWorkId
+            if (id != null && expected != null && id != expected) return false
+            return when (work.status) {
+                DownloadWorkState.Status.RUNNING,
+                DownloadWorkState.Status.FAILED,
+                DownloadWorkState.Status.CANCELLED,
+                -> {
+                    activeDownloadWorkId = id
+                    downloadActiveInProcess = true
+                    retryWorkId = null
+                    true
+                }
+
+                DownloadWorkState.Status.SUCCEEDED -> {
+                    activeDownloadWorkId = id
+                    retryWorkId = null
+                    true
+                }
+
+            }
+        }
         val id = work.workId ?: return true
         if (deliveryGuard.isRetired(id)) return false
         val active = activeDownloadWorkId
@@ -1925,10 +2148,15 @@ class UpdateManager(
     }
 
     private fun reduceDismiss(effects: Effects) {
-        clearDownloadRetry(effects)
-        when (val phase = _state.value.phase) {
+        val phase = _state.value.phase
+        val retryWaiting = isRetryWaiting()
+        if (retryWaiting) {
+            abortRetryWait(effects)
+        }
+        when (phase) {
             is UpdatePhase.Available -> {
                 if (phase.forced) return
+                if (!retryWaiting) clearDownloadRetry(effects)
                 val version = phase.info.versionName
                 effects.add { store.dismissedVersion = version }
                 effects.add { notifier.cancelUpdateAvailable() }
@@ -1936,21 +2164,30 @@ class UpdateManager(
             }
 
             is UpdatePhase.DownloadFailed -> {
+                if (!retryWaiting) clearDownloadRetry(effects)
                 if (phase.forced && !phase.escapeAllowed) return
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
             }
 
-            is UpdatePhase.NeedInstallPermission ->
+            is UpdatePhase.NeedInstallPermission -> {
+                clearDownloadRetry(effects)
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
+            }
 
             is UpdatePhase.Downloading -> {
+                if (retryWaiting) {
+                    _state.update { it.copy(phase = UpdatePhase.Idle) }
+                    return
+                }
                 if (!phase.paused) return
+                clearDownloadRetry(effects)
                 clearPausedSnapshot(effects)
                 abortActiveDownload(effects)
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
             }
 
             is UpdatePhase.InstallNotCompleted -> {
+                clearDownloadRetry(effects)
                 // 用户已确认提示：清理标记、待消费结果与待安装记录，避免每次回前台重复弹出。
                 effects.add {
                     store.installerLaunchedVersion = null
@@ -1961,7 +2198,9 @@ class UpdateManager(
                 _state.update { it.copy(phase = UpdatePhase.Idle) }
             }
 
-            else -> Unit
+            else -> if (retryWaiting) {
+                _state.update { it.copy(phase = UpdatePhase.Idle) }
+            }
         }
     }
 

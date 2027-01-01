@@ -227,7 +227,7 @@ data class UpdateUiState(
   冷启动只恢复暂停态、不自动续传；暂停态对应版本的 `.part`/分片不被 7 天缓存清理删除；旧自定义
   Store 默认不持久化但仍可进程内暂停/恢复。暂停会递增下载代际并忽略迟到的旧 Work 状态；
   `startDownload()`/切通道/`dismiss()` 清理暂停快照，暂停态不产生 `DownloadFailed` 事件。
-- **0.14.0 自动重试持久化与清理（清理层已实现，调度待实现）**：新增 `DownloadRetryState(info, channel, autoRetryNumber, nextRetryAtMillis, updatedAtMillis = 0L)`；`UpdateStore` 通过默认实现方法 `downloadRetryState()`/`saveDownloadRetryState()` 读写，SharedPrefs 使用单 key `download_retry`（schema=1，嵌套 `info`）同步 commit，非法 JSON/schema/字段读取时返回 `null` 并清除 key，旧自定义 Store 无需改动。Manager Init 校验通道、目标版本、配置、重试序号、TTL 与时钟容差，并处理暂停/待安装冲突；检查成功目标变化/无更新/`NoRelease`、新下载、切通道、暂停/恢复、dismiss、手动 retry、成功/校验失败/终态失败等路径清除 retry 状态，清理不产生失败 UI。完整清理/代际/暂停/网络策略规则见 [0.14.0 M0 设计](0.14.0_M0_DESIGN.md)。
+- **0.14.0 自动重试持久化与 M1 Core 状态机（Android 持久延迟调度待 M2）**：新增 `DownloadRetryState(info, channel, autoRetryNumber, nextRetryAtMillis, updatedAtMillis = 0L)`；`UpdateStore` 通过默认实现方法 `downloadRetryState()`/`saveDownloadRetryState()` 读写，SharedPrefs 使用单 key `download_retry`（schema=1，嵌套 `info`）同步 commit，非法 JSON/schema/字段读取时返回 `null` 并清除 key，旧自定义 Store 无需改动。Manager Init 校验通道、目标版本、配置、重试序号、TTL 与时钟容差，并处理暂停/待安装冲突；检查成功目标变化/无更新/`NoRelease`、新下载、切通道、暂停/恢复、dismiss、手动 retry、成功/校验失败/终态失败等路径清除 retry 状态，清理不产生失败 UI。Core 自动重试按 `Network`/`Timeout`/5xx/408/425/429 等瞬时传输错误分类，按 `min(maxDelay, baseDelay×2^(n-1)×(rateLimited?4:1))` 与 ±20% 抖动计算延迟，先持久化 `DownloadRetryState` 再调用 `UpdateDownloadScheduler.enqueueDelayed`；中间失败不发送 `UpdateEvent.DownloadFailed`、不增加强制失败计数，终态失败只计一次；恢复时按持久化 `autoRetryNumber` 与剩余延迟续跑。不新增 `UpdatePhase` 子类，退避等待期间不因延迟 Work 的 `WAITING` 启动 20s 启动看门狗；手动 `retry()` 重置自动重试预算但不重置 `forcedEscapeFailures`。完整清理/代际/暂停/网络策略规则见 [0.14.0 M0 设计](0.14.0_M0_DESIGN.md)。
 - **0.9.0 网络策略**：`ReleaseKiteConfig.downloadNetworkPolicy = UNMETERED_ONLY` 时，Worker 在网络预检后
   若当前为计量网络，直接返回 `DownloadFailed(info, UpdateFailure.Network, networkPolicyBlocked=true)`
   （不启动 FGS、不写下载字节、不计入强制更新失败逃生次数）；默认 `ANY` 保持既有行为。自定义
@@ -484,9 +484,19 @@ data class DownloadWorkState(
 
 interface UpdateDownloadScheduler {
     suspend fun enqueue(request: DownloadRequest, onRequestId: (String) -> Unit)
+    // 0.14.0 延迟入队（默认实现当前进程延迟后调用 enqueue，旧实现无需改动）：
+    suspend fun enqueueDelayed(
+        request: DownloadRequest,
+        delayMillis: Long,
+        onRequestId: (String) -> Unit,
+    ) {
+        if (delayMillis > 0L) delay(delayMillis)
+        enqueue(request, onRequestId)
+    }
     fun observe(): Flow<DownloadWorkState>
     fun cancel(workId: String? = null)
 }
+// 说明：WorkManager 的 setInitialDelay 持久化延迟覆盖在 0.14.0 M2 落地；未覆盖时依赖默认进程内延迟，进程重启由 UpdateStore.download_retry 恢复重排。
 ```
 0.6.0 新增 WorkManager 进度 key：`bytes_per_second`（Long，默认 0）、`eta_seconds`（Long，默认 -1）；
 缺省/旧任务数据按默认值映射。`UpdatePhase.Downloading` 同步携带 `bytesPerSecond`/`etaSeconds`。
@@ -587,6 +597,7 @@ class UpdateManager(
     private val notifier: UpdateNotifier,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val retryJitter: () -> Double = { Random.nextDouble(-0.2, 0.2) }, // 0.14.0：退避抖动注入（±20%）
 ) {
     val state: StateFlow<UpdateUiState>
     fun onAppEntered()
@@ -594,7 +605,7 @@ class UpdateManager(
     fun checkNow()
     suspend fun checkForUpdateInBackground(): BackgroundCheckResult // 0.11.0 后台周期检查
     fun startDownload()
-    fun pauseDownload() // 0.8.0：仅非暂停下载态生效
+    fun pauseDownload() // 0.8.0：非暂停下载态暂停；0.14.0 重试等待态清 retry 回 Idle
     fun resumeDownload() // 0.8.0：仅暂停态生效
     fun retry()
     fun dismiss()

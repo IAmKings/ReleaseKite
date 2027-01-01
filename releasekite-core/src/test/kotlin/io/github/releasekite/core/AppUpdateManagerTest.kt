@@ -140,6 +140,8 @@ class AppUpdateManagerTest {
         var runStateAfterId: DownloadWorkState? = null
         var beforeBindingGate: CompletableDeferred<Unit>? = null
         val submittedWorkIds = mutableListOf<String>()
+        val delayedRequests = mutableListOf<Pair<DownloadRequest, Long>>()
+        var onEnqueueDelayed: ((DownloadRequest, Long) -> Unit)? = null
         override suspend fun enqueue(request: DownloadRequest, onRequestId: (String) -> Unit) {
             val id = nextWorkId
             val gate = beforeBindingGate
@@ -152,6 +154,17 @@ class AppUpdateManagerTest {
             submittedWorkIds.add(id)
             runStateAfterId?.let { states.tryEmit(it) }
             enqueueGates.removeFirstOrNull()?.await()
+        }
+
+        override suspend fun enqueueDelayed(
+            request: DownloadRequest,
+            delayMillis: Long,
+            onRequestId: (String) -> Unit,
+        ) {
+            delayedRequests += request to delayMillis
+            onEnqueueDelayed?.invoke(request, delayMillis)
+            if (delayMillis > 0L) delay(delayMillis)
+            enqueue(request, onRequestId)
         }
 
         /** 模拟 observe() 前 N 次抛异常（深审 P1 管道恢复用例）。 */
@@ -311,6 +324,7 @@ class AppUpdateManagerTest {
         config: ReleaseKiteConfig = testConfig,
         environment: FakeEnvironment? = null,
         clock: (() -> Long)? = null,
+        retryJitter: () -> Double = { 0.0 },
     ): UpdateManager = UpdateManager(
         config = config,
         environment = environment ?: FakeEnvironment(
@@ -326,6 +340,7 @@ class AppUpdateManagerTest {
         notifier = notifier,
         scope = scope,
         clock = clock ?: { now },
+        retryJitter = retryJitter,
     )
 
     private fun testScope(scope: kotlinx.coroutines.test.TestScope): CoroutineScope =
@@ -702,6 +717,7 @@ class AppUpdateManagerTest {
             store = store,
             source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
             scheduler = scheduler,
+            config = testConfig.copy(downloadAutoRetryMaxRetries = 0),
             now = now,
         )
         manager.onAppEntered()
@@ -920,6 +936,7 @@ class AppUpdateManagerTest {
             source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
             scheduler = scheduler,
             installer = installer,
+            config = testConfig.copy(downloadAutoRetryMaxRetries = 0),
         )
         manager.checkNow()
         advanceUntilIdle()
@@ -1470,7 +1487,12 @@ class AppUpdateManagerTest {
         val source = FakeSource(
             mutableListOf(Result.success(info("0.1.7", minSupportedVersion = "0.1.7"))),
         )
-        val manager = manager(scope = testScope(this), source = source, scheduler = scheduler)
+        val manager = manager(
+            scope = testScope(this),
+            source = source,
+            scheduler = scheduler,
+            config = testConfig.copy(downloadAutoRetryMaxRetries = 0),
+        )
         manager.checkNow()
         advanceUntilIdle()
         manager.startDownload()
@@ -1490,7 +1512,12 @@ class AppUpdateManagerTest {
     fun enqueueFailureDoesNotLeaveDialogStuck() = runTest {
         val scheduler = FakeScheduler().apply { throwOnEnqueue = true }
         val source = FakeSource(mutableListOf(Result.success(info("0.1.7"))))
-        val manager = manager(scope = testScope(this), source = source, scheduler = scheduler)
+        val manager = manager(
+            scope = testScope(this),
+            source = source,
+            scheduler = scheduler,
+            config = testConfig.copy(downloadAutoRetryMaxRetries = 0),
+        )
         manager.checkNow()
         advanceUntilIdle()
         manager.startDownload()
@@ -1503,7 +1530,12 @@ class AppUpdateManagerTest {
     fun noWaitingCallbackStillTimesOutFromImmediateWatchdog() = runTest {
         val scheduler = FakeScheduler()
         val source = FakeSource(mutableListOf(Result.success(info("0.1.7"))))
-        val manager = manager(scope = testScope(this), source = source, scheduler = scheduler)
+        val manager = manager(
+            scope = testScope(this),
+            source = source,
+            scheduler = scheduler,
+            config = testConfig.copy(downloadAutoRetryMaxRetries = 0),
+        )
         manager.checkNow()
         advanceUntilIdle()
         manager.startDownload()
@@ -1521,7 +1553,12 @@ class AppUpdateManagerTest {
     fun oldCancelledWorkIdDoesNotCancelRetriedDownload() = runTest {
         val scheduler = FakeScheduler().apply { nextWorkId = "work-new" }
         val source = FakeSource(mutableListOf(Result.success(info("0.1.7"))))
-        val manager = manager(scope = testScope(this), source = source, scheduler = scheduler)
+        val manager = manager(
+            scope = testScope(this),
+            source = source,
+            scheduler = scheduler,
+            config = testConfig.copy(downloadAutoRetryMaxRetries = 0),
+        )
         manager.checkNow()
         advanceUntilIdle()
         manager.startDownload()
@@ -1662,6 +1699,7 @@ class AppUpdateManagerTest {
             source = source,
             scheduler = scheduler,
             installer = installer,
+            config = testConfig.copy(downloadAutoRetryMaxRetries = 0),
         )
         manager.checkNow()
         advanceUntilIdle()
@@ -1828,6 +1866,7 @@ class AppUpdateManagerTest {
                 ),
             ),
             scheduler = scheduler,
+            config = testConfig.copy(downloadAutoRetryMaxRetries = 0),
         )
         manager.checkNow()
         advanceUntilIdle()
@@ -1872,7 +1911,12 @@ class AppUpdateManagerTest {
             saveCached(info("0.1.7", minSupportedVersion = "0.1.7"))
         }
         val scheduler = FakeScheduler()
-        val manager = manager(scope = testScope(this), store = store, scheduler = scheduler)
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            scheduler = scheduler,
+            config = testConfig.copy(downloadAutoRetryMaxRetries = 0),
+        )
         runCurrent()
         scheduler.emit(DownloadWorkState(workId = "restored", status = DownloadWorkState.Status.RUNNING))
         runCurrent()
@@ -2030,8 +2074,12 @@ class AppUpdateManagerTest {
             nextWorkId = "old"
             beforeBindingGate = gate
         }
-        val manager = manager(scope = testScope(this), scheduler = scheduler,
-            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))))
+        val manager = manager(
+            scope = testScope(this),
+            scheduler = scheduler,
+            source = FakeSource(mutableListOf(Result.success(info("0.1.7")))),
+            config = testConfig.copy(downloadAutoRetryMaxRetries = 0),
+        )
         manager.checkNow()
         runCurrent()
         manager.startDownload()
@@ -3436,9 +3484,10 @@ class AppUpdateManagerTest {
         )
         advanceUntilIdle()
         assertEquals(retry, successStore.retry)
+        val successWorkId = requireNotNull(successScheduler.lastWorkId)
         successScheduler.emit(
             DownloadWorkState(
-                workId = "retry-success",
+                workId = successWorkId,
                 status = DownloadWorkState.Status.RUNNING,
                 downloadedBytes = 8L,
                 totalBytes = 16L,
@@ -3448,7 +3497,7 @@ class AppUpdateManagerTest {
         runCurrent()
         successScheduler.emit(
             DownloadWorkState(
-                workId = "retry-success",
+                workId = successWorkId,
                 status = DownloadWorkState.Status.SUCCEEDED,
                 apkPath = successApk.absolutePath,
                 info = target,
@@ -3474,9 +3523,10 @@ class AppUpdateManagerTest {
         )
         advanceUntilIdle()
         assertEquals(retry, invalidStore.retry)
+        val invalidWorkId = requireNotNull(invalidScheduler.lastWorkId)
         invalidScheduler.emit(
             DownloadWorkState(
-                workId = "retry-invalid",
+                workId = invalidWorkId,
                 status = DownloadWorkState.Status.RUNNING,
                 info = target,
             ),
@@ -3484,7 +3534,7 @@ class AppUpdateManagerTest {
         runCurrent()
         invalidScheduler.emit(
             DownloadWorkState(
-                workId = "retry-invalid",
+                workId = invalidWorkId,
                 status = DownloadWorkState.Status.SUCCEEDED,
                 apkPath = invalidApk.absolutePath,
                 info = target,
@@ -3506,9 +3556,10 @@ class AppUpdateManagerTest {
         )
         advanceUntilIdle()
         assertEquals(retry, failedStore.retry)
+        val failedWorkId = requireNotNull(failedScheduler.lastWorkId)
         failedScheduler.emit(
             DownloadWorkState(
-                workId = "retry-failed",
+                workId = failedWorkId,
                 status = DownloadWorkState.Status.RUNNING,
                 info = target,
             ),
@@ -3516,7 +3567,7 @@ class AppUpdateManagerTest {
         runCurrent()
         failedScheduler.emit(
             DownloadWorkState(
-                workId = "retry-failed",
+                workId = failedWorkId,
                 status = DownloadWorkState.Status.FAILED,
                 failure = UpdateFailure.ChecksumMismatch,
                 info = target,
@@ -3525,31 +3576,945 @@ class AppUpdateManagerTest {
         advanceUntilIdle()
         assertTrue(failedManager.state.value.phase is UpdatePhase.DownloadFailed)
         assertNull("终态失败应清理 download_retry", failedStore.retry)
+    }
 
-        // 冷启动历史失败回放：静默清理，不弹失败态，同时清掉残留 retry 计划。
-        val historicalStore = FakeStore().apply { this.retry = retry }
-        val historicalScheduler = FakeScheduler()
-        val historicalManager = manager(
+    // ── 0.14.0 M1 自动重试状态机（R-GEN/R-RETRY/交互） ────────────
+
+    @Test
+    fun retryableFailurePersistsBeforeDelayAndAdvancesBudget() = runTest {
+        val now = 1_700_000_000_000L
+        val target = info("0.1.7")
+        val store = FakeStore()
+        val scheduler = FakeScheduler().apply { nextWorkId = "initial" }
+        val observedPersistedNumbers = mutableListOf<Int?>()
+        scheduler.onEnqueueDelayed = { _, _ ->
+            observedPersistedNumbers += store.retry?.autoRetryNumber
+        }
+        val cfg = testConfig.copy(
+            downloadAutoRetryMaxRetries = 2,
+            downloadAutoRetryBaseDelayMs = 0L,
+            downloadAutoRetryMaxDelayMs = 0L,
+        )
+        val manager = manager(
             scope = testScope(this),
-            store = historicalStore,
-            scheduler = historicalScheduler,
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            scheduler = scheduler,
+            config = cfg,
             now = now,
         )
+        manager.checkNow()
         advanceUntilIdle()
-        assertEquals(retry, historicalStore.retry)
-        historicalScheduler.emit(
+        manager.startDownload()
+        runCurrent()
+        assertEquals("initial", scheduler.lastWorkId)
+
+        scheduler.nextWorkId = "retry-1"
+        scheduler.emit(
             DownloadWorkState(
+                workId = "initial",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals("首次失败后应先持久化第 1 次重试再调度", listOf(1), observedPersistedNumbers)
+        assertEquals(1, store.retry?.autoRetryNumber)
+        assertEquals(1, scheduler.delayedRequests.size)
+        assertEquals(0L, scheduler.delayedRequests.single().second)
+        val retry1 = requireNotNull(scheduler.lastWorkId)
+        assertTrue(manager.state.value.phase is UpdatePhase.Downloading)
+
+        scheduler.nextWorkId = "retry-2"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = retry1,
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = retry1,
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Timeout,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals("第 1 次自动重试失败应推进到第 2 次", listOf(1, 2), observedPersistedNumbers)
+        assertEquals(2, store.retry?.autoRetryNumber)
+        assertEquals(2, scheduler.delayedRequests.size)
+        val retry2 = requireNotNull(scheduler.lastWorkId)
+
+        scheduler.emit(
+            DownloadWorkState(
+                workId = retry2,
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = retry2,
                 status = DownloadWorkState.Status.FAILED,
                 failure = UpdateFailure.Network,
                 info = target,
             ),
         )
         advanceUntilIdle()
-        assertNull("历史失败回放应清理 download_retry", historicalStore.retry)
-        assertTrue(
-            "历史失败回放不得重新进入失败 UI",
-            historicalManager.state.value.phase is UpdatePhase.Idle,
+        assertTrue(manager.state.value.phase is UpdatePhase.DownloadFailed)
+        assertNull("重试预算耗尽后应清除 download_retry", store.retry)
+        assertEquals("预算耗尽后不得再安排第 3 次延迟重试", 2, scheduler.delayedRequests.size)
+    }
+
+    @Test
+    fun lateOldGenerationFailureDoesNotAdvanceRetryCount() = runTest {
+        val now = 1_700_000_000_000L
+        val target = info("0.1.7")
+        val store = FakeStore()
+        val scheduler = FakeScheduler().apply { nextWorkId = "old" }
+        val cfg = testConfig.copy(
+            downloadAutoRetryMaxRetries = 2,
+            downloadAutoRetryBaseDelayMs = 30_000L,
+            downloadAutoRetryMaxDelayMs = 300_000L,
         )
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            scheduler = scheduler,
+            config = cfg,
+            now = now,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+        assertEquals("old", scheduler.lastWorkId)
+
+        scheduler.nextWorkId = "retry-1"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "old",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals(1, store.retry?.autoRetryNumber)
+        assertEquals(1, scheduler.delayedRequests.size)
+
+        // 同一旧 workId 的迟到/重复 FAILED 已被退休，不得推进到第 2 次。
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "old",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals(1, store.retry?.autoRetryNumber)
+        assertEquals(1, scheduler.delayedRequests.size)
+
+        advanceTimeBy(30_000L)
+        runCurrent()
+        assertEquals("retry-1", scheduler.lastWorkId)
+        scheduler.nextWorkId = "retry-2"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-1",
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-1",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Timeout,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals("当前代际失败才推进到第 2 次", 2, store.retry?.autoRetryNumber)
+        assertEquals(2, scheduler.delayedRequests.size)
+    }
+
+    @Test
+    fun cancelDuringRetryEnqueueDoesNotResurrectRetryState() = runTest {
+        val target = info("0.1.7")
+        val store = FakeStore()
+        val scheduler = FakeScheduler().apply { nextWorkId = "initial" }
+        val cfg = testConfig.copy(
+            downloadAutoRetryMaxRetries = 2,
+            downloadAutoRetryBaseDelayMs = 0L,
+            downloadAutoRetryMaxDelayMs = 0L,
+        )
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            scheduler = scheduler,
+            config = cfg,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+
+        val heldEnqueue = CompletableDeferred<Unit>()
+        scheduler.nextWorkId = "retry-1"
+        scheduler.enqueueGates.add(heldEnqueue)
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "initial",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals(1, store.retry?.autoRetryNumber)
+        assertTrue(scheduler.submittedWorkIds.contains("retry-1"))
+
+        // 重试入队仍在 await：等待态暂停应取消延迟重试并清掉持久化 key。
+        manager.pauseDownload()
+        runCurrent()
+        assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+        assertNull("等待态暂停不得创建 PausedDownload", store.paused)
+        assertNull(store.retry)
+        assertTrue(scheduler.cancelledWorkIds.contains("retry-1"))
+
+        heldEnqueue.complete(Unit)
+        runCurrent()
+        assertNull("迟到入队结果不得复活 download_retry", store.retry)
+        assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+        assertEquals(1, scheduler.delayedRequests.size)
+    }
+
+    @Test
+    fun repeatedFailureWorkStateDoesNotDoubleAdvanceRetry() = runTest {
+        val target = info("0.1.7")
+        val store = FakeStore()
+        val scheduler = FakeScheduler().apply { nextWorkId = "initial" }
+        val cfg = testConfig.copy(
+            downloadAutoRetryMaxRetries = 2,
+            downloadAutoRetryBaseDelayMs = 0L,
+            downloadAutoRetryMaxDelayMs = 0L,
+        )
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            scheduler = scheduler,
+            config = cfg,
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+
+        scheduler.nextWorkId = "retry-1"
+        val oldFailure = DownloadWorkState(
+            workId = "initial",
+            status = DownloadWorkState.Status.FAILED,
+            failure = UpdateFailure.Network,
+            info = target,
+        )
+        scheduler.emit(oldFailure)
+        runCurrent()
+        assertEquals(1, store.retry?.autoRetryNumber)
+        assertEquals(1, scheduler.delayedRequests.size)
+
+        scheduler.emit(oldFailure)
+        runCurrent()
+        assertEquals(1, store.retry?.autoRetryNumber)
+        assertEquals(1, scheduler.delayedRequests.size)
+
+        scheduler.nextWorkId = "retry-2"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-1",
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        val retryFailure = DownloadWorkState(
+            workId = "retry-1",
+            status = DownloadWorkState.Status.FAILED,
+            failure = UpdateFailure.Timeout,
+            info = target,
+        )
+        scheduler.emit(retryFailure)
+        runCurrent()
+        assertEquals(2, store.retry?.autoRetryNumber)
+        assertEquals(2, scheduler.delayedRequests.size)
+
+        scheduler.emit(retryFailure)
+        runCurrent()
+        assertEquals("重复 FAILED 不得再次推进", 2, store.retry?.autoRetryNumber)
+        assertEquals(2, scheduler.delayedRequests.size)
+    }
+
+    @Test
+    fun retryBackoffDoesNotTriggerStartWatchdog() = runTest {
+        val now = 1_700_000_000_000L
+        val target = info("0.1.7")
+        val store = FakeStore()
+        val scheduler = FakeScheduler().apply { nextWorkId = "initial" }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            scheduler = scheduler,
+            config = testConfig.copy(
+                downloadAutoRetryMaxRetries = 2,
+                downloadAutoRetryBaseDelayMs = 30_000L,
+                downloadAutoRetryMaxDelayMs = 300_000L,
+            ),
+            now = now,
+            retryJitter = { 0.0 },
+        )
+        val events = mutableListOf<UpdateEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            manager.events.collect { events += it }
+        }
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+
+        scheduler.nextWorkId = "retry-1"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "initial",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals(1, scheduler.delayedRequests.size)
+        assertEquals(30_000L, scheduler.delayedRequests.single().second)
+        assertEquals(
+            now + 30_000L,
+            store.retry?.nextRetryAtMillis,
+        )
+        assertTrue(manager.state.value.phase is UpdatePhase.Downloading)
+
+        // 退避等待 20s 不应触发下载启动看门狗。
+        advanceTimeBy(20_001L)
+        runCurrent()
+        assertTrue(manager.state.value.phase is UpdatePhase.Downloading)
+        assertNotNull(store.retry)
+        assertTrue(events.filterIsInstance<UpdateEvent.DownloadFailed>().isEmpty())
+
+        // 到达退避截止时间后延迟重试才真正入队；WAITING 不得被当作 0% 下载并触发看门狗。
+        advanceTimeBy(9_999L)
+        runCurrent()
+        assertEquals("retry-1", scheduler.lastWorkId)
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-1",
+                status = DownloadWorkState.Status.WAITING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertTrue(manager.state.value.phase is UpdatePhase.Downloading)
+        advanceTimeBy(20_001L)
+        runCurrent()
+        assertTrue("延迟 Work 的 WAITING 不得启动看门狗", manager.state.value.phase is UpdatePhase.Downloading)
+        assertNotNull(store.retry)
+        assertTrue(events.filterIsInstance<UpdateEvent.DownloadFailed>().isEmpty())
+    }
+
+    @Test
+    fun downloadRetryRestoresRemainingDelayAndRemainingBudget() = runTest {
+        val now = 1_700_000_000_000L
+        val target = info("0.1.7")
+        val restoredState = retryState(
+            target = target,
+            retryNumber = 2,
+            nextRetryAtMillis = now + 2_000L,
+            updatedAtMillis = now,
+        )
+        val store = FakeStore().apply { retry = restoredState }
+        val scheduler = FakeScheduler().apply { nextWorkId = "retry-restored" }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            scheduler = scheduler,
+            now = now,
+        )
+        runCurrent()
+        assertEquals(restoredState, store.retry)
+        assertEquals(1, scheduler.delayedRequests.size)
+        assertEquals("恢复应使用持久化绝对截止时间计算剩余等待", 2_000L, scheduler.delayedRequests.single().second)
+
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals("retry-restored", scheduler.lastWorkId)
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-restored",
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-restored",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        advanceUntilIdle()
+        assertTrue(manager.state.value.phase is UpdatePhase.DownloadFailed)
+        assertNull("恢复的 autoRetryNumber=2 已是最后一次预算，失败后不再安排第 3 次", store.retry)
+        assertEquals(1, scheduler.delayedRequests.size)
+    }
+
+    @Test
+    fun pauseDuringActiveRetryClearsRetryStateAndPersistsPausedSnapshot() = runTest {
+        val target = info("0.1.7", minSupportedVersion = "0.1.7")
+        val store = FakeStore()
+        val scheduler = FakeScheduler().apply { nextWorkId = "initial" }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            scheduler = scheduler,
+            config = testConfig.copy(
+                downloadAutoRetryMaxRetries = 2,
+                downloadAutoRetryBaseDelayMs = 0L,
+                downloadAutoRetryMaxDelayMs = 0L,
+                forcedEscapeFailures = 2,
+            ),
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+
+        scheduler.nextWorkId = "retry-1"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "initial",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals(1, store.retry?.autoRetryNumber)
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-1",
+                status = DownloadWorkState.Status.RUNNING,
+                downloadedBytes = 10L,
+                totalBytes = 16L,
+                info = target,
+            ),
+        )
+        runCurrent()
+
+        manager.pauseDownload()
+        runCurrent()
+        val phase = manager.state.value.phase as UpdatePhase.Downloading
+        assertTrue("暂停重试中的下载应进入暂停态", phase.paused)
+        assertEquals(10L, phase.downloadedBytes)
+        assertNull(store.retry)
+        assertNotNull("暂停应持久化 PausedDownload", store.paused)
+        assertTrue(scheduler.cancelledWorkIds.contains("retry-1"))
+        assertFalse(manager.state.value.forcedEscapeAllowed)
+    }
+
+    @Test
+    fun pauseDuringRetryWaitClearsRetryWithoutPausedSnapshot() = runTest {
+        val target = info("0.1.7")
+        val store = FakeStore()
+        val scheduler = FakeScheduler().apply { nextWorkId = "initial" }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            scheduler = scheduler,
+            config = testConfig.copy(
+                downloadAutoRetryMaxRetries = 2,
+                downloadAutoRetryBaseDelayMs = 30_000L,
+                downloadAutoRetryMaxDelayMs = 300_000L,
+            ),
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+        scheduler.nextWorkId = "retry-1"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "initial",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals(1, store.retry?.autoRetryNumber)
+
+        manager.pauseDownload()
+        runCurrent()
+        assertTrue(manager.state.value.phase is UpdatePhase.Idle)
+        assertNull("重试等待态暂停不得创建 PausedDownload", store.paused)
+        assertNull(store.retry)
+        advanceTimeBy(30_000L)
+        runCurrent()
+        assertFalse("已取消的等待态不得在延迟结束后入队", scheduler.submittedWorkIds.contains("retry-1"))
+        assertEquals(1, scheduler.delayedRequests.size)
+
+        // dismiss 在重试等待态同样清 retry、取消延迟 Work 并回到 Idle。
+        val dismissStore = FakeStore()
+        val dismissScheduler = FakeScheduler().apply { nextWorkId = "initial" }
+        val dismissManager = manager(
+            scope = testScope(this),
+            store = dismissStore,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            scheduler = dismissScheduler,
+            config = testConfig.copy(
+                downloadAutoRetryMaxRetries = 2,
+                downloadAutoRetryBaseDelayMs = 30_000L,
+                downloadAutoRetryMaxDelayMs = 300_000L,
+            ),
+        )
+        dismissManager.checkNow()
+        advanceUntilIdle()
+        dismissManager.startDownload()
+        runCurrent()
+        dismissScheduler.nextWorkId = "retry-1"
+        dismissScheduler.emit(
+            DownloadWorkState(
+                workId = "initial",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        runCurrent()
+        dismissManager.dismiss()
+        runCurrent()
+        assertTrue(dismissManager.state.value.phase is UpdatePhase.Idle)
+        assertNull(dismissStore.retry)
+        assertNull(dismissStore.paused)
+        advanceTimeBy(30_000L)
+        runCurrent()
+        assertFalse(dismissScheduler.submittedWorkIds.contains("retry-1"))
+        assertEquals(1, dismissScheduler.delayedRequests.size)
+    }
+
+    @Test
+    fun resumeAfterPauseStartsFreshRetryBudget() = runTest {
+        val target = info("0.1.7")
+        val store = FakeStore().apply {
+            paused = PausedDownload(target, downloadedBytes = 8L, totalBytes = 16L)
+        }
+        val scheduler = FakeScheduler().apply { nextWorkId = "resumed" }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(),
+            scheduler = scheduler,
+            config = testConfig.copy(
+                downloadAutoRetryMaxRetries = 2,
+                downloadAutoRetryBaseDelayMs = 0L,
+                downloadAutoRetryMaxDelayMs = 0L,
+            ),
+        )
+        advanceUntilIdle()
+        assertTrue((manager.state.value.phase as UpdatePhase.Downloading).paused)
+        manager.resumeDownload()
+        runCurrent()
+        val resumed = manager.state.value.phase as UpdatePhase.Downloading
+        assertFalse(resumed.paused)
+        assertEquals("resumed", scheduler.lastWorkId)
+        assertTrue("恢复应立即入队，不走重试延迟", scheduler.delayedRequests.isEmpty())
+        assertNull(store.retry)
+
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "resumed",
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        scheduler.nextWorkId = "retry-1"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "resumed",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals("继续后首次失败应从 autoRetryNumber=1 重新起算", 1, store.retry?.autoRetryNumber)
+        assertEquals(1, scheduler.delayedRequests.size)
+    }
+
+    @Test
+    fun networkPolicyBlockedDoesNotCreateRetryOrIncrementFailureCount() = runTest {
+        val target = info("0.1.7", minSupportedVersion = "0.1.7")
+        val store = FakeStore()
+        val scheduler = FakeScheduler().apply { nextWorkId = "initial" }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            scheduler = scheduler,
+            config = testConfig.copy(
+                downloadNetworkPolicy = DownloadNetworkPolicy.UNMETERED_ONLY,
+                downloadAutoRetryMaxRetries = 2,
+                downloadAutoRetryBaseDelayMs = 0L,
+                downloadAutoRetryMaxDelayMs = 0L,
+                forcedEscapeFailures = 1,
+            ),
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "initial",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                networkPolicyBlocked = true,
+                info = target,
+            ),
+        )
+        advanceUntilIdle()
+        val phase = manager.state.value.phase as UpdatePhase.DownloadFailed
+        assertTrue(phase.networkPolicyBlocked)
+        assertTrue(phase.forced)
+        assertFalse("网络策略拦截不能增强制失败计数", phase.escapeAllowed)
+        assertNull("网络策略拦截不能创建 download_retry", store.retry)
+        assertTrue("网络策略拦截不能安排重试", scheduler.delayedRequests.isEmpty())
+    }
+
+    @Test
+    fun networkPolicyBlockedOnRetryClearsRetryStateAndStopsRetrying() = runTest {
+        val target = info("0.1.7", minSupportedVersion = "0.1.7")
+        val store = FakeStore()
+        val scheduler = FakeScheduler().apply { nextWorkId = "initial" }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            scheduler = scheduler,
+            config = testConfig.copy(
+                downloadNetworkPolicy = DownloadNetworkPolicy.UNMETERED_ONLY,
+                downloadAutoRetryMaxRetries = 2,
+                downloadAutoRetryBaseDelayMs = 0L,
+                downloadAutoRetryMaxDelayMs = 0L,
+                forcedEscapeFailures = 1,
+            ),
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+        scheduler.nextWorkId = "retry-1"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "initial",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals(1, store.retry?.autoRetryNumber)
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-1",
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-1",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                networkPolicyBlocked = true,
+                info = target,
+            ),
+        )
+        advanceUntilIdle()
+        val phase = manager.state.value.phase as UpdatePhase.DownloadFailed
+        assertTrue(phase.networkPolicyBlocked)
+        assertTrue(phase.forced)
+        assertFalse(phase.escapeAllowed)
+        assertNull("重试被计量策略拦截后应清除 download_retry", store.retry)
+        assertEquals("拦截后不得继续安排后续重试", 1, scheduler.delayedRequests.size)
+    }
+
+    @Test
+    fun autoRetryIntermediateFailuresDoNotAdvanceForcedEscapeCount() = runTest {
+        val target = info("0.1.7", minSupportedVersion = "0.1.7")
+        val store = FakeStore()
+        val scheduler = FakeScheduler().apply { nextWorkId = "initial" }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            scheduler = scheduler,
+            config = testConfig.copy(
+                downloadAutoRetryMaxRetries = 2,
+                downloadAutoRetryBaseDelayMs = 0L,
+                downloadAutoRetryMaxDelayMs = 0L,
+                forcedEscapeFailures = 2,
+            ),
+        )
+        val events = mutableListOf<UpdateEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            manager.events.collect { events += it }
+        }
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+
+        scheduler.nextWorkId = "retry-1"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "initial",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals(1, store.retry?.autoRetryNumber)
+        assertTrue("中间失败不得进入 DownloadFailed", manager.state.value.phase is UpdatePhase.Downloading)
+        assertTrue(events.filterIsInstance<UpdateEvent.DownloadFailed>().isEmpty())
+        assertFalse(manager.state.value.forcedEscapeAllowed)
+
+        scheduler.nextWorkId = "retry-2"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-1",
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-1",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Timeout,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals(2, store.retry?.autoRetryNumber)
+        assertTrue("第 2 次中间失败仍不得进入 DownloadFailed", manager.state.value.phase is UpdatePhase.Downloading)
+        assertTrue(events.filterIsInstance<UpdateEvent.DownloadFailed>().isEmpty())
+
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-2",
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-2",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        advanceUntilIdle()
+        val phase = manager.state.value.phase as UpdatePhase.DownloadFailed
+        assertEquals("终态失败只发一次 DownloadFailed 事件", 1, events.filterIsInstance<UpdateEvent.DownloadFailed>().size)
+        assertFalse("三次尝试只计一次强制失败，未达到阈值", phase.escapeAllowed)
+        assertTrue(phase.forced)
+    }
+
+    @Test
+    fun manualRetryResetsRetryBudgetButKeepsForcedFailureCount() = runTest {
+        val target = info("0.1.7", minSupportedVersion = "0.1.7")
+        val store = FakeStore()
+        val scheduler = FakeScheduler().apply { nextWorkId = "initial" }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            scheduler = scheduler,
+            config = testConfig.copy(
+                downloadAutoRetryMaxRetries = 2,
+                downloadAutoRetryBaseDelayMs = 0L,
+                downloadAutoRetryMaxDelayMs = 0L,
+                forcedEscapeFailures = 2,
+            ),
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        runCurrent()
+
+        scheduler.nextWorkId = "retry-1"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "initial",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals(1, store.retry?.autoRetryNumber)
+        scheduler.nextWorkId = "retry-2"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-1",
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-1",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Timeout,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals(2, store.retry?.autoRetryNumber)
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-2",
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "retry-2",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        advanceUntilIdle()
+        val firstTerminal = manager.state.value.phase as UpdatePhase.DownloadFailed
+        assertFalse("首轮耗尽重试后仅计 1 次强制失败", firstTerminal.escapeAllowed)
+
+        scheduler.nextWorkId = "round2-initial"
+        manager.retry()
+        runCurrent()
+        assertTrue(manager.state.value.phase is UpdatePhase.Downloading)
+        assertNull(store.retry)
+        assertEquals("round2-initial", scheduler.lastWorkId)
+
+        scheduler.nextWorkId = "round2-retry-1"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "round2-initial",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals("手动 retry 应重置自动重试预算", 1, store.retry?.autoRetryNumber)
+        scheduler.nextWorkId = "round2-retry-2"
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "round2-retry-1",
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "round2-retry-1",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Timeout,
+                info = target,
+            ),
+        )
+        runCurrent()
+        assertEquals(2, store.retry?.autoRetryNumber)
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "round2-retry-2",
+                status = DownloadWorkState.Status.RUNNING,
+                info = target,
+            ),
+        )
+        runCurrent()
+        scheduler.emit(
+            DownloadWorkState(
+                workId = "round2-retry-2",
+                status = DownloadWorkState.Status.FAILED,
+                failure = UpdateFailure.Network,
+                info = target,
+            ),
+        )
+        advanceUntilIdle()
+        val secondTerminal = manager.state.value.phase as UpdatePhase.DownloadFailed
+        assertTrue("手动 retry 不重置强制失败计数，第二轮终态应允许退出", secondTerminal.escapeAllowed)
+        assertNull(store.retry)
+    }
+
+    @Test
+    fun enqueueFailureUsesRetryBudgetAndEndsInTerminalFailure() = runTest {
+        val target = info("0.1.7")
+        val store = FakeStore()
+        val scheduler = FakeScheduler().apply {
+            throwOnEnqueue = true
+            nextWorkId = "never-submitted"
+        }
+        val manager = manager(
+            scope = testScope(this),
+            store = store,
+            source = FakeSource(mutableListOf(Result.success(target))),
+            scheduler = scheduler,
+            config = testConfig.copy(
+                downloadAutoRetryMaxRetries = 1,
+                downloadAutoRetryBaseDelayMs = 0L,
+                downloadAutoRetryMaxDelayMs = 0L,
+            ),
+        )
+        manager.checkNow()
+        advanceUntilIdle()
+        manager.startDownload()
+        advanceUntilIdle()
+
+        assertTrue(manager.state.value.phase is UpdatePhase.DownloadFailed)
+        assertNull("重试预算耗尽后应清理持久化计划", store.retry)
+        assertEquals("仅应安排一次自动重试", 1, scheduler.delayedRequests.size)
+        assertTrue("入队失败的任务不得进入已提交列表", scheduler.submittedWorkIds.isEmpty())
     }
 
 }

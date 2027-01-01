@@ -1,6 +1,7 @@
 package io.github.releasekite.core
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.delay
 
 /**
  * 下载调度契约（Android 模块用 WorkManager 实现，测试用 fake）。
@@ -70,6 +71,22 @@ interface UpdateDownloadScheduler {
      * 回调抛异常表示拒绝提交；实现必须在修改持久化目标和入队之前调用并传播异常。
      */
     suspend fun enqueue(request: DownloadRequest, onRequestId: (String) -> Unit)
+
+    /**
+     * 0.14.0：延迟入队（自动重试退避）。
+     *
+     * 默认实现只在当前进程内延迟后调用 [enqueue]，保证旧自定义调度器源码兼容；
+     * 跨进程存活由 `UpdateStore.download_retry` 恢复后重新调度兜底。支持持久化延迟的
+     * 调度器（WorkManager 的 `setInitialDelay`）应覆盖本方法。
+     */
+    suspend fun enqueueDelayed(
+        request: DownloadRequest,
+        delayMillis: Long,
+        onRequestId: (String) -> Unit,
+    ) {
+        if (delayMillis > 0L) delay(delayMillis)
+        enqueue(request, onRequestId)
+    }
 
     fun observe(): Flow<DownloadWorkState>
 
