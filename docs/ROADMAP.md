@@ -1,7 +1,7 @@
 # ReleaseKite 路线图与发布计划
 
 > 本文件是最新已发布版本（0.13.0）与历史版本（0.12.1 及之前）的唯一进度与范围事实源：范围变更、里程碑完成与验收结果都回写到本页。
-> 最新发布：**0.13.0（通知栏控制与 Maven Central 发布接入，已发布）**；最近更新：2026-12-31
+> 最新发布：**0.13.0（通知栏控制与 Maven Central 发布接入，已发布）**；开发中：**0.14.0（下载可靠性收口）**；最近更新：2027-01-01
 >
 > **当前状态（2026-12-31）**：**0.13.0 已发布**（`VERSION_NAME=0.13.0`、tag `v0.13.0` → `675d222`，
 > Release 🚀 https://github.com/IAmKings/ReleaseKite/releases/tag/v0.13.0）；完整本地发布门禁通过（463 例），
@@ -10,6 +10,74 @@
 > GitHub Packages 10 个 0.13.0 制品回读 200；Maven Central deployment `4a9ddc2a-ad70-448a-813d-8c0009873626`
 > 已 AUTOMATIC 发布，五模块 25 个制品回读 200；JitPack `ok`（commit `675d222`，五模块），15 个制品回读 200；
 > 文档站显示「当前版本 v0.13.0」。0.12.1 发布记录保留在下方。
+> **0.14.0 开发中**：范围文档已建立（见下方「0.14.0 下载可靠性收口」），开发分支 `feat/0.14.0-download-reliability`，基线为 0.13.0（463 例）；待设计评审与实现。
+
+## 0.14.0 下载可靠性收口（范围已定，开发中）
+
+**状态：范围文档已建立，分支 `feat/0.14.0-download-reliability`；尚未开始实现。基线：0.13.0（单测 463 例，完整门禁通过）。**
+
+### 目标
+
+在不破坏现有公开 API、手动重试语义和发布渠道的前提下，把下载失败从“单次任务内线路重试 + 用户手动 `retry()`”升级为**跨任务、有限次、带退避的自动恢复**；同时关闭 0.13.0 通知栏审查留下的“冷启动立即暂停”非阻塞边界。版本定位为 **下载可靠性收口**，不扩展多 APK、Play 适配或运行时限速调整。
+
+### 范围
+
+#### Must（P1，阻塞 0.14.0）
+
+1. **跨任务自动重试/退避**
+   - **失败分类（实现前在设计中确认最终 allowlist）**：仅对可恢复的传输失败自动重试，核心为 `Timeout`、`Network`、HTTP 5xx、限流（`Http` 且 `rateLimited=true` / HTTP 429，限流可使用更长退避）；明确不自动重试 `NoRelease`、`Parse`、`IncompleteRelease`、`NoChecksum`、`ChecksumMismatch`、`ApkInvalid`、`InsufficientSpace`、`FileUnavailable`、`InstallPermission`、`Cancelled`、`ReleaseUnavailable` 以及非限流 4xx；所有分类由 core 统一判断，不能按文案/异常 message 猜测。
+   - **有限次数与退避**：默认自动重试次数有上限（建议 2 次，即首次失败之外最多 2 次自动重试），指数退避 + 抖动，避免固定间隔重试风暴；新增配置项追加在 `ReleaseKiteConfig` 末尾并带默认值（是否允许 `0` 关闭及具体默认参数名在设计评审敲定），负数/超界构造时拒绝；保留现有手动 `retry()` 行为。
+   - **状态与事件**：重试耗尽或不可恢复时才进入最终 `DownloadFailed` 并发出失败事件；自动等待期间不得让用户误以为任务已终态；优先通过向后兼容的可选字段/状态表达等待/重试信息，避免新增会破坏消费者穷举 `when` 的 `UpdatePhase` sealed 子类（最终模型在设计评审确认）。
+   - **跨进程与代际**：记录当前自动重试次数、下一次重试时间与失败分类/版本身份，进程重启后可恢复/继续未完成的退避计划；新下载、新版本检查、手动 `retry()`、取消或切换通道按约定重置；禁止旧代际/旧 Work 的迟到回调触发重复重试或重复入队。
+   - **边界交互**：暂停时不得继续自动重试，继续后按既定快照/退避语义续传；`DownloadNetworkPolicy.UNMETERED_ONLY` 拦截不消耗重试次数、不启动任务（延续 0.8.0 语义）；与强制更新 `forcedEscapeFailures` / “暂时退出”计数协同，自动重试不得绕过强制逃逸阈值或跳过 `ReleaseUnavailable`/清除缓存规则。
+   - **测试**：失败分类矩阵（可重试/不可重试逐项断言）、最大次数、指数退避与抖动（确定性时钟）、跨进程恢复、暂停/继续/取消/切通道/新检查/新下载、计量网络拦截、强制更新失败计数、旧任务迟到事件、Worker/调度器路径与 R8 consumer smoke。
+
+2. **通知栏冷启动立即「暂停」边界**
+   - 解决 0.13.0 复审记录的非阻塞边界：进程被通知广播冷启动时，Manager 尚未观察到活动下载的 `WorkState.RUNNING` 前，首次点击「暂停」不能静默丢失。实现前评审确定是等待首个 `RUNNING`/`Downloading` 状态还是在 Manager 内缓冲等待动作；不得影响 0.13.0 已修复的冷启动「继续」路径。
+   - 补 core 冷启动/首个 WorkState 前暂停测试，以及 Android `DownloadControlReceiver` 冷启动立即暂停测试；保持 `exported=false`、无配置/token 的广播安全边界。
+
+#### Should（P2，争取但不阻塞）
+
+- **限速上限可观测性**：仅在通知栏/Compose 展示配置的 `downloadMaxBytesPerSecond` 上限（0 时显示不限速或按设计省略），不改变运行中限速器，不做运行时调整；若设计确认无界面/兼容风险再纳入。
+
+#### Out of Scope（0.14.0 明确不做）
+
+- 运行时动态调整限速（重建 Work/更新令牌桶）——单独立项；
+- 多 APK / ABI / App Bundle / split APK 选择；
+- 增量/差分更新；
+- 推送触发/服务端；
+- Play In-App Updates 适配器/Google Play 合规路径（按需求另立版本）；
+- 更多 UI 语言；
+- Maven Central 真实 API 文档（Dokka）与发布渠道改造（0.13.0 已上线 Central 自动发布，0.14.0 沿用）。
+
+### 兼容与约束
+
+- 新增公开配置参数必须放在构造器/函数末尾且有默认值；旧位置参数调用、旧自定义 `UpdateStore`/`UpdateNotifier` 保持源码兼容；
+- 不新增必填 `UpdateStore` 方法；如需要持久化重试状态，使用带默认实现的接口方法或宿主 store 兼容层；
+- 不新增权限、不引入新第三方运行时依赖；WorkManager 重调度/退避沿用现有调度器契约，必要时新增可注入时钟/策略便于确定性测试；
+- 不改动 0.13.0 的三渠道发布配置与 Secrets；0.14.0 发布时沿用 Maven Central/GitHub Packages/JitPack 流程；
+- 所有行为变更先补/同步测试与 canonical docs，遵循项目“小步提交、完整门禁、双轴审查后发布”流程。
+
+### 验收标准
+
+1. **自动重试正确性**：可恢复失败在有限次数内按指数退避自动重试；不可恢复失败不重试且分类与 `UpdateFailure` 一致；无重试风暴、无重复任务/重复入队。
+2. **状态与持久化**：重试等待/恢复/耗尽状态可观测；跨进程重启可恢复计划；暂停、取消、切换通道、新检查/下载、手动重试、旧代际回调与强制更新计数语义均有确定性测试。
+3. **网络策略与安全**：`UNMETERED_ONLY` 拦截不消耗重试且不启动下载；不绕过 `forcedEscapeFailures`；不引入新权限/凭据泄漏，通知与日志不输出敏感信息。
+4. **通知栏冷启动暂停**：冷进程立即点击暂停在首个 WorkState 到达前后均有确定行为且不丢失动作，继续路径与 0.13.0 测试不回退。
+5. **兼容性**：旧构造器调用、旧自定义 `UpdateStore`/`UpdateNotifier` 编译通过；不新增破坏穷举 `UpdatePhase.when` 的公开 sealed 子类（若设计必须新增，需在审查中明确并在版本说明中标注兼容影响）。
+6. **门禁与发布**：新增测试后全量门禁通过（含 lint、五模块 `publishToMavenLocal`、consumer smoke、全部脚本校验）；双轴审查通过；tag `v0.14.0` 后 GitHub Packages/Maven Central/JitPack 与文档站验证通过，版本与 README/CHANGELOG 同步。
+
+### 里程碑
+
+- [ ] **M0 设计评审**：确认失败分类 allowlist、配置项名称/默认值/合法范围、状态与事件模型、重试持久化/代际规则、与暂停/强制/网络策略交互；补设计文档与测试计划。
+- [ ] **M1 Core 重试策略与状态**：失败分类、退避策略、次数/时间持久化、Manager 状态机与 manual retry 兼容；core 确定性测试。
+- [ ] **M2 Android 调度/Worker/UI**：Worker/Scheduler 重调度、跨进程恢复、事件/文案/可访问性；Android/Compose 测试；consumer R8 smoke。
+- [ ] **M3 冷启动立即暂停**：Manager/Receiver 等待或缓冲首个 WorkState 的暂停动作，减少误丢；core/Android 回归。
+- [ ] **M4 文档、门禁、审查与发布**：API_CONTRACT/ARCHITECTURE/INTEGRATION/SECURITY/TESTING/README/CHANGELOG/ROADMAP/skills 同步；完整门禁、双轴审查、tag `v0.14.0`、GitHub Release 与三渠道制品验证。
+
+### 0.14.0 进度记录
+
+- **2027-01-01**：范围文档建立；创建开发分支 `feat/0.14.0-download-reliability`（基线 `main`/0.13.0，463 例）；目标“下载可靠性收口”，主线为跨任务自动重试/退避与通知栏冷启动立即暂停边界，限速上限展示列为 Should；Play/多 APK/运行时限速/增量更新等明确不在本版。待 M0 设计评审。
 
 ## 0.13.0 通知栏控制与 Maven Central 发布接入（已发布）
 
@@ -283,11 +351,11 @@
 | Gitee 可选源模块 `releasekite-source-gitee` | P2（视国内用户需求） | **已交付（0.12.0，公开匿名；私有 token 可选验证）** | 独立可选模块 `GiteeUpdateSource`（Gitee API v5）：公开 Release/附件匿名；latest prerelease 回退、Beta desc 最高 SemVer、`attach_files`、无 digest 回退 `.sha256`、可选 query `access_token`；附件 CDN `foruda.gitee.com` 需加入下载 allowlist，Range 不保证 |
 | Play In-App Updates 可选适配器 | P1（若服务 Google Play）；当前侧载定位为边界 | 待立项 | 独立可选模块/适配器（Play Core 不进入 core）；当前仍按 SECURITY 指引由宿主接入 Play 流程或注入 `UpdateInstaller` |
 | 周期检查/推送触发 | P2 | 周期检查已交付（0.11.0）；推送触发待评估 | 周期 Worker、通知与省电策略已交付；服务端/厂商推送触发需独立架构评估 |
-| 跨任务自动重试/退避 | P2 | 候选 | 单次任务内有线路重试与镜像回退；跨任务失败目前需用户手动重试；需避免与暂停/网络策略冲突 |
+| 跨任务自动重试/退避 | P1 | **0.14.0 主线（范围已定，开发中）** | 单次任务内有线路重试与镜像回退；跨任务失败目前需用户手动重试；按有限次数+指数退避+可恢复失败分类实现，尊重暂停/网络策略/强制失败计数；见 0.14.0 章节 |
 | 增量/差分更新 | P3 / 已知边界 | 暂不做 | APK v2/v3 签名覆盖整文件，应用内无 release 私钥无法重签补丁；需单独协议与签名方案评估 |
 | 多 APK/ABI/App Bundle 选择 | P2 / 已知边界 | 待评估 | 当前单 universal APK；若对标商店级分发需单独立项 |
-| 通知栏暂停/恢复动作 | P1 | 已交付（0.13.0） | 进度通知「暂停」/暂停通知「继续」经 `exported=false` Receiver 调用既有状态机；冷启动「继续」等待 Init 恢复；已随 0.13.0 发布；冷启动立即「暂停」边界留待后续 |
-| 运行时调整限速/显示当前限速 | P2 | 0.8.0 Should 未做 | 运行时更新令牌桶/重建 Work 与限速上限展示需独立设计/验证 |
+| 通知栏暂停/恢复动作 | P1 | 已交付（0.13.0）；冷启动立即「暂停」边界列入 0.14.0 | 进度通知「暂停」/暂停通知「继续」经 `exported=false` Receiver 调用既有状态机；冷启动「继续」等待 Init 恢复；0.14.0 修复首个 WorkState 前立即暂停的缓冲/等待 |
+| 运行时调整限速/显示当前限速 | P2 | 0.8.0 Should 未做；0.14.0 仅考虑限速上限展示（Should） | 运行时更新令牌桶/重建 Work 仍独立评估；0.14.0 可仅展示配置限速上限 |
 | Maven Central 发布 | P1（发行渠道） | 已交付（0.13.0） | 五模块 `io.github.iamkings` 发布构建（sources/javadoc/GPG 签名/nmcp）、独立 workflow、bundle 校验与幂等脚本已完成；0.13.0 已 AUTOMATIC 发布并回读 25 个制品 200 |
 | 更多 UI 语言 | P3 | 候选 | 当前英文 + 简体中文 |
 
